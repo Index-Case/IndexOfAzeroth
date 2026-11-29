@@ -563,6 +563,7 @@ class Epic:
             "inst": at[0] if at else None, "at": [round(v, 1) for v in at[1:]] if at else None,
             **({"zone": zone} if zone else {}),
             **({"group": True} if q.get("type") in GROUP_TYPES else {}),
+            **({"tuned": q["level"]} if q.get("level") else {}),
             **{k: v for k, v in more.items() if v is not None}}, text)
 
     def mapped(self, step, givers=None, spots=None):

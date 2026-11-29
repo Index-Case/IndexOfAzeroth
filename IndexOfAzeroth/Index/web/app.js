@@ -4341,7 +4341,9 @@ function draw() {
   drawPois(s, size, scale);
   drawIndoorPortals(s, size, scale);
   drawMobs(s, size, scale);
+  drawAoeSpots(s, size, scale);
   if (live) drawNpcHeat(s, size, scale);
+  if (live) drawGiverHeat(s, size, scale);
   drawRespawns(s, size, scale);
   drawFires(s, size, scale);
   drawBooks(s, size, scale);
@@ -4714,6 +4716,13 @@ function fitRoute(r) {
     centre(b, size);
   } else return;
   viewMoved();
+}
+function fitSpots(spots) {
+  const insts = [...new Set(spots.map((p) => p[0]))];
+  if (insts.length === 1) return fitRoute({ inst: insts[0], pts: spots.map((p) => [p[1], p[2]]) });
+  if (!insts.length) return;
+  setFollow(false);
+  if (enterWorld()) viewMoved();
 }
 
 function showMouseCoords(e) {

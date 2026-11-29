@@ -43,6 +43,10 @@ def attacks(sv, bit):
     return bool(bit and sv["en"] & bit and not sv["fr"] & (1 | bit))
 
 
+def friendly(mob, bit):
+    return bool(mob[MOB_FRIEND] & (1 | bit))
+
+
 def npc_side(sv):
     fr, en = sv.get("fr", 0), sv.get("en", 0)
     bits = facts.FACTION_BITS
@@ -374,6 +378,7 @@ CASTER_NAMES = re.compile(r"shaman|mystic|seer|oracle|witch|medicine man|sorcer|
                           r"scryer", re.I)
 SHOOTER_NAMES = re.compile(r"archer|rifleman|hunter|marksman|sharpshooter|sniper|gunner|thrower", re.I)
 MOB_DETECTION, MOB_CASTER = 12, 13
+MOB_FRIEND = 6
 
 
 def aoe_poor(mob):
@@ -1699,22 +1704,23 @@ class WorldLayers:
         faction_bit = facts.faction_bit(faction)
         parts = []
         for mob_id, m in self.mobs.items():
-            lo, hi, rank, friend = m[1], m[2], m[3], m[6]
+            lo, hi, rank = m[1], m[2], m[3]
             enemy = m[11] if len(m) > 11 else 1
-            if friend & (1 | faction_bit) or hi <= gray_level(level):
+            if friendly(m, faction_bit) or hi <= gray_level(level):
                 continue
             if not self.fightable(mob_id, off):
                 continue
             hostile = bool(enemy & (1 | faction_bit)) and self.quiet.get(mob_id) != "passive"
             mob_level = (lo + hi) / 2
             radius = min(max(self.aggro(m) + mob_level - level, AGGRO_RANGE[0]), AGGRO_RANGE[1])
-            worth = rank not in ELITE_RANKS and fights_from(mob_level) <= level
+            strong = rank in STRONG_RANKS or fights_from(mob_level) > level
+            worth = not strong and rank not in RARE_RANKS
             spots = [s for s in self.mob_spots().get(mob_id, ()) if s[0][2] == instance]
             wanted = rows_of([(at[0], at[1], radius, -1.0 * share, math.nan) for at, share in spots]) if fight and worth else None
             if fight and worth:
                 weight = -min(1.5, max(0.2, kill_xp(level, mob_level, cap) / max(1, kill_xp(level, level, cap))))
-            elif hostile:
-                weight = (3.0 if rank in (1, 2, 3) else 1.0) * (1 + max(0.0, mob_level - level) / 3)
+            elif hostile and (strong or not fight):
+                weight = (3.0 if rank in STRONG_RANKS else 1.0) * (1 + max(0.0, mob_level - level) / 3)
             else:
                 continue
             rows = []
@@ -2086,7 +2092,7 @@ class WorldLayers:
                         yield at[0], at[1], at[2], zone, chance, up
 
     def grind_loop(self, maps, level, faction, near=None, gold=False, near_inst=None, all_levels=False, aoe=0, skin=0,
-                   ah=False, skinning=0, leathers=(), walk=None, until=None, item=None, travel=None):
+                   ah=False, skinning=0, leathers=(), walk=None, until=None, item=None, travel=None, mobs=(), places=None):
         from loopsearch import Camp, Walked, best_loop
         import farmspots
         maps = {int(m) for m in (maps if isinstance(maps, (list, tuple, set)) else [maps])}
@@ -2096,7 +2102,8 @@ class WorldLayers:
         all_levels = all_levels and bool(gold or skin)
         aoe = 0 if gold or skin else max(0, int(aoe or 0))
         book = (self.ah_book()[1] if ah else self.vendor_book()) if gold else None
-        by_inst = self.camp_rows(maps, level, faction, gold, all_levels, aoe, skin, book, skinning, leathers if skin else (), item=item)
+        by_inst = self.camp_rows(maps, level, faction, gold, all_levels, aoe, skin, book, skinning, leathers if skin else (), item=item,
+                                 mobs=mobs if item is not None else ())
         rate = camp_hourly if not (aoe or skin) else None
         here = (near_inst, *near) if near and near_inst is not None else None
         camps = []
@@ -2110,6 +2117,7 @@ class WorldLayers:
                 walked = (lambda i=inst, b=block: Walked(walk(i, sorted({p[10] for p in b})))) if walk else None
                 camps.append((score, inst, cn, cw, block, stops_for, walked))
         if item is not None:
+            camps = [c for c in camps if places is None or places(c[1], c[4])]
             camps = [(score,) + c[1:] for score, _, c in farmspots.ranked(camps, here, travel=travel)]
         camps = [Camp(inst, block, cn, cw, score, stops_for, walked, RUN_SPEED)
                  for score, inst, cn, cw, block, stops_for, walked in camps]
@@ -2152,10 +2160,12 @@ class WorldLayers:
         return out
 
     def camp_rows(self, maps, level, faction, gold=False, all_levels=False, aoe=0, skin=0, book=None, skinning=0, leathers=(),
-                  item=None, keep=True, one_offs=False):
+                  item=None, keep=True, one_offs=False, mobs=()):
         faction_bit, cap, off = facts.faction_bit(faction), self.level_cap(), self.off_events()
+        mobs = frozenset(str(m) for m in mobs or ())
         key = (tuple(sorted(maps)), level, faction, bool(gold), bool(all_levels), aoe, skin, skinning,
-               tuple(sorted(leathers)), cap, tuple(sorted(off)), self.pace.current, self.respawns_version(), item, bool(one_offs))
+               tuple(sorted(leathers)), cap, tuple(sorted(off)), self.pace.current, self.respawns_version(), item, bool(one_offs),
+               tuple(sorted(mobs)))
         held = (self.mobs, self.spawns, self.rare_ids, self.spawn_counts, getattr(self, "spawn_ups", None),
                 self.respawn_npcs, self.geo, self.drops, self.item_table, self.measured_respawn, self.xp,
                 self.xp.samples, self.pace, self.pace.samples, book)
@@ -2163,20 +2173,22 @@ class WorldLayers:
         if got is not None and all(a is b for a, b in zip(got[0], held)):
             return got[1]
         out = self._camp_rows(maps, level, gold, all_levels, aoe, skin, book, skinning, leathers, faction_bit, cap, off, item,
-                              bool(one_offs))
+                              bool(one_offs), mobs)
         if not keep:
             return out
         return kept.keep(self.camps_kept, key, (held, out), CAMPS_KEPT)[1]
 
     def _camp_rows(self, maps, level, gold, all_levels, aoe, skin, book, skinning, leathers, faction_bit, cap, off, item=None,
-                   one_offs=False):
+                   one_offs=False, mobs=()):
         by_inst, by_mob = {}, self.leathers()[1] if skin and leathers else None
         gives = self.item_drops().get(item, {}) if item is not None else None
+        if gives is not None and mobs:
+            gives = {m: g for m, g in gives.items() if m in mobs}
         for mob_id, mob in self.mobs.items():
             if gives is not None and mob_id not in gives:
                 continue
-            name, lo, hi, rank, friend = mob[0], mob[1], mob[2], mob[3], mob[6]
-            if friend & (1 | faction_bit) or rank in STRONG_RANKS or self.one_off(mob_id, rank) != one_offs or not self.fightable(mob_id, off):
+            name, lo, hi, rank = mob[0], mob[1], mob[2], mob[3]
+            if friendly(mob, faction_bit) or rank in STRONG_RANKS or self.one_off(mob_id, rank) != one_offs or not self.fightable(mob_id, off):
                 continue
             if skin and not (mob[9] and (all_levels or skinning_needed(hi) <= skin)):
                 continue

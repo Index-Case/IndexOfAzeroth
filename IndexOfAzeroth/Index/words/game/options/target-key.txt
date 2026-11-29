@@ -15,3 +15,8 @@ none = With the open world and dungeons both off, the Target key never shows.
 talk = The NPC to talk to
 talk.help = For every guide, the Target key marks the NPC to talk to. Vendors, trainers, flight masters and innkeepers get the purple diamond. Quest givers and everyone else get the moon, which keeps the ! or ? in view. Once the NPC is in reach, press the key to talk. Your group sees the mark too. The key never marks mobs.
 mark = Purple diamond and moon
+
+group = In a group
+group.help = With Tank's target on, the Target key shows in any group, in dungeons too. It finds your tank from the role your group marks. With no one marked, its first press lists the warriors, paladins and druids to pick from.
+tank = Tank's target
+tank.help = In a group the Target key targets your tank's target. With no target on the tank, the key does its usual job.

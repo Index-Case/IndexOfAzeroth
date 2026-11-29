@@ -429,7 +429,7 @@ function sections(st, pos) {
   if (pos && pos.xpMax && !(app.maxLevel != null && pos.level >= app.maxLevel)) {
     const left = pos.xpMax - pos.xp;
     const lvl = [];
-    const perHour = hours > 0.03 ? n.sessionXP / hours : 0;
+    const perHour = st.xpHour > 0 ? st.xpHour : 0;
     const xpHour = row("xpHour", word("page.options.character.leveling.xp-hour"), perHour ? num(perHour) : `<small>${word("page.status.xp.measuring")}</small>`);
     lvl.push(perHour ? rated(xpHour, perHour, n.sessionSeconds) : xpHour);
     if (perHour) lvl.push(row("toLevel", word("page.options.character.leveling.to-level"), clock(left / perHour * 3600)));

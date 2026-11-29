@@ -1486,6 +1486,15 @@ function ui.RenderStep(g, s, i, lay)
   end
   ui.Flash(s, top, lay.y)
   local hearthSaid = ui.RenderWhy(g, s, i, lay)
+  local tuned, tint = ns.GuideTuned(s)
+  if tuned then
+    parts.tuned = parts.tuned or Text(cardBody, "GameFontHighlightSmall", C.yellow)
+    parts.tuned:SetText(tuned)
+    parts.tuned:SetTextColor(unpack(tint))
+    lay.Place(parts.tuned, nil, 3, ui.NOW_X)
+  elseif parts.tuned then
+    parts.tuned:Hide()
+  end
   local cost = ui.CostText(s)
   if cost then
     parts.money:SetText(cost)
@@ -2042,6 +2051,7 @@ function ui.Draw()
     parts.forQuest:Hide(); parts.reason:Hide(); parts.reasonRing:Hide(); ui.Route(); parts.flash:Hide(); parts.trip:Hide()
     parts.nestedMark:Hide(); parts.nestedShort:Hide(); parts.nestedLong:Hide()
     if parts.group then parts.group:Hide() end
+    if parts.tuned then parts.tuned:Hide() end
     for _, r in ipairs(ui.spellRows) do r:Hide() end
     parts.nextLabel:Hide(); parts.partyLabel:Hide(); parts.party:Hide(); parts.door:Hide()
     for _, fs in ipairs({ parts.next, parts.nextAt, parts.next2, parts.next2At }) do fs:Hide() end

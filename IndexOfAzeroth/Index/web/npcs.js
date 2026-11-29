@@ -220,14 +220,14 @@ function npcHeatLook(name) {
     : { color: tint("gold"), hot: tint("glint") };
 }
 function drawNpcHeat(s, size, scale) {
+  for (const name of npcHeatNames()) drawSpawnHeat(name, npcHeatLook(name), npcHeat.spots[name].spots || [], s, size, scale);
+}
+function drawSpawnHeat(name, look, spots, s, size, scale) {
   if (app.dungeon) return;
-  for (const name of npcHeatNames()) {
-    const pts = (npcHeat.spots[name].spots || []).map(([inst, n, w]) => screenIn(inst, size, scale)([n, w])).filter(Boolean);
-    if (!pts.length) continue;
-    const look = npcHeatLook(name);
-    noteOverlay(name, look.color, look.hot);
-    drawLit(name, look.color, () => renderHeat(pts.map(([x, y]) => [x, y, 1]), heatRadius(s.map, size, scale), heatRamp(look.color, look.hot)));
-  }
+  const pts = spots.map(([inst, n, w]) => screenIn(inst, size, scale)([n, w])).filter(Boolean);
+  if (!pts.length) return;
+  noteOverlay(name, look.color, look.hot);
+  drawLit(name, look.color, () => renderHeat(pts.map(([x, y]) => [x, y, 1]), heatRadius(s.map, size, scale), heatRamp(look.color, look.hot)));
 }
 
 
@@ -248,5 +248,5 @@ if (typeof module === "object") {
   module.exports = { HUNT_LINES, HUNT_TYPE_MS, HUNT_HOLD_MS, FIND_WAIT_MS, GLASS_ICON, NPCS_ICON, finder, finderHtml, huntText, paintHunt, nextLine,
                      huntStart, huntStop, huntTick, findTyped, findEntered, askNpcs, detailHtml, zonesTitle, npcRow, foundHtml,
                      renderFound, npcsClicked, guideToNpc, targetLine, targetNpc, bothNpc, npcHeat, npcHeatNames, heatNpc, npcHeatLook,
-                     drawNpcHeat, startFinder, focusFinder };
+                     drawNpcHeat, drawSpawnHeat, startFinder, focusFinder };
 }

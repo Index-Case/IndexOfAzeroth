@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: n, of, skill, layer, key, pct, zone, name, money, list, last, level, leathers, tip, what, item, loop, text, where, levels, spawns, lap, respawn, kinds, s, fights
+# placeholders: n, of, skill, layer, key, pct, zone, name, money, list, last, level, leathers, tip, what, item, loop, text, where, levels, spawns, lap, respawn, kinds, s, fights, x, y, least, most
 
 title = Overlays and Loops
 group.grinding = Grinding
@@ -68,6 +68,30 @@ aoe.spec = {name} from level {level}
 aoe.mage = a Frost Mage
 aoe.paladin = a Protection Paladin
 and = {list} and {last}
+
+aoe-spots = AoE grinding
+aoe-spots.line = mage AoE spots for the character's level
+aoe-spots.legend = Mage AoE spots
+spot.at = {zone} {x}, {y}
+spot.count = {n} mobs stand within 40 yards of this spot.
+spot.count.one = {n} mob stands within 40 yards of this spot.
+spot.mobs = Mobs
+spot.arcane = Arcane
+spot.frost = Frost
+spot.either = Arcane or Frost
+spot.unknown = Arcane or Frost is not known for this spot yet.
+spot.why = Why here
+spot.pull = Pull about {n} at a time. Your mana runs out before a bigger pull dies.
+spot.pull.big = Pull {least} to {most} at a time.
+spot.pull.moving = The mobs stand thin, so you gather them as you move.
+spot.respawn = The mobs respawn in about {n} minutes.
+spot.dangers = Dangers
+spot.untested = No guide has tested this spot yet.
+spot.unchecked = The abilities of some mobs here are not known yet, so nobody has checked them for casters or for spells that stun, fear or otherwise take you out of control.
+spot.sightings = The mobs' places here come from sightings, so the count is not shown.
+spot.undead = Touch of the Grave frees the pack from Frost Nova. Hit one mob with Frostbolt or Fire Blast first, then cast Frost Nova within 15 seconds.
+spot.undead.head = Undead
+spot.click = Click the spot to be guided there.
 
 skin-for = {layer} for {leathers}
 no-skinning = You don't have Skinning

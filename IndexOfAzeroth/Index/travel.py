@@ -1,5 +1,4 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-import contextvars
 import math
 import os
 import threading
@@ -12,6 +11,7 @@ import numpy as np
 from scipy.sparse import csr_matrix, coo_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
 
+import carried
 import nav
 import navstore
 import wmonav
@@ -347,7 +347,7 @@ def meets(floors):
 
 
 
-_reads = contextvars.ContextVar(f"{__name__}.reads", default=None)
+_reads = carried.switch(__name__, "reads", None)
 
 
 class Store:

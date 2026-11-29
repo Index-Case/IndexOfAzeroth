@@ -1509,6 +1509,38 @@ local function Needs(s)
   return nil
 end
 
+local TUNED_ABOVE = { verydifficult = true, impossible = true }
+function ns.GuideTuned(s)
+  if not (s.kind == "P" or s.kind == "O" or s.kind == "D") then return nil end
+  local id, tuned, scaling = s.ids[1], tonumber(s.tl), false
+  local index = id and Plain(Call(C_QuestLog.GetLogIndexForQuestID, id))
+  if index then
+    local got = Plain(Call(C_QuestLog.GetQuestDifficultyLevel, id))
+    if type(got) == "number" and got > 0 then tuned = got end
+    local info = Call(C_QuestLog.GetInfo, index)
+    scaling = type(info) == "table" and Plain(info.isScaling) and true or false
+  end
+  local mobs = nil
+  for _, l in ipairs(type(s.lv) == "table" and s.lv or {}) do
+    local low = type(l) == "table" and tonumber(l[1])
+    if low and low > 0 then mobs = math.min(mobs or low, low) end
+  end
+  local byMobs = false
+  if mobs and mobs > (tuned or 0) and not scaling then tuned, byMobs = mobs, true end
+  if not tuned then return nil end
+  local level = Plain(Call(UnitLevel, "player")) or 0
+  local c, above = Call(GetQuestDifficultyColor, tuned, scaling, id), false
+  if type(c) == "table" and type(QuestDifficultyColors) == "table" then
+    for kind in pairs(TUNED_ABOVE) do above = above or c == QuestDifficultyColors[kind] end
+  else
+    above = tuned - level >= 3
+  end
+  if not above then return nil end
+  local colour = type(c) == "table" and c.r and { c.r, c.g, c.b } or ns.UI.C.yellow
+  local fill = { tuned = tuned, level = level }
+  return byMobs and ns.Word("both.tuned.mobs", fill) or ns.Word("both.tuned.quest", fill), colour
+end
+
 function chore.TakesFrom(s, t)
   if s.kind ~= "S" or t.kind ~= "S" or type(s.takes) ~= "table" or type(t.need) ~= "table" then return false end
   local function List(v) return type(v) == "table" and v or {} end
@@ -1773,6 +1805,7 @@ local function GuideStep(e, i)
   local s = { i = i, p = i, kind = e.k, ids = e.ids or {}, inst = e.inst, text = e.text or "", name = e.name, npc = e.npc,
               zone = e.zone, min = e.min, req = e.req, target = e.target, count = e.count, mobs = e.mobs, bosses = e.bosses,
               fl = tonumber(e.fl),
+              tl = tonumber(e.tl),
               lv = type(e.lv) == "table" and e.lv or nil,
               things = type(e.things) == "string" and e.things or nil,
               qmobs = e.qmobs, face = e.face, map = e.map, ground = e.ground, limit = e.limit,

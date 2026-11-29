@@ -1,0 +1,13 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: name
+
+title = Pick your tank
+help = The Target key targets your tank's target. Your pick holds until the tank leaves or you leave the group.
+none = No one in your group is a warrior, paladin or druid.
+fight = Pick your tank after the fight.
+picked = {name} is your tank. The Target key targets {name}'s target.
+who = {name}'s target
+ask = your group's tank
+tip = The Target key targets {name}'s target first. With no target on {name}, the key does its usual job.
+tip.ask = Press the key to pick your group's tank.
+tip.row = first, their target

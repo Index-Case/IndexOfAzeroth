@@ -26,6 +26,7 @@ import protocol
 from itemtips import MISSING
 import races
 import books
+import aoespots
 import legacy
 import legacynodes
 from characters import counted, realm_label, same_rules, seen_record
@@ -729,7 +730,9 @@ def get_grindloop(h, hub):
                                     skinning=itemsources.skinning(itemsources.me_of(hub)) if item else whole(q.get("skinning")),
                                     leathers=leather_ids(q.get("leathers")),
                                     item=item,
-                                    travel=route_travel(hub) if item else None)
+                                    mobs=[int(m) for m in q.get("mobs", "").split(",") if m] if item else (),
+                                    travel=route_travel(hub) if item else None,
+                                    places=itemsources.places(hub, faction) if item else None)
     except (KeyError, ValueError):
         return h.send_error(400)
     return h.send_json(body)
@@ -746,9 +749,28 @@ def get_gatherspot(h, hub):
     if not item:
         return h.send_error(400)
     skills = {k: whole(q.get(k)) for k in ("mining", "herbalism")}
-    spots = farmspots.farm_for(hub.world).spots(item, max(1, whole(q.get("level"), 1)), q.get("faction", ""), here, skills,
-                                                kill=False, travel=route_travel(hub))["spots"]
+    faction = q.get("faction", "")
+    spots = farmspots.farm_for(hub.world).spots(item, max(1, whole(q.get("level"), 1)), faction, here, skills,
+                                                kill=False, travel=route_travel(hub), places=itemsources.places(hub, faction),
+                                                names={q["node"]} if q.get("node") else ())["spots"]
     return h.send_json(spots[0] if spots else None)
+
+
+@serves("GET", "/api/itemgivers")
+def get_itemgivers(h, hub):
+    item = whole(h.query().get("item"))
+    if not item:
+        return h.send_error(400)
+    return h.send_json(itemsources.lookup(hub).givers(item))
+
+
+@serves("GET", "/api/giverspots")
+def get_giverspots(h, hub):
+    q = h.query()
+    kind, key = q.get("kind", ""), q.get("key", "").strip()
+    if kind not in ("mob", "node", "water") or not key or kind != "node" and not key.isdigit():
+        return h.send_error(400)
+    return h.send_json({"kind": kind, "key": key, "spots": itemsources.lookup(hub).spots(kind, key)})
 
 
 @serves("GET", "/api/itemsources")
@@ -1203,6 +1225,13 @@ def get_rares(h, hub):
             "walks": mapzones.patrols_on(hub, map_id, r["id"])} for r in rares]
     ids = {str(i) for r in rares for i in r["loot"]}
     return h.send_json({"map": map_id, "rares": out, "items": {i: hub.rares["items"][i] for i in ids if i in hub.rares["items"]}})
+
+
+@serves("GET", "/api/aoespots")
+def get_aoe_spots(h, hub):
+    q, me = h.query(), hub.characters.playing() or {}
+    undead = bool(me.get("race")) and races.shown_name(me["race"], me.get("faction", "")) == "Undead"
+    return h.send_json({**aoespots.for_character(hub.world, whole(q.get("level"), 1), q.get("faction", "")), "undead": undead})
 
 
 @serves("GET", "/api/npcs")

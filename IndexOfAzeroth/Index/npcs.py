@@ -160,6 +160,7 @@ class NpcBook:
             if e.spots:
                 e.dungeon = None
         self.by_key = {e.key: e for e in self.entries}
+        self.by_id = {i: e for e in self.entries for i in e.ids}
         self.index_words()
         self.index_spots()
 

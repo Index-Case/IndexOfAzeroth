@@ -57,6 +57,7 @@ from financials import Financials, Marks, RecordedMoney
 import gamedata
 import game
 import storedonly
+from xppace import XPPace
 
 
 class Hub:
@@ -131,6 +132,7 @@ class Hub:
         self.paths.populated_of = lambda inst: self.world.populated(inst)
         self.paths.room_indoors = lambda inst, n, w, z: room_indoors(self, inst, n, w, z)
         self.decks = Decks(self.paths)
+        self.xp_pace = XPPace()
         self.zone_levels = {}
         self.zone_pvp = {}
         self.city_areas = None

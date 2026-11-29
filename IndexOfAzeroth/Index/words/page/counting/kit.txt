@@ -35,6 +35,8 @@ card.count = Scans behind this figure: {n}
 card.confidence = Confidence: {word}
 
 sort.tip = Sorts the table by this column. A second click reverses the order.
+lock.tip = Locks this column so it sorts first. A sort by another column then sorts within it. Locks stack in the order you set them.
+lock.off.tip = Releases this lock and every lock you set after it.
 
 col.reposts = Reposted
 col.reposts.tip = How often you posted this item again after an auction of the item ended unsold, and the deposits the game kept from your unsold auctions of the item.

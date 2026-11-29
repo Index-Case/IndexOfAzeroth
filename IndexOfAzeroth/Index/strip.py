@@ -376,6 +376,11 @@ def take_status(hub, r, data):
     r.status = data
     n = data.get("nums") or {}
     hub.updates.note_status(n)
+    pace = getattr(hub, "xp_pace", None)
+    if pace:
+        who = hub.characters.current
+        pace.note(who, n.get("sessionXP"))
+        data["xpHour"] = pace.per_hour(who)
     rec = day_record(hub)
     if rec:
         rec.money(hub.characters.current, n.get("money"))

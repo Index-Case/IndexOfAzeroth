@@ -1,6 +1,30 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.17-alpha
+
+### Items
+- New: Grind for it on any item finds the best place for you to farm it, from mobs, herbs or ore.
+- New: Clicking an item lists everything that drops it. Each row shows where it spawns on the map and can start a grind there.
+- New: The item's list is a table you can sort by name, zone, level, chance or spawns. Lock a column to sort within it, such as each zone's likeliest drops first.
+- Many more items show where they drop.
+
+### Mages
+- New: Mage AoE grinding spots for your level and side, in the Overlays menu under XP grinding, with each spot's mobs, dangers, pull size and whether Arcane or Frost suits it.
+- New: A Hybrid Frost talent build for AoE and questing in the talent picker.
+
+### Navigation
+- New: Guides take the teleports some NPCs give, such as the way up to Archmage Xylem in Azshara and to the top of the Twin Colossals in Feralas.
+
+### Planning
+- A quest tuned well above you leads like any other and shows a warning line. Only a quest the game won't give you yet waits for your level.
+
+### Targeting
+- New: Tank's target makes the Target key target your group's tank's target, with a pick of the tank when the group has none marked.
+
+### Fixes
+- Fixed: Time to level and XP per hour now come from your recent play.
+
 ## 0.1.16-alpha
 
 ### Planning

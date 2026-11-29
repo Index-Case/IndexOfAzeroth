@@ -1925,6 +1925,101 @@
    }
   },
   {
+   "dungeon": "Orb of Command",
+   "outside": [
+    0,
+    -7662.9,
+    -1218.7,
+    287.8
+   ],
+   "inside": [
+    469,
+    -7672.5,
+    -1107.2,
+    396.6
+   ],
+   "oneWay": true,
+   "into": "Blackwing Lair",
+   "needs": {
+    "quest": 7761
+   }
+  },
+  {
+   "dungeon": "Nyrill",
+   "outside": [
+    1,
+    3777.1,
+    -4619.2,
+    227.4
+   ],
+   "inside": [
+    1,
+    3641,
+    -4702,
+    121
+   ],
+   "oneWay": true,
+   "to": "Azshara, south of Bear's Head",
+   "npc": "Nyrill",
+   "quest": {
+    "id": 3421,
+    "name": "Return Trip"
+   },
+   "needs": {
+    "level": 45
+   }
+  },
+  {
+   "dungeon": "Sanath Lim-yo",
+   "outside": [
+    1,
+    3648.0,
+    -4702.7,
+    121.1
+   ],
+   "inside": [
+    1,
+    3778,
+    -4612,
+    228
+   ],
+   "oneWay": true,
+   "to": "Azshara, west of Bear's Head",
+   "npc": "Sanath Lim-yo",
+   "quest": {
+    "id": 3503,
+    "name": "Meeting with the Master"
+   },
+   "needs": {
+    "level": 45
+   }
+  },
+  {
+   "dungeon": "Marli Wishrunner",
+   "outside": [
+    1,
+    -3129.6,
+    2257.5,
+    39.9
+   ],
+   "inside": [
+    1,
+    -3254.8,
+    2022.7,
+    250.7
+   ],
+   "oneWay": true,
+   "to": "the top of The Twin Colossals",
+   "npc": "Marli Wishrunner",
+   "quest": {
+    "id": 3567,
+    "name": "To the Top"
+   },
+   "needs": {
+    "level": 25
+   }
+  },
+  {
    "dungeon": "Skyborne Portal to Dalaran",
    "outside": [
     0,

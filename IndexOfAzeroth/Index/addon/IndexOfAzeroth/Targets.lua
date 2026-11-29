@@ -4,6 +4,7 @@ local ADDON, ns = ...
 local UI = ns.UI
 local WHITE, C, Box, Text = UI.WHITE, UI.C, UI.Box, UI.Text
 local Plain, Call = ns.Plain, ns.Call
+local Word = ns.Word
 local ui, card = ns.guideUI, ns.guideCard
 local CARD_W, CARD_X, CARD_Y = ui.CARD_W, ui.CARD_X, ui.CARD_Y
 
@@ -34,7 +35,7 @@ targetButton:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", CARD_X - CARD_W - 4, CAR
 targetButton.anchor, targetButton.below = card, 0
 targetButton.baseStrata, targetButton.baseLevel = targetButton:GetFrameStrata(), targetButton:GetFrameLevel()
 targetButton.awayOn = false
-ui.targetWants, ui.TARGET_OWNERS = {}, { "find", "travel", "epic", "loop", "prof" }
+ui.targetWants, ui.TARGET_OWNERS = {}, { "find", "travel", "epic", "loop", "prof", "tank" }
 local function KeyOptions() return ns.Options().targetKey end
 function ui.KeyHere()
   local _, kind = Call(IsInInstance)
@@ -43,11 +44,10 @@ function ui.KeyHere()
   return KeyOptions().world
 end
 function ui.TargetNow()
-  if not ui.KeyHere() then return nil end
-  local flights = KeyOptions().flights
+  local here, flights = ui.KeyHere(), KeyOptions().flights
   for _, owner in ipairs(ui.TARGET_OWNERS) do
     local want = ui.targetWants[owner]
-    if want and want.who and (flights or not want.flight) then return want, owner end
+    if want and want.who and (here or want.anywhere) and (flights or not want.flight) then return want, owner end
   end
 end
 local KEY_BUTTON = "Keybind"
@@ -606,6 +606,152 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
   if not InCombatLockdown() then ui.Secure() end
 end, "player")
 
+local TANK_CLASSES = { WARRIOR = true, PALADIN = true, DRUID = true }
+local TANK_W, TANK_ROW, TANK_TOP = 200, 22, 52
+local function TankKept()
+  local p = IndexOfAzerothCharDB and IndexOfAzerothCharDB.tankPick
+  return type(p) == "table" and (p.guid or p.name) and p or nil
+end
+local function Members()
+  local units, out = ns.GroupUnits(), {}
+  if #units > 0 and not Plain(Call(IsInRaid)) then table.insert(units, 1, "player") end
+  for _, unit in ipairs(units) do
+    local _, class = Call(UnitClass, unit)
+    out[#out + 1] = { unit = unit, name = Plain(Call(UnitName, unit)), guid = Plain(Call(UnitGUID, unit)),
+                      class = Plain(class), role = Plain(Call(UnitGroupRolesAssigned, unit)),
+                      me = Plain(Call(UnitIsUnit, unit, "player")) and true or false }
+  end
+  return out
+end
+local function IsKept(m, kept)
+  if m.guid and kept.guid then return m.guid == kept.guid end
+  return m.name ~= nil and m.name == kept.name
+end
+function ui.Tank(members)
+  members = members or Members()
+  local marked = {}
+  for _, m in ipairs(members) do
+    if m.role == "TANK" then marked[#marked + 1] = m end
+  end
+  if #marked == 1 then return marked[1] end
+  local kept = TankKept()
+  for _, m in ipairs(kept and members or {}) do
+    if not m.me and IsKept(m, kept) then return m end
+  end
+  return nil
+end
+function ui.TankWant()
+  if not KeyOptions().tank then return nil end
+  local members = Members()
+  if #members == 0 then return nil end
+  local tank = ui.Tank(members)
+  if tank and tank.me then return nil end
+  local name = tank and (tank.name or tank.unit)
+  return { who = tank and Word("game.tank.who", { name = name }) or Word("game.tank.ask"), tank = tank or false,
+           anywhere = true, all = {}, anchor = CCButton() or card,
+           tip = tank and Word("game.tank.tip", { name = name }) or Word("game.tank.tip.ask") }
+end
+function ui.TankAsks()
+  local t = ui.targetWants.tank
+  return t ~= nil and t.tank == false
+end
+local function TankLines()
+  local t = ui.targetWants.tank
+  local unit = t and t.tank and t.tank.unit
+  if not unit then return "" end
+  local at = "[@" .. unit .. "target,exists,nodead]"
+  return "/target " .. at .. "\n/stopmacro " .. at .. "\n"
+end
+local function ClassColour(class)
+  local c = class and Call(C_ClassColor and C_ClassColor.GetClassColor, class)
+  if not c and class and type(RAID_CLASS_COLORS) == "table" then c = RAID_CLASS_COLORS[class] end
+  local r, g, b = c and Plain(c.r), c and Plain(c.g), c and Plain(c.b)
+  return (r and g and b) and { r, g, b, 1 } or C.ivory
+end
+local tankList = nil
+local function PickTank(m)
+  if type(IndexOfAzerothCharDB) ~= "table" then IndexOfAzerothCharDB = {} end
+  IndexOfAzerothCharDB.tankPick = { guid = m.guid, name = m.name }
+  tankList:Hide()
+  ns.Print(Word("game.tank.picked", { name = m.name or m.unit }))
+  ui.Secure()
+end
+function ui.OpenTankList()
+  if InCombatLockdown() then return end
+  if not tankList then
+    tankList = UI.Panel(CreateFrame("Frame", "IndexOfAzerothTankPick", UIParent, "BackdropTemplate"))
+    tankList:SetFrameStrata("DIALOG")
+    tankList:SetToplevel(true)
+    tankList:SetClampedToScreen(true)
+    tankList:EnableMouse(true)
+    tankList:SetWidth(TANK_W)
+    tinsert(UISpecialFrames, "IndexOfAzerothTankPick")
+    local title = Text(tankList, "GameFontNormal", C.gold)
+    title:SetPoint("TOPLEFT", 8, -8)
+    title:SetText(Word("game.tank.title"))
+    local words = Text(tankList, "GameFontHighlightSmall", C.muted)
+    words:SetPoint("TOPLEFT", 8, -24)
+    words:SetWidth(TANK_W - 16)
+    words:SetText(Word("game.tank.help"))
+    tankList.words = words
+    local close = UI.FlatButton(tankList, "x", 18, function() tankList:Hide() end)
+    close:SetSize(18, 18)
+    close:SetPoint("TOPRIGHT", -5, -5)
+    tankList.none = Text(tankList, "GameFontHighlightSmall", C.ivory)
+    tankList.none:SetWidth(TANK_W - 16)
+    tankList.none:SetText(Word("game.tank.none"))
+    tankList.rows = {}
+    ns.tankList = tankList
+  end
+  local list = {}
+  for _, m in ipairs(Members()) do
+    if not m.me and TANK_CLASSES[m.class or ""] then list[#list + 1] = m end
+  end
+  local top = math.max(TANK_TOP, 32 + (Plain(Call(tankList.words.GetStringHeight, tankList.words)) or 0))
+  for i, m in ipairs(list) do
+    local row = tankList.rows[i]
+    if not row then
+      row = UI.FlatButton(tankList, "", TANK_W - 16)
+      row:SetHeight(TANK_ROW)
+      tankList.rows[i] = row
+    end
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", 8, -(top + (i - 1) * (TANK_ROW + 2)))
+    row.textColour = ClassColour(m.class)
+    row.label:SetText(m.name or m.unit)
+    row:SetSelected(false)
+    row:SetScript("OnClick", function() PickTank(m) end)
+    row:Show()
+  end
+  for i = #list + 1, #tankList.rows do tankList.rows[i]:Hide() end
+  tankList.none:ClearAllPoints()
+  tankList.none:SetPoint("TOPLEFT", 8, -top)
+  tankList.none:SetShown(#list == 0)
+  local noneH = Plain(Call(tankList.none.GetStringHeight, tankList.none)) or 16
+  tankList:SetHeight(top + (#list > 0 and #list * (TANK_ROW + 2) or noneH) + 8)
+  tankList:ClearAllPoints()
+  tankList:SetPoint("TOPRIGHT", targetButton, "TOPLEFT", -6, 0)
+  tankList:Show()
+end
+local function TankRoster()
+  local kept = TankKept()
+  if kept then
+    local members, found, readable = Members(), false, true
+    for _, m in ipairs(members) do
+      if not m.me then
+        if not (m.guid or m.name) then readable = false end
+        if IsKept(m, kept) then found = true end
+      end
+    end
+    if #members == 0 or (readable and not found) then IndexOfAzerothCharDB.tankPick = nil end
+  end
+  ui.Secure()
+  if tankList and tankList:IsShown() and not InCombatLockdown() then
+    if ui.TankAsks() then ui.OpenTankList() else tankList:Hide() end
+  end
+end
+ns.On({ "GROUP_ROSTER_UPDATE", "GROUP_LEFT", "PLAYER_ROLES_ASSIGNED", "ROLE_CHANGED_INFORM" }, TankRoster)
+
 local STAY = "/stopmacro [@target,harm,nodead]\n"
 local serviceSet, serviceFrom = {}, nil
 function ns.ServiceNpc(name)
@@ -624,6 +770,8 @@ function ui.WantMark(want)
   return service and 3 or 5
 end
 function ui.TargetMacro(want)
+  local tank = TankLines()
+  if want.tank ~= nil then return (tank:gsub("\n$", "")), nil, false end
   local exists = Plain(Call(UnitExists, "target"))
   local name = exists and Plain(Call(UnitName, "target"))
   local alive = exists and not Plain(Call(UnitIsDead, "target"))
@@ -655,7 +803,7 @@ function ui.TargetMacro(want)
   local passOn = want.targets and ours and friendly and ((want.cycle and not item) or used)
   local holds = want.mobs and not want.talk and ours and alive and not targetTagged and not passOn
   if item and ours and alive and not fight and friendly and not passOn then
-    return "/use [@target,help,nodead] item:" .. item.id .. "\n/stopmacro [@target,help,nodead]", nil, false
+    return tank .. "/use [@target,help,nodead] item:" .. item.id .. "\n/stopmacro [@target,help,nodead]", nil, false
   end
   local text = ""
   if want.mobs and not want.talk and not targetTagged and (holds or fight or not alive) then
@@ -666,7 +814,7 @@ function ui.TargetMacro(want)
     text = text .. (clear and "/cleartarget\n" or "/cleartarget [dead]\n") .. take
   end
   local onlyTagged = #lines == 0 and next(tagged) and not holds and tagged or nil
-  return (text:gsub("\n$", "")), onlyTagged, holds and true or false
+  return ((tank .. text):gsub("\n$", "")), onlyTagged, holds and true or false
 end
 
 local rounds = {}
@@ -702,6 +850,7 @@ function ui.Secure()
   local lead = ns.SideLeading and ns.SideLeading()
   local win = lead and ns.sideWindows and ns.sideWindows[lead.slot]
   ui.targetWants.prof = lead and ui.EpicWant(lead, lead.steps[lead.cur], win ~= nil and win:IsShown(), lead.slot) or nil
+  ui.targetWants.tank = ui.TankWant()
   local want, owner = nil, nil
   if not ghost then want, owner = ui.TargetNow() end
   if want and want.cycle then MobsRound(want, owner) end
@@ -801,6 +950,9 @@ targetButton:SetScript("PreClick", function(self, button, down)
   local want = self.want
   if not want or (IsControlKeyDown() and button ~= KEY_BUTTON) or (button == "RightButton" and self.awayOn) then return end
   self.pressed = GetTime()
+  if ui.TankAsks() then
+    if not InCombatLockdown() then ui.OpenTankList() elseif down then SayOnScreen(Word("game.tank.fight")) end
+  end
   if not InCombatLockdown() then
     local text, onlyTagged, stays = ui.TargetMacro(want)
     self:SetAttribute("macrotext", text)
@@ -1533,6 +1685,10 @@ do
     local W, M = C.ivory, C.muted
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Who the Target key targets", C.gold[1], C.gold[2], C.gold[3])
+    local tank = ui.targetWants.tank
+    if tank and tank.tank then
+      GameTooltip:AddDoubleLine(tank.tank.name or tank.tank.unit, Word("game.tank.tip.row"), W[1], W[2], W[3], M[1], M[2], M[3])
+    end
     for _, n in ipairs(names) do
       local words
       local step = want.targets and want.targets.spots[n]

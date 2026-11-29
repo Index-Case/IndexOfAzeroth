@@ -23,6 +23,7 @@ KEEP_SHARE = 0.10
 QUEUE = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "wcc-heavy")
 HELD = "WCC_HEAVY_TURN"
 POLL = 5.0
+ROOM_WAIT_MOST = 600
 YOUNG_NS = 5 * 10**9
 LOCK_AT = 1 << 20
 
@@ -97,6 +98,18 @@ def memory_short(memory=commit):
     if free >= wanted:
         return None
     return f"memory: {free / GB:.0f} GB free to commit, {wanted / GB:.0f} GB wanted"
+
+
+def room_for(what, say=print, short=None, poll=POLL, sleep=time.sleep, most=ROOM_WAIT_MOST):
+    short = short or memory_short
+    waited, why = 0.0, short()
+    if why:
+        say(f"{what} waits for memory: {why}")
+    while why and waited < most:
+        sleep(poll)
+        waited += poll
+        why = short()
+    return not why
 
 
 def _sized(nbytes):

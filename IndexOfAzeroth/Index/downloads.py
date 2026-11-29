@@ -27,19 +27,23 @@ STAY = urllib.request.build_opener(_Stay).open
 def once(url, timeout=60, headers=None, follow=True):
     open_url = urllib.request.urlopen if follow else STAY
     host = urllib.parse.urlparse(url).hostname or ""
+    hold_off(host)
+    began = time.time()
     try:
         with open_url(urllib.request.Request(url, headers={**AGENT, **(headers or {})}), timeout=timeout) as resp:
             body = resp.read()
     except urllib.error.HTTPError as e:
-        note_health(host, REFUSED if e.code in REFUSALS else ANSWERED if e.code < 500 else FAILED)
+        if e.code in REFUSALS:
+            raise Refused(host, note_health(host, REFUSED, began=began)) from e
+        note_health(host, ANSWERED if e.code < 500 else FAILED, began=began)
         raise
     except http.client.HTTPException as e:
-        note_health(host, FAILED)
+        note_health(host, FAILED, began=began)
         raise OSError(f"{url}: {e!r}") from e
     except OSError:
-        note_health(host, FAILED)
+        note_health(host, FAILED, began=began)
         raise
-    note_health(host, ANSWERED)
+    note_health(host, ANSWERED, began=began)
     return body
 
 
@@ -53,28 +57,95 @@ NOTE_EVERY = 300
 _noted = {}
 
 
-def note_health(host, outcome, now=None):
+REFUSED_FIRST = 3600
+REFUSED_MOST = 7 * 86400
+_REFUSAL = ("refusedSince", "refusedUntil", "refusals", "refusedRun")
+_held = {}
+
+
+class Refused(OSError):
+
+    def __init__(self, host, until):
+        when = (f"until {time.strftime('%d %b %H:%M', time.localtime(until))}" if until > time.time()
+                else "for the rest of this run")
+        super().__init__(f"{host} turned us away, so it is asked nothing {when}")
+        self.host, self.until = host, until
+
+
+def builder_run():
+    return os.environ.get(store.BUILDER_RUN) or None
+
+
+def _noted_in(h, outcome, now, began):
+    h["asked"] = round(now)
+    if outcome == ANSWERED:
+        h["answered"] = round(now)
+        h.pop("failingSince", None)
+        if began >= h.get("refusedUntil", 0):
+            for k in _REFUSAL:
+                h.pop(k, None)
+    elif outcome == REFUSED:
+        h.setdefault("refusedSince", round(now))
+        if began >= h.get("refusedUntil", 0):
+            h["refusals"] = h.get("refusals", 0) + 1
+            h["refusedUntil"] = round(now + min(REFUSED_FIRST * 2 ** (h["refusals"] - 1), REFUSED_MOST), 1)
+        if builder_run():
+            h["refusedRun"] = builder_run()
+    else:
+        h.setdefault("failingSince", round(now))
+
+
+def note_health(host, outcome, now=None, began=None):
     now = time.time() if now is None else now
+    began = now if began is None else began
     if not host:
-        return
+        return now if outcome == REFUSED else None
     last = _noted.get(host)
     if outcome == ANSWERED and last and last[0] == ANSWERED and now - last[1] < NOTE_EVERY:
-        return
+        return None
     _noted[host] = (outcome, now)
+    h = dict(_held.get(host) or {})
+    _noted_in(h, outcome, now, began)
     try:
         with store.locked(HEALTH):
             health = store.load_json(HEALTH, {})
-            h = health.setdefault(host, {})
-            h["asked"] = round(now)
-            if outcome == ANSWERED:
-                h["answered"] = round(now)
-                h.pop("refusedSince", None)
-                h.pop("failingSince", None)
-            else:
-                h.setdefault("refusedSince" if outcome == REFUSED else "failingSince", round(now))
+            kept = health.setdefault(host, {})
+            _noted_in(kept, outcome, now, began)
             store.save_json(HEALTH, health, indent=None)
+            h = kept
     except OSError:
         pass
+    held = {k: h[k] for k in ("refusedUntil", "refusedRun") if k in h}
+    if held:
+        _held[host] = held
+    else:
+        _held.pop(host, None)
+    return h.get("refusedUntil") if outcome == REFUSED else None
+
+
+def refusal(host, now=None):
+    now = time.time() if now is None else now
+    run, held = builder_run(), 0
+    records = [_held.get(host)]
+    for at in (HEALTH, mainstores.under(HEALTH)):
+        if at:
+            try:
+                records.append((store.load_json(at, {}) or {}).get(host))
+            except (OSError, AttributeError):
+                pass
+    for h in records:
+        if not isinstance(h, dict):
+            continue
+        until = h.get("refusedUntil") or 0
+        if until > now or (run and h.get("refusedRun") == run):
+            held = max(held, until or now)
+    return held
+
+
+def hold_off(host):
+    until = refusal(host)
+    if until:
+        raise Refused(host, until)
 
 
 def down(now=None, health=None):
@@ -96,6 +167,8 @@ def get(url, timeout=60, headers=None, tries=TRIES, follow=True):
     for attempt in range(tries):
         try:
             return once(url, timeout, headers, follow)
+        except Refused:
+            raise
         except urllib.error.HTTPError as e:
             if storedonly.not_there(e):
                 raise

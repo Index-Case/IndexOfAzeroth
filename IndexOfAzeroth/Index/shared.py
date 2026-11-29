@@ -28,7 +28,7 @@ NO_ROUTE = ("cut", "map", "failed", "unbuilt")
 COVS = (("way", "cov"), ("alt", "acov"), ("ez", "ecov"))
 SIDES = (("way", "sd"), ("alt", "asd"), ("ez", "esd"))
 CARD = (("name", "questName"), ("npc", "npc"), ("zone", "zone"), ("min", "min"), ("target", "target"), ("count", "count"),
-        ("fl", "fight"),
+        ("tl", "tuned"),
         ("things", "things"),
         ("req", "req"),
         ("face", "face"), ("map", "map"), ("limit", "limit"),
@@ -75,7 +75,7 @@ ROUTE_KEEP = 5
 ROUTES_KEPT = 8
 PAGE_DRAWN = (("spn", "spawns"), ("who", "who"), ("pat", "patrols"), ("wk", "walker"), ("aln", "alone"),
               ("red", "red"))
-PAGE_STEP = ("k", "ids", "text", "inst", "at", "name", "npc", "zone", "min", "fl", "target", "count", "mobs", "lv", "bosses",
+PAGE_STEP = ("k", "ids", "text", "inst", "at", "name", "npc", "zone", "min", "tl", "target", "count", "mobs", "lv", "bosses",
              "things", "limit", "what", "cost", "careful", "xp", "sec", "along", "grp", "grind", "req",
              "pre", "any",
              "need",

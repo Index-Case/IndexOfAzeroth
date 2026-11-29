@@ -1179,6 +1179,18 @@ function routeHtml(args) {
   return `<div class="plan-route">${stops.map((name, k) => `${k ? `<i class="route-rule"></i>` : ""}<span class="route-stop${
     k + 1 === args.at ? " here" : ""}"><i class="route-ring"></i><span class="route-name">${esc(name)}</span></span>`).join("")}</div>`;
 }
+function tunedHtml(s) {
+  if (!["P", "O", "D"].includes(s?.k)) return "";
+  const me = app.state?.level || 0;
+  const held = (app.quests?.log || []).find((q) => q.id === s.ids?.[0]);
+  let tuned = held?.level || s.tl || 0, byMobs = false;
+  const mobs = Math.min(...(s.lv || []).map((l) => l?.[0]).filter((v) => v > 0));
+  if (Number.isFinite(mobs) && mobs > tuned) [tuned, byMobs] = [mobs, true];
+  if (!me || !tuned || !["red", "orange"].includes(questTier(tuned, me))) return "";
+  const fill = { tuned, level: me };
+  const line = byMobs ? word("both.tuned.mobs", fill) : word("both.tuned.quest", fill);
+  return `<div class="guide-line plan-tuned" style="color:${questColor(tuned, me)}">${esc(line)}</div>`;
+}
 function whyHtml(s, state, cur, live, plan, said, ahead, leading, ride = null) {
   const line = (text, thread = "") => `${thread}<div class="guide-line plan-reason">${esc(text)}</div>`;
   const noRoute = noRouteWords(s, state);
@@ -1390,6 +1402,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
       ${s.grp ? groupHtml(s, states[i - 1]) : ""}
       ${whoWhere ? `<div class="guide-line">${whoWhere}</div>` : ""}</div>
       ${s.k === "D" && !same ? doorHtml(s, steps, states, live) : whyHtml(s, state, cur, live, plan, said, Boolean(handing), leading, leading ? rideShown(t) : null)}
+      ${tunedHtml(s)}
       ${cost ? `<div class="guide-line plan-money">${cost}</div>` : ""}
       ${cur && s.at && !bossWhere ? way : ""}
       ${s.mv ? `<div class="guide-line plan-moves">${esc(s.mv)}</div>` : ""}

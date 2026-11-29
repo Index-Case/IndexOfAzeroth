@@ -8,12 +8,15 @@ import threading
 from collections import OrderedDict
 
 from facts import RUN_SPEED as RUN
+import geo
+import words
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data", "routes.json")
 WALK_MARGIN = 1.3
 DOOR_COST = 20.0
 PORTAL_APART = 20.0
+WAY_IN_REACH = 40.0
 DOCK_SAME = 15.0
 FLY = 28.0
 FLIGHT_COST = 15.0
@@ -195,6 +198,11 @@ class Routes:
             out.append({"dungeon": d["dungeon"], "inst": p[0], "n": p[1], "w": p[2], "z": p[3], "walk": front[1:4],
                         "underground": bool(d.get("underground"))})
         return out
+
+    def in_way_in(self, instance, north, west):
+        return any(d.get("underground") and d.get("portal") and d["outside"][0] == instance == d["portal"][0]
+                   and geo.seg_yards((north, west), d["outside"][1:3], d["portal"][1:3]) <= WAY_IN_REACH
+                   for d in self.data.get("doors", ()))
 
     def networks(self, side=None):
         out = {kind: {"stops": [], "links": []} for kind in ("flight", "zeppelin", "boat")}
@@ -412,15 +420,20 @@ class Routes:
         for door in filter(mine, self.data["doors"] + doors):
             io_, ii = len(points), len(points) + 1
             outside = tuple(door.get("front") or door.get("portal") or door["outside"])
-            way_in = f"the portal to {door['to']}" if door.get("oneWay") and door.get("to") else f"{door['dungeon']} entrance"
+            way_in = (door["npc"] if door.get("npc") else f"the portal to {door['to']}" if door.get("oneWay") and door.get("to")
+                      else f"{door['dungeon']} entrance")
             points += [(way_in, outside), (f"inside {door['dungeon']}", tuple(door["inside"]))]
             door_points.update((io_, ii))
             needs = {"needs": door["needs"]} if door.get("needs") else {}
             if door.get("oneWay"):
-                name = (f"Take the portal to {door['to']}" if door.get("to") else f"Enter {door['into']}" if door.get("into")
+                quest = door.get("quest")
+                said = quest and {"npc": door["npc"], "quest": quest["name"]}
+                name = ((words.say("both.quest-teleport.up", said) if door["inside"][3] > door["outside"][3]
+                         else words.say("both.quest-teleport.down", said)) if quest
+                        else f"Take the portal to {door['to']}" if door.get("to") else f"Enter {door['into']}" if door.get("into")
                         else f"Leave {door['outOf']}" if door.get("outOf") else door["dungeon"])
                 links.append((io_, ii, DOOR_COST, {"kind": "door", "name": name, **({"portal": True} if door.get("to") else {}),
-                                                   **needs}))
+                                                   **({"npc": door["npc"]} if door.get("npc") else {}), **needs}))
                 continue
             links.append((io_, ii, DOOR_COST, {"kind": "door", "name": f"Enter {door['dungeon']}", **needs}))
             links.append((ii, io_, DOOR_COST, {"kind": "door", "name": f"Leave {door['dungeon']}", **needs}))
@@ -513,7 +526,9 @@ class Routes:
                 nxt = legs[k + 1]
                 place = nxt["name"].split(" ", 1)[1] if nxt["kind"] == "door" and " " in nxt["name"] else nxt["name"]
                 bare = place[4:] if place.startswith("The ") else place
-                if nxt.get("vehicle") == "flight":
+                if nxt["kind"] == "door" and nxt.get("npc"):
+                    leg["name"] = nxt["npc"]
+                elif nxt.get("vehicle") == "flight":
                     leg["name"] = f"the {nxt['from']} flight master{', to learn its flight path' if nxt.get('learn') else ''}"
                 elif nxt["kind"] == "ride":
                     leg["name"] = f"the {nxt['vehicle']} to {nxt['name'].split(' to ', 1)[1]}"

@@ -27,6 +27,7 @@ const market = {
             hunt: { line: -1, last: -1, shown: 0, held: false, timer: 0, lines: AH_LINES } },
   view: "search",
   up: { ask: 0, busy: false, failed: false, known: true, slots: [], rows: [], open: new Set() },
+  givers: { ask: 0, busy: false, failed: false, find: null, list: null, from: "search", heat: null },
 };
 const UP_LINES = Object.values(wordsOf("page.items.up.wait"));
 const UP_ICON = "inv_chest_cloth_17";
@@ -201,6 +202,7 @@ function marketHuntText() {
   const f = market.finder, h = f.hunt;
   if (h.line >= 0) return h.lines[h.line].slice(0, h.shown);
   if (market.view === "upgrades") return market.up.failed ? word("page.items.up.failed") : "";
+  if (market.view === "givers") return market.givers.failed ? word("page.items.givers.failed") : "";
   if (!f.text.trim() || f.busy) return "";
   if (f.failed) return "The ledger is shut. The search didn't go through";
   const n = f.found.length, further = f.more ? ". Press Enter to search further" : "";
@@ -213,7 +215,7 @@ function marketPaintHunt() {
   $("market-glass").hidden = market.view !== "search" || !market.finder.full || !market.finder.text.trim();
 }
 const marketNextLine = (not, n = AH_LINES.length) => { const k = Math.floor(Math.random() * (n - 1)); return k >= not && not >= 0 ? k + 1 : k; };
-const marketHuntBusy = () => (market.view === "upgrades" ? market.up.busy : market.finder.busy);
+const marketHuntBusy = () => (market.view === "upgrades" ? market.up.busy : market.view === "givers" ? market.givers.busy : market.finder.busy);
 function marketHuntStart(lines = AH_LINES) {
   const h = market.finder.hunt;
   if (h.line >= 0 && h.lines === lines) return;
@@ -331,10 +333,13 @@ function rareMark(way) {
   if (!way.rare) return "";
   return way.up && way.kind === "run" ? wordCount("page.gear.upgrades.rare.up", Math.round(1 / way.up)) : word("page.gear.upgrades.rare");
 }
+function chanceText(share) {
+  const pct = share * 100;
+  return `${pct >= 1 ? Math.round(pct) : Math.max(0.1, Math.round(pct * 10) / 10)}%`;
+}
 function dropChance(way) {
   if (!way.drop) return "";
-  const pct = way.drop * 100;
-  return word("page.gear.upgrades.drop", { chance: `${pct >= 1 ? Math.round(pct) : Math.max(0.1, Math.round(pct * 10) / 10)}%` });
+  return word("page.gear.upgrades.drop", { chance: chanceText(way.drop) });
 }
 const upWay = (w) => [[UP_WAYS[w.kind](w), dropChance(w), upWhere(w), upTime(w)].filter(Boolean).join(", "), rareMark(w)].filter(Boolean).join(". ");
 function upLine(e) {
@@ -388,13 +393,193 @@ function showSearch() {
   market.view = "search";
   Object.assign(market.up, { busy: false });
   market.up.ask++;
+  market.givers.ask++;
+  leaveGivers();
   if (market.finder.hunt.lines === UP_LINES) marketHuntStop();
   renderMarketFound();
   marketPaintHunt();
 }
-const shownFinds = () => (market.view === "upgrades" ? market.up.rows : market.finder.found);
+
+
+const GIVER_KINDS = [["mobs", "mob"], ["nodes", "node"], ["waters", "water"]];
+function askGivers(find) {
+  const g = market.givers, mine = ++g.ask;
+  if (market.view !== "givers") g.from = market.view;
+  leaveGivers();
+  market.view = "givers";
+  Object.assign(g, { busy: true, failed: false, find, list: null });
+  delete ckSorts[GIVERS_TABLE];
+  marketHuntStart();
+  renderMarketFound();
+  marketPaintHunt();
+  const asked = getJson(`/api/itemgivers?item=${find.item}`, { key: null });
+  if (!asked) {
+    g.busy = false;
+    return null;
+  }
+  return asked.then((j) => {
+    if (mine !== g.ask) return;
+    Object.assign(g, { busy: false, list: j });
+    renderMarketFound();
+    marketPaintHunt();
+  }, (e) => {
+    if (mine !== g.ask) return;
+    Object.assign(g, { busy: false, failed: true });
+    renderMarketFound();
+    marketPaintHunt();
+    askFailed(word("page.items.givers.failed"), e);
+  });
+}
+function giversBack() {
+  if (market.givers.from !== "upgrades") return showSearch();
+  market.givers.ask++;
+  leaveGivers();
+  market.view = "upgrades";
+  renderMarketFound();
+  marketPaintHunt();
+}
+function leaveGivers() {
+  if (!market.givers.heat) return;
+  market.givers.heat = null;
+  redraw();
+}
+function giverZone(r) {
+  if (!r.zone) return word("page.items.giver.zone.none");
+  return r.more ? wordCount("page.items.giver.zone.more", r.more, { zone: r.zone }) : r.zone;
+}
+const GIVER_ROWS = {
+  mob: {
+    sub: (r) => [word("page.items.giver.kind.mob"), r.rank].filter(Boolean).join(", "),
+    level: (r) => mobLevelHtml(r.levels, { id: r.id, name: r.name, where: "items" }),
+    low: (r) => (typeof r.levels?.[0] === "number" ? r.levels[0] : null),
+    chance: (r) => [r.kill && word("page.items.giver.kill", { chance: chanceText(r.kill) }),
+                    r.skin && word("page.items.giver.skin", { chance: chanceText(r.skin) })].filter(Boolean),
+    likely: (r) => (r.kill || 0) + (r.skin || 0),
+    key: "page.items.key.grind", hover: "page.items.giver.grind", none: "page.items.giver.grind.none",
+    unplaced: "page.items.giver.grind.unplaced", can: (r) => r.farm, fill: (r) => ({ mob: r.name }),
+  },
+  node: {
+    sub: (r) => `${r.layer === "mining" ? word("page.items.giver.kind.mining") : word("page.items.giver.kind.herbalism")}, ${word("page.items.giver.skill", { layer: LAYER_DOTS[r.layer]?.title || r.layer, skill: r.skill })}`,
+    level: () => "",
+    low: () => null,
+    chance: (r) => [r.chance >= 1 ? word("page.items.giver.gather.many", { n: Math.round(r.chance * 10) / 10 })
+      : word("page.items.giver.gather", { chance: chanceText(r.chance) })],
+    likely: (r) => r.chance,
+    key: "page.items.key.farm", hover: "page.items.giver.farm.node", none: "page.items.giver.farm.node.none",
+    can: (r) => r.farm, fill: (r) => ({ node: r.name, layer: LAYER_DOTS[r.layer]?.title || r.layer, skill: r.skill }),
+  },
+  water: {
+    sub: () => word("page.items.giver.kind.water"),
+    level: () => "",
+    low: () => null,
+    chance: () => [],
+    likely: () => null,
+    key: "page.items.key.farm", hover: "page.items.giver.farm.water", none: "page.items.giver.farm.water.none",
+    can: (r) => !!r.near, fill: (r) => ({ water: r.name }),
+  },
+};
+const GIVERS_TABLE = "item-givers";
+function giverRows(list) {
+  const order = (list.parts || GIVER_KINDS.map(([part]) => part)).map((part) => GIVER_KINDS.find(([p]) => p === part)).filter(Boolean);
+  return order.flatMap(([part, kind]) => (list[part] || []).map((r, i) => ({ kind, i, r })));
+}
+function giverKey({ kind, i, r }) {
+  const k = GIVER_ROWS[kind], fill = { name: market.givers.find.name, ...k.fill(r) };
+  return k.can(r) ? html`<button type="button" class="mob-go" data-giver-farm="${kind}:${i}" title="${word(k.hover, fill)}">${word(k.key)}</button>`
+    : html`<button type="button" class="mob-go" disabled title="${word(!r.spawns && k.unplaced || k.none, fill)}">${word(k.key)}</button>`;
+}
+const GIVER_COLUMNS = [
+  { key: "source", label: () => word("page.items.givers.col.source"), up: true, value: (g) => g.r.name,
+    cell: (g) => html`<span class="giver-name">${g.r.name}</span><small>${GIVER_ROWS[g.kind].sub(g.r)}</small>` },
+  { key: "zone", label: () => word("page.items.givers.col.zone"), up: true, value: (g) => g.r.zone || null, cell: (g) => html`${giverZone(g.r)}` },
+  { key: "level", label: () => word("page.items.givers.col.level"), up: true, num: true, value: (g) => GIVER_ROWS[g.kind].low(g.r),
+    cell: (g) => html`${GIVER_ROWS[g.kind].level(g.r)}` },
+  { key: "chance", label: () => word("page.items.givers.col.chance"), num: true, value: (g) => GIVER_ROWS[g.kind].likely(g.r),
+    cell: (g) => html`${GIVER_ROWS[g.kind].chance(g.r).map((c) => html`<span>${c}</span>`)}` },
+  { key: "spawns", label: () => word("page.items.givers.col.spawns"), num: true, value: (g) => g.r.spawns || 0,
+    cell: (g) => html`${g.r.spawns ? num(g.r.spawns) : word("page.items.giver.spawns.none")}` },
+  { key: "farm", label: () => "", cell: giverKey },
+];
+function giverRowAttrs({ kind, i, r }) {
+  const shown = market.givers.heat?.kind === kind && market.givers.heat.row === i ? " shown" : "";
+  const show = r.spawns ? html` data-giver="${kind}:${i}" title="${word("page.items.giver.show", { name: r.name })}"` : "";
+  return String(html`class="giver-row${shown}${r.spawns ? "" : " unplaced"}"${show}`);
+}
+function giversHtml() {
+  const g = market.givers, f = g.find;
+  const head = html`<div class="up-head"><button type="button" class="qz-back" id="market-givers-back">${word("page.items.givers.back")}</button><b>${word("page.items.givers.title", { name: f.name })}</b></div><div class="givers-item">${findRow(f, 0, findLine(f))}</div>`;
+  if (g.busy || g.failed || !g.list) return head;
+  const rows = giverRows(g.list);
+  if (!rows.length) return html`${head}<div class="up-empty">${word("page.items.givers.none", { name: f.name })}</div>`;
+  const columns = GIVER_COLUMNS.map((c) => ({ ...c, label: c.label() }));
+  return html`${head}<div class="givers-table">${raw(ckTable({ id: GIVERS_TABLE, columns, rows, sort: null, locks: true, row: giverRowAttrs }))}</div>`;
+}
+function giverAt(at) {
+  const [kind, i] = at.split(":"), part = GIVER_KINDS.find(([, k]) => k === kind)?.[0];
+  const r = part && market.givers.list?.[part]?.[+i];
+  return r ? { kind, i: +i, r } : null;
+}
+function showGiver(kind, i, r) {
+  const key = kind === "mob" ? r.id : kind === "node" ? r.name : r.area, mine = market.givers.ask;
+  const asked = getJson(`/api/giverspots?${new URLSearchParams({ kind, key })}`, { key: null });
+  return asked?.then((j) => {
+    if (mine !== market.givers.ask || market.view !== "givers") return;
+    if (!j.spots?.length) return showToast(word("page.items.giver.nowhere", { name: r.name }));
+    market.givers.heat = { kind, row: i, name: r.name, layer: r.layer, spots: j.spots };
+    market.toggle(false);
+    fitSpots(j.spots);
+    renderMarketFound();
+    redraw();
+  }, (e) => askFailed(word("page.items.giver.failed"), e));
+}
+function farmGiver(kind, r) {
+  const f = market.givers.find, item = { id: f.item, name: f.name };
+  market.toggle(false);
+  if (kind === "mob") return searchCamp(false, [], false, null, { ...item, mobs: [r.id] });
+  if (kind === "node") return gatherFor(item, r.name);
+  const [inst, n, w] = r.near;
+  guideTo({ todoId: null, name: r.name, sub: word("page.items.giver.fish", { name: f.name }), cat: "gameguide", zone: r.zone,
+            instance: inst, wx: n, wy: w });
+}
+function giversClicked(e) {
+  if (ckSortClick(e)) {
+    renderMarketFound();
+    return true;
+  }
+  if (e.target.closest?.("#market-givers-back")) {
+    giversBack();
+    return true;
+  }
+  const b =e.target.closest?.("button[data-giver-farm]");
+  if (b) {
+    const g = !b.disabled && giverAt(b.dataset.giverFarm);
+    if (g) farmGiver(g.kind, g.r);
+    return true;
+  }
+  const row = e.target.closest?.("[data-giver]"), g = row && giverAt(row.dataset.giver);
+  if (!g) return false;
+  showGiver(g.kind, g.i, g.r);
+  return true;
+}
+function giverLook(h) {
+  const layer = LAYER_DOTS[h.kind === "node" ? h.layer : "fishing"];
+  return h.kind === "mob" ? { color: tint("kill-crimson"), hot: tint("bone-white") } : { color: layer.color, hot: layer.hot };
+}
+function drawGiverHeat(s, size, scale) {
+  const h = market.givers.heat;
+  if (h) drawSpawnHeat(h.name, giverLook(h), h.spots, s, size, scale);
+}
+
+const shownFinds = () => (market.view === "upgrades" ? market.up.rows : market.view === "givers" ? [market.givers.find] : market.finder.found);
 function marketClicked(e) {
   if (itemKeyClicked(e)) return true;
+  if (market.view === "givers" && giversClicked(e)) return true;
+  const item = market.view !== "givers" && e.target.closest?.(".market-row[data-find] .market-item");
+  if (item) {
+    const find = shownFinds()[+item.closest(".market-row").dataset.find];
+    if (find) askGivers(find);
+    return true;
+  }
   const b = e.target.closest?.("#market-up, #market-up-back, #market-counting, button[data-up-slot]");
   if (!b) return false;
   if (b.id === "market-counting") {
@@ -455,12 +640,17 @@ function farmForIt(find) {
   market.toggle(false);
   const item = { id: find.item, name: find.name };
   if (find.keys.grind === "grind") return searchCamp(false, [], false, null, item);
+  return gatherFor(item);
+}
+function gatherFor(item, node = null) {
+  if (!app.state) return null;
   const s = app.state, n = app.status?.nums || {}, me = playerWorld(true);
   const q = new URLSearchParams({ item: item.id, level: s.level || 1, faction: app.status?.strs?.faction || "",
                                   mining: n.miningSkill || 0, herbalism: n.herbalismSkill || 0 });
+  if (node) q.set("node", node);
   if (me) { q.set("i", me.inst); q.set("n", me.n); q.set("w", me.w); }
   return getJson(`/api/gatherspot?${q}`, { key: null })?.then((spot) => {
-    if (!spot?.names?.length) return showToast(`The Index found no place where you can gather ${item.name}`);
+    if (!spot?.names?.length) return showToast(`The Index found no place where you can gather ${node || item.name}`);
     if (app.tracks.loop) stopTrack("loop", true);
     searchGather(spot.kind, spot.names, [spot.map]);
   }, (e) => askFailed("No gathering loop", e));
@@ -493,8 +683,9 @@ function buyItem(find) {
   else guideNearest({ cats: ["auction"], what: find.keys.auction });
 }
 function renderMarketFound() {
-  const up = market.view === "upgrades";
-  setHtml($("market-found"), up ? upgradesHtml() : html`${market.finder.found.map((e, i) => findRow(e, i))}`);
+  const view = market.view;
+  setHtml($("market-found"), view === "upgrades" ? upgradesHtml() : view === "givers" ? giversHtml()
+    : html`${market.finder.found.map((e, i) => findRow(e, i))}`);
   shownFinds().filter((e) => !e.iconStored).forEach((e) => lookUp(e.item));
 }
 
@@ -551,7 +742,9 @@ if (typeof module === "object") {
                      takeSnapshot, briefChanged, scanWhy, scanTodo, ahNotice, scanHtml, nextHtml, paintScan, tickScan,
                      wantPrice, ahLineHtml, ahBlockHtml, soldHtml, ahTipHtml, marketFinderHtml, marketHuntText, marketPaintHunt, marketNextLine, marketHuntStart,
                      marketHuntStop, marketHuntTick, marketTyped, marketEntered, askMarket, findLine, findRow, KEYS_OFF, ITEM_KEYS, keyKind, KEY_WORDS, OFF_KEYS,
-                     itemKeyHtml, itemKeyClicked, farmForIt, questForIt, startCraftEpic, craftIt, buyItem, renderMarketFound, lookUp, openMarket, startMarket,
+                     itemKeyHtml, itemKeyClicked, farmForIt, gatherFor, questForIt, startCraftEpic, craftIt, buyItem, renderMarketFound, lookUp, openMarket, startMarket,
+                     GIVER_KINDS, askGivers, giversBack, leaveGivers, giverZone, GIVER_ROWS, GIVERS_TABLE, giverRows, giverKey, GIVER_COLUMNS, giverRowAttrs, giversHtml, giverAt,
+                     showGiver, farmGiver, giversClicked, giverLook, drawGiverHeat, chanceText,
                      UP_LINES, UP_ICON, UP_TAG, UP_WAYS, upTime, rareMark, dropChance, upWay, upLine, upSlotName, upgradesHtml, askUpgrades, showSearch,
                      shownFinds, marketClicked, keyHas, marketHuntBusy, COUNTING_ICON, countingKeyHtml };
 }

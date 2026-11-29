@@ -75,7 +75,7 @@ local function FlatButton(parent, label, width, onClick)
     self.selected = on
     self:SetBackdropColor(unpack(on and C.rowOn or C.row))
     self:SetBackdropBorderColor(unpack(on and C.cyan or C.edge))
-    self.label:SetTextColor(unpack(on and C.ivory or C.gold))
+    self.label:SetTextColor(unpack(on and C.ivory or self.textColour or C.gold))
   end
   b:SetSelected(false)
   b:SetScript("OnEnter", function(self) if not self.selected then self:SetBackdropColor(0.18, 0.18, 0.19, 1) end end)

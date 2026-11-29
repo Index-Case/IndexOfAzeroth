@@ -27,7 +27,7 @@ import carried
 import game
 import nav
 import routes
-from routes import RIDE_WORDS, name_hash
+from routes import name_hash
 from epic import ELITE_RANKS, closed_by, discrete_spots, heat_patches, if_offered, quest_progress, walks_alone
 import plansteps
 import stepwords
@@ -82,7 +82,7 @@ _asked_lock = threading.Lock()
 _asked = {"now": 0, "last": -math.inf}
 
 
-class AheadOff(Exception):
+class AheadOff(BaseException):
     pass
 
 
@@ -1634,11 +1634,11 @@ def guards_near(hub):
 
 
 def quest_opens(hub):
-    book, mob_level = questplan.book(), mob_levels(hub)
+    book = questplan.book()
 
     def opens(qid):
         q = book.quests.get(qid)
-        return questplan.quest_waits(q, mob_level) if q else None
+        return questplan.quest_waits(q) if q else None
     return opens
 
 
@@ -2044,7 +2044,7 @@ def route_travel(hub, speed=None):
     memo = {}
     side = ((hub.status or {}).get("strs") or {}).get("faction") or None
 
-    def best(a, b, held=None):
+    def travel(a, b, held=None):
         key = (a[0], round(a[1]), round(a[2]), b[0], round(b[1]), round(b[2]), held)
         if key not in memo:
             pace = speed or hub.characters.travel_speed() or questplan.RUN
@@ -2052,14 +2052,8 @@ def route_travel(hub, speed=None):
             taxi, means = holdings.means_of(hub.characters.known_taxi(), means, held)
             plans = hub.routes.plans(tuple(a[:3]), tuple(b[:3]), "", side, taxi, None, pace, most=1,
                                      race=race, wait=True, **means)
-            memo[key] = (plans[0]["yards"] / pace, a[0] != b[0] or any(leg.get("vehicle") in RIDE_WORDS for leg in plans[0]["legs"])) \
-                if plans else None
+            memo[key] = plans[0]["yards"] / pace if plans else None
         return memo[key]
-
-    def travel(a, b, held=None):
-        got = best(a, b, held)
-        return None if got is None else got[0]
-    travel.ridden = lambda a, b, held=None: bool(best(a, b, held) and best(a, b, held)[1])
     return travel
 
 
@@ -3566,8 +3560,6 @@ def weigh_walks(hub, walks, level, side, patience, ghost=False, ahead=()):
             out[w] = LATE
         except (OSError, game.GameNotFound):
             out[w] = None
-        except AheadOff:
-            raise
         except Exception:
             log_error("weighing a route's walk")
             out[w] = None

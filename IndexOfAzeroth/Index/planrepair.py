@@ -75,7 +75,7 @@ def bounds(out, s, levels=None):
 
 
 def waits(s):
-    return (s.get("min") or 0) if code(s) in ("P", "O") else 0
+    return (s.get("min") or 0) if code(s) == "P" else 0
 
 
 def leveled(out, s, lo, hi, levels=None):

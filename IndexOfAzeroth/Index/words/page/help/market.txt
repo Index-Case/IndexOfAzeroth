@@ -4,9 +4,14 @@
 title = Items and gear
 intro.p1 = The search finds any item in the game by name. Each item shows its price at the auction house and a key for each way to get the item.
 grind = Grind for it
-grind.p1 = <b>Grind for it</b> starts a grind loop at the best place to farm the item. The best place gives the most an hour, counting the trip there. An item that only herbs or ore veins give has <b>Gather it</b> in its place, which starts a gathering loop.
+grind.p1 = <b>Grind for it</b> starts a grind loop at the best place to farm the item. The best place gives the most an hour, counting the trip there. Where herbs or ore veins give the item faster than any mob, the key is <b>Gather it</b> and starts a gathering loop instead.
 quest = Quest for it
 quest.p1 = <b>Quest for it</b> starts a quest epic that ends with the item as a quest reward. When earlier quests lead up to that quest, the epic takes in the whole chain. The key shows when the chain can be started now and the quest is at most 4 levels above the character.
+givers = Where it comes from
+givers.p1 = Click an item to list everything out in the world that gives it in one table: each mob, herb, ore vein and water with its zone, level, drop chance and spawns.
+givers.p2 = Click a heading to sort by it, and again to reverse it. Its lock keeps that column sorting first, so lock <b>Zone</b> and sort by <b>Chance</b> for each zone's likeliest first. Locks stack in the order they're set, and clicking a lock again releases it and the locks set after it.
+givers.p3 = Click a row to show where it spawns on the map. The map zooms out as far as the spawns spread.
+givers.p4 =<b>Grind for it</b> or <b>Farm it</b> on a row starts a loop at the best place to farm that mob or that herb or vein. On a water it starts the Navigation Guide to the nearest shore.
 buy = Buy it
 buy.p1 = <b>Buy it</b> starts the Navigation Guide to the nearest vendor or auctioneer with the item.
 prices = Prices

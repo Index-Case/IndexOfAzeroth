@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, quest, vendor, auctioneer, n, mob, kills, what, node, level, zone, from
+# placeholders: name, quest, vendor, auctioneer, n, mob, kills, what, node, level, zone, from, chance, layer, skill, water
 
 title = Items and gear
 key.grind = Grind for it
@@ -7,6 +7,40 @@ key.gather = Gather it
 key.quest = Quest for it
 key.craft = Craft it
 key.buy = Buy it
+key.farm = Farm it
+givers.back = Back
+givers.title = Where {name} comes from
+givers.col.source = Source
+givers.col.zone = Zone
+givers.col.level = Level
+givers.col.chance = Chance
+givers.col.spawns = Spawns
+givers.none = Nothing out in the world gives {name} in the Index's data.
+givers.failed = The loot ledger is shut, so the list of what gives the item didn't come through
+giver.kill = {chance} a kill
+giver.skin = {chance} a skin
+giver.gather = {chance} a gather
+giver.gather.many = about {n} a gather
+giver.skill = {layer} {skill}
+giver.zone.more = {zone} and {n} more zones
+giver.zone.more.one = {zone} and 1 more zone
+giver.zone.none = Nowhere in the Index's data
+giver.kind.mob = Mob
+giver.kind.herbalism = Herb
+giver.kind.mining = Vein
+giver.kind.water = Water
+giver.spawns.none = No place in the open world
+giver.show = Click to show where {name} spawns on the map.
+giver.nowhere = The Index's data has no spot of {name} out in the world.
+giver.failed = No spots to show
+giver.grind = This starts a grind loop at the best place for you to farm {name} from {mob}. The best place gives you the most {name} an hour, counting the trip there from where you stand.
+giver.grind.none = There is no place where you can farm {name} from {mob} at your level. An elite, a rare, a mob that spawns once and a mob inside a dungeon never get a loop.
+giver.grind.unplaced = {mob} has no place in the open world, so there is no loop for it. A summoned mob and a mob inside a dungeon have none.
+giver.farm.node = This starts a gathering loop at the best place for you to gather {node} for {name}. The best place gives you the most {name} an hour, counting the trip there from where you stand.
+giver.farm.node.none = You can't gather {node} yet. It takes {layer} at skill {skill}.
+giver.farm.water = This starts the Navigation Guide to the shore of {water} nearest you, where you can fish for {name}.
+giver.farm.water.none = The Index's data has no shore of {water} to fish from.
+giver.fish = Fish for {name}
 grind = This starts a grind loop at the best place for you to farm {name}. The best place is the one that gives you the most {name} an hour, counting the trip there from where you stand.
 gather = This starts a gathering loop at the best place for you to gather {name}. The best place is the one that gives you the most {name} an hour, counting the trip there from where you stand.
 quest = This starts a quest epic that ends with {name} as your reward from {quest}. The epic guides you from where you stand to the start of {quest}. If earlier quests lead up to {quest}, the epic takes you through all of them first.

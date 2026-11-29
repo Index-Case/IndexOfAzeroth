@@ -165,7 +165,11 @@ def opens_at(q):
 
 
 def waits(n):
-    return n.get("min") or (n.get("step") or {}).get("min") or 0
+    return n.get("min") or game_level(n)
+
+
+def game_level(n):
+    return (n.get("step") or {}).get("min") or 0
 
 
 def run_level(run, qid=None, level=None):
@@ -186,8 +190,8 @@ def waits_for(nodes):
     return max([waits(n) for n in nodes] + [1])
 
 
-def quest_waits(q, mob_level=None):
-    return max([opens_at(q)] + [fight_level(t, mob_level) or 1 for t in q.get("targets") or ()])
+def quest_waits(q):
+    return offered_at(q)
 
 
 def quest_xp(q, level, cap=MAX_LEVEL):
@@ -346,6 +350,7 @@ class QuestPlan(Epic):
         self.kept = set(kept)
         self.pruned = {}
         self.misfits = {}
+        self.soft = False
         self.nodes = {}
         self.passes = planunits.Passes()
         self.walks = {}
@@ -773,7 +778,7 @@ class QuestPlan(Epic):
 
     def put_off(self, route, q, n):
         need = waits(n)
-        if self.reach(route, need, len(route)) <= len(route):
+        if self.reach(route, need, len(route)) <= len(route) or self.soft and n.get("min"):
             self.deferred.append(n)
             return True
         self.unfit(route, q["id"])
@@ -791,6 +796,9 @@ class QuestPlan(Epic):
             todo = placed + todo
         line = leg_line([n for n in route if n["kind"] in FAR_KINDS], lambda n: self.in_zone(n.get("step")),
                         lambda n: n.get("spot"))
+        top = self.levels(route)[-1]
+        for n in todo:
+            self.hold_to(n, top)
         for trip in self.trips(todo):
             if self.far_nip(route, trip, line):
                 continue
@@ -843,12 +851,13 @@ class QuestPlan(Epic):
             out[at[r]].append(s)
         return out
 
-    def place_one(self, route, n):
+    def place_one(self, route, n, ok=None):
         w = self.window_of(route, n)
         if not w:
             return None
-        return self.best_giver(route, n, w[0], w[1], lambda i: True) if n["kind"] == "pickup" \
-            else self.best_place(route, n["spot"], w[0], w[1], node=n)
+        ok = ok or (lambda i: True)
+        return self.best_giver(route, n, w[0], w[1], ok) if n["kind"] == "pickup" \
+            else self.best_place(route, n["spot"], w[0], w[1], ok, node=n)
 
     def far_at_end(self, route, trip):
         trial, givers = list(route), [(n, n["spot"], n["step"]) for n in trip if n["kind"] == "pickup"]
@@ -967,7 +976,8 @@ class QuestPlan(Epic):
         for n in trip:
             if any(q["id"] == n.get("quest") for q in out):
                 continue
-            i = self.place_one(route, n)
+            kept = set(self.faults(route))
+            i = self.place_one(route, n, lambda k: set(self.faults(route[:k] + [n] + route[k:])) <= kept)
             if i is None:
                 self.unfit(route, n["quest"])
                 self.misfit(self.by_id[n["quest"]], ("order",))
@@ -992,10 +1002,11 @@ class QuestPlan(Epic):
             if kind and n.get("quest") is not None:
                 at[(n["quest"], kind)] = k
         lo, hi = 0, len(route)
+        ends = {key, (key[0], "T")}
         for a, b in self.links:
             if b == key and a in at:
                 lo = max(lo, at[a] + 1)
-            if a == key and b in at:
+            if a in ends and b in at:
                 hi = min(hi, at[b])
         return lo, hi
 
@@ -1028,7 +1039,7 @@ class QuestPlan(Epic):
                     continue
                 s = self.objective_at(q, t, near, loop=False)
                 if s:
-                    nodes.append({"kind": "objective", "step": s, "kills": self.kills_of(t, s)})
+                    nodes.append({"kind": "objective", "step": s, "kills": self.kills_of(t, s), "min": self.suits(q, t)})
         if q["id"] in self.log and not self.log[q["id"]] and not inside and \
                 not any(n["kind"] == "objective" and not n["step"].get("get") for n in nodes):
             mark = (self.pois.get(q["id"]) or {}).get("obj")
@@ -1038,14 +1049,12 @@ class QuestPlan(Epic):
                 on = ((self.pois.get(q["id"]) or {}).get("maps") or {}).get("obj")
                 s = self.step("objective", q, stepwords.game_objective(q, words, quest_sentence), mark, target=words[0],
                               count=1, game=True, map=on)
-                if opens_at(q) > 1:
-                    s["min"] = opens_at(q)
-                nodes.append({"kind": "objective", "step": s, "kills": None})
+                nodes.append({"kind": "objective", "step": s, "kills": None, "min": self.suits(q)})
         if inside and not self.log.get(q["id"]):
             for t in q.get("targets", []) if need_items else ():
                 s = t.get("get") and self.objective_at(q, t, near, loop=False)
                 if s:
-                    nodes.append({"kind": "objective", "step": s, "kills": self.kills_of(t, s)})
+                    nodes.append({"kind": "objective", "step": s, "kills": self.kills_of(t, s), "min": self.suits(q, t)})
             nodes.append(run_level({"kind": "dungeon", "dungeon": inside, "works": {q["id"]: opens_at(q)}}))
         nodes.append({"kind": "turnin", "step": self.mapped(self.step("turnin", q, stepwords.turnin(q["name"], who_end, self.thing(q.get("end"))),
                                                                       at_end, npc=who_end, face=self.face(self.giver(q.get("end"))),
@@ -1097,11 +1106,11 @@ class QuestPlan(Epic):
                           objective=t["kind"], part=t.get("part"), game=True,
                           map=((self.pois.get(q["id"]) or {}).get("maps") or {}).get("obj"),
                           places=objective_places([], at[0], [], areas))
-        fight, work = s and fight_level(t, self.mob_level), opens_at(q)
-        if s and (fight or work > 1):
-            s["min"] = max(fight or 0, work)
-            s["fight"] = fight or 0
         return s
+
+    def suits(self, q, t=None):
+        level = max(opens_at(q), (fight_level(t, self.mob_level) or 0) if t else 0)
+        return level if level > 1 else 0
 
     def game_areas(self, q, t):
         areas = (self.pois.get(q["id"]) or {}).get("areas") or []
@@ -1190,6 +1199,28 @@ class QuestPlan(Epic):
         levels = self.levels(route)
         return next((i for i in range(lo, len(route) + 1) if levels[i] >= need), len(route) + 1)
 
+    def suited(self, route, n, lo, hi):
+        need = waits(n) if n.get("min") else 0
+        if not need or need <= self.level:
+            return lo
+        levels = self.levels(route)
+        hi = min(hi, len(route))
+        at = next((i for i in range(lo, hi + 1) if levels[i] >= need), None)
+        if at is not None or not self.soft or lo > hi:
+            return hi + 1 if at is None else at
+        at = next(i for i in range(lo, hi + 1) if levels[i] >= levels[hi])
+        self.hold_to(n, levels[at])
+        return at
+
+    @staticmethod
+    def hold_to(n, level):
+        if n.get("works"):
+            for q in n["works"]:
+                n["works"][q] = min(n["works"][q], level)
+            run_level(n)
+        elif n.get("min"):
+            n["min"] = min(n["min"], level)
+
 
     def skill_short(self, q):
         need = q.get("skillTo")
@@ -1263,7 +1294,6 @@ class QuestPlan(Epic):
         if pick:
             need = waits(pick)
             plo, phi = self.bounds(route, (q["id"], "P"))
-            phi = min(phi, self.bounds(route, (q["id"], "T"))[1])
             if run:
                 held = self.handed_in(route, run)
                 if max(lo, plo) > held:
@@ -1278,7 +1308,7 @@ class QuestPlan(Epic):
                         plo = self.bounds(route, (q["id"], "P"))[0]
                     else:
                         return self.own_run(route, q, run, first)
-                    phi = min(self.bounds(route, (q["id"], "P"))[1], self.bounds(route, (q["id"], "T"))[1])
+                    phi = self.bounds(route, (q["id"], "P"))[1]
                     held, levels = self.handed_in(route, run), self.levels(route)
                 phi = min(phi, held)
             phi = min(phi, end())
@@ -1300,60 +1330,55 @@ class QuestPlan(Epic):
                 if not self.put_off(route, q, n):
                     return False
             elif n["kind"] == "objective":
-                ready = self.reach(route, waits(n), at)
-                low = max(after_gets(n, at), ready)
                 held = self.handed_in(route, run) if any(n is g for g in for_run) else len(route)
+                ready = self.suited(route, n, at, min(end(), thi, held))
+                low = max(after_gets(n, at), ready)
                 i = self.best_place(route, n["spot"], low, min(stop(ready), thi, held), node=n)
                 if i is None:
                     self.unfit(route, q["id"])
-                    late = after_gets(n, at) <= min(stop(at), thi, held) and ready > min(stop(ready), thi)
-                    return self.misfit(q, ("order",) if not late else ("late", waits(n))
-                                       if 1 < waits(n) <= opens_at(q)
-                                       else ("fight", n["step"].get("target") or n["step"].get("text"), waits(n)))
+                    return self.misfit(q, ("order",))
                 route.insert(i, n)
                 last = last + 1 if i < last else i + 1
                 thi += 1 if i <= thi else 0
             elif n["kind"] == "dungeon":
-                need = waits(n)
                 if run:
                     i = next(k for k, m in enumerate(route) if m is run)
-                    if pick and i < at and not pick.get("inside") or i < after_gets(n, 0) or self.levels(route)[i] < need:
+                    later = self.suited(route, n, i, self.handed_in(route, run)) > i
+                    if pick and i < at and not pick.get("inside") or i < after_gets(n, 0) or later:
                         was = i
                         del route[i]
                         at, last = at - (i < at), last - (i < last)
                         low, held = after_gets(n, at), self.handed_in(route, run)
-                        run_level(run, q["id"], need)
-                        i = self.best_place(route, run["spot"], max(low, self.reach(route, need, 0)),
-                                            min(stop(low), held), node=run)
-                        if i is None and need:
-                            i = self.grind_to(route, q, run, low, min(stop(low), held), need)
+                        low = max(low, self.suited(route, n, 0, held))
+                        run_level(run, q["id"], waits(n))
+                        i = self.best_place(route, run["spot"], low, min(stop(low), held), node=run)
                         if i is None:
                             route.insert(was, run)
                             self.unfit(route, q["id"])
-                            return self.misfit(q, ("late", need) if self.reach(route, need, low) > held else ("order",))
+                            return self.misfit(q, ("order",))
                         route.insert(i, run)
-                    run_level(run, q["id"], need)
+                    run_level(run, q["id"], waits(n))
                     run["quests"].append(q["id"])
                     run["gets"] = run.get("gets", []) + n.get("gets", [])
                     last = max(last, i + 1)
                 else:
                     n.setdefault("quests", []).append(q["id"])
-                    low = max(after_gets(n, at), self.reach(route, need, at))
+                    low = max(after_gets(n, at), self.suited(route, n, at, end()))
                     i = self.best_place(route, n["spot"], low, stop(low), node=n)
                     if i is None:
                         self.unfit(route, q["id"])
-                        return self.misfit(q, ("late", need) if low > len(route) else ("order",))
+                        return self.misfit(q, ("order",))
                     route.insert(i, n)
                     last = max(last, i + 1)
         turn = next(n for n in nodes if n["kind"] == "turnin")
         if turn.get("far"):
             return self.put_off(route, q, turn)
         tlo, thi = self.bounds(route, (q["id"], "T"))
-        ready = self.reach(route, waits(turn), last)
+        ready = self.suited(route, turn, last, min(end(), thi))
         i = self.best_place(route, turn["spot"], max(ready, tlo), min(stop(ready), thi), node=turn)
         if i is None:
             self.unfit(route, q["id"])
-            return self.misfit(q, ("late", waits(turn)) if waits(turn) and ready > min(stop(ready), thi) else ("order",))
+            return self.misfit(q, ("order",))
         route.insert(i, turn)
         return True
 
@@ -1467,7 +1492,7 @@ class QuestPlan(Epic):
         return True
 
     def grind_to(self, route, q, node, lo, hi, to=None):
-        to = to or (waits(node) if node else offered_at(q))
+        to = to or (game_level(node) if node else offered_at(q))
         if to > self.cap:
             return None
         grind = {"kind": "grind", "to": to, "spot": None, "quest": None}
@@ -1489,14 +1514,16 @@ class QuestPlan(Epic):
             run.append(n)
             near = n["spot"] or near
         run.append(next(n for n in nodes if n["kind"] == "turnin"))
-        need = waits_for(nodes)
+        levels, top = self.levels(route), q.get("maxLevel") or self.cap
+        need = max(game_level(pick) if pick else 0, min(waits_for(run), levels[-1]) if self.soft else waits_for(run))
+        for n in run:
+            self.hold_to(n, need)
         if not pick:
             i = self.reach(route, need, 0)
             if i > len(route):
                 return self.misfit(q, ("late", need))
             route[i:i] = run
             return True
-        levels, top = self.levels(route), q.get("maxLevel") or self.cap
         load, room = self.log_load(route), self.log_room()
         inside = self.timed_inside(route, pick)
         prev, nxt = self.sides(route)
@@ -2051,22 +2078,22 @@ class QuestPlan(Epic):
             self.pruned.update(self.prune(route, plan, late))
             waiting += late
             self.unit_rules(route)
-        running = [n for n in route if n.get("quest") in self.log and self.timed(n["quest"])
-                   and waits_for(nodes.get(n["quest"], ())) <= self.level]
+        running = [n for n in route if n.get("quest") in self.log and self.timed(n["quest"])]
         a = self.anchor
         runs = planunits.runs_at([n.get("spot") for n in route])
         run = planunits.runs_at([a] + [n.get("spot") for n in route])[0]
         here = self.visit_of(route, -1, runs)[0] if a else -1
         doing = [n for k, n in enumerate(route) if k <= here and n["kind"] == "objective" and n.get("quest") in self.log
                  and not self.log[n["quest"]] and n.get("spot") and plansteps.here(n["step"], a, run)
-                 and self.begun(n) and waits(n) <= self.level and not any(n is r for r in running)]
+                 and self.begun(n) and not any(n is r for r in running)]
         doing = [n for n in doing if all(any(g is d for d in doing) for g in n.get("gets", ()))]
         hand = {n["quest"] for n in doing}
-        rest = [n for n in route if n["kind"] == "objective" and n.get("quest") in hand and not any(n is d for d in doing)
-                and waits(n) <= self.level]
+        rest = [n for n in route if n["kind"] == "objective" and n.get("quest") in hand and not any(n is d for d in doing)]
         rest = [n for n in rest if all(any(g is d for d in doing + rest) for g in n.get("gets", ()))]
         doing += rest
         first = {id(n) for n in running + doing}
+        for n in running + doing:
+            self.hold_to(n, self.level)
         route[:] = running + doing + [n for n in route if id(n) not in first]
         if first:
             self.pass_givers(route, floor=len(first))
@@ -2123,11 +2150,7 @@ class QuestPlan(Epic):
                 pre = [p for p in self.pre_of(q) + list(tied.get(q["id"], ())) if p in plan and p not in placed]
                 if pre or q["id"] in self.held_back:
                     continue
-                lo = max([i + 1 for i, m in enumerate(route) if m["kind"] == "turnin" and m["quest"] in set(self.pre_of(q))],
-                         default=0)
-                if q["id"] in self.late and not self.shared_run(route, nodes[q["id"]]):
-                    lo = max(lo, max([i + 1 for i, m in enumerate(route) if self.rank(m) < 1], default=0))
-                if self.fit_quest(route, q, nodes[q["id"]], lo):
+                if self.fit_quest(route, q, nodes[q["id"]], self.first_place(route, q, nodes)):
                     placed.add(q["id"])
                     pending.remove(q)
                     progress = True
@@ -2136,16 +2159,41 @@ class QuestPlan(Epic):
                                                                 sum(map(len, nodes.values()))) or None)
             if not progress and self.far_fallback(pending, plan, nodes):
                 continue
+            if not progress and self.fit_last(route, pending, placed, plan, nodes):
+                continue
             if not progress:
                 ready = [q for q in pending if not [p for p in self.pre_of(q) if p in plan and p not in placed]
                          and q["id"] not in self.held_back and not self.skill_short(q)]
                 at = self.far_tail(route) if self.far_held else len(route)
                 level = self.levels(route)[at]
-                need = min((n for n in (waits_for(nodes[q["id"]]) for q in ready) if n > level), default=None)
+                need = min((n for n in (max([game_level(m) for m in nodes[q["id"]]] + [1]) for q in ready) if n > level),
+                           default=None)
                 if need is None or need > self.cap:
                     return pending
                 route.insert(at, {"kind": "grind", "to": need, "spot": None, "quest": None})
         return []
+
+    def first_place(self, route, q, nodes):
+        lo = max([i + 1 for i, m in enumerate(route) if m["kind"] == "turnin" and m["quest"] in set(self.pre_of(q))],
+                 default=0)
+        if q["id"] in self.late and not self.shared_run(route, nodes[q["id"]]):
+            lo = max(lo, max([i + 1 for i, m in enumerate(route) if self.rank(m) < 1], default=0))
+        return lo
+
+    def fit_last(self, route, pending, placed, plan, nodes):
+        self.soft = True
+        try:
+            for q in list(pending):
+                if [p for p in self.pre_of(q) if p in plan and p not in placed] or q["id"] in self.held_back:
+                    continue
+                if self.fit_quest(route, q, nodes[q["id"]], self.first_place(route, q, nodes)):
+                    placed.add(q["id"])
+                    pending.remove(q)
+                    self.misfits.pop(q["id"], None)
+                    return True
+            return False
+        finally:
+            self.soft = False
 
     def waiting_why(self, waiting, plan, top, ahead=None):
         ids, tied = {q["id"] for q in waiting}, {}
@@ -2155,7 +2203,7 @@ class QuestPlan(Epic):
         sure = director_rules.said("reckoned", ahead)
 
         def own(q):
-            lv = waits_for(self.nodes[q["id"]]) if q["id"] in self.nodes else opens_at(q)
+            lv = max([game_level(m) for m in self.nodes.get(q["id"], ())] + [offered_at(q)])
             return self.held_back.get(q["id"]) or self.skill_said(q) or (
                 f"the quest opens at level {lv}, above the game's level cap of {self.cap}" if lv > self.cap
                 else f"the quest opens at level {lv}" + (f", and this plan takes you to level {top}" if sure else "")
@@ -2310,7 +2358,8 @@ class QuestPlan(Epic):
                 n["step"] = {"kind": "dungeon", "quest": None, "questName": name, "text": stepwords.run(name),
                              **({"forQuest": stepwords.names(names)} if names else {}),
                              "inst": door[0] if door else None, "at": [round(v, 1) for v in door[1:]] if door else None,
-                             "quests": ids, "dungeon": key}
+                             "quests": ids, "dungeon": key,
+                             **({"tuned": max(self.by_id[i].get("level") or 0 for i in ids)} if ids else {})}
                 if ids and all(self.nested_of(self.by_id[i]) for i in ids):
                     own = next((m["dungeon"][1] for m in route if m["kind"] == "dungeon" and m["dungeon"][0] in self.runs), None)
                     n["step"]["nested"] = {"quest": stepwords.names(list(dict.fromkeys(self.leads[i] for i in ids))),

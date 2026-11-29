@@ -216,7 +216,7 @@ class Lane:
             if got[2] != rules:
                 self.down(kill=True)
                 self.off = True
-                log_note("walks ahead: the lane's walk rules differ from the server's, the asking is called off")
+                log_note("walks ahead: the lane's walk rules differ from the Index's, the asking is called off")
                 raise planning.AheadOff()
             return got[1]
 

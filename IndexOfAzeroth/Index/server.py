@@ -40,6 +40,7 @@ import nav
 import words
 from navfill import Fill
 import walksahead
+import workers
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -173,6 +174,7 @@ def main():
             return
         raise SystemExit(f"The Index of Azeroth can't have port {args.port}: {e}")
 
+    workers.room_for("the server's start", say=log_note)
     game.keep_lead()
     log_threads()
     applied = apply_staged()

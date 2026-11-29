@@ -11,7 +11,8 @@ local DEFAULTS = {
   meter = { live = false, opacity = 100, lock = false, combat = false },
   plateCount = { on = true, x = 0, y = 0 },
   plates = { far = true, friends = true, loopMarks = true },
-  targetKey = { mark = true, world = true, dungeons = false, cardHidden = true, flights = true },
+  targetKey = { mark = true, world = true, dungeons = false, cardHidden = true, flights = true,
+                tank = false },
   nav = { compass = true, arrows = true, beacons = true, line = true, mapLine = true, declutter = false, prefer = "beacons",
           cone = 90, arrowPast = 1500, aim = "arrow",
           places = false,
@@ -542,6 +543,8 @@ BUILD.targetkey = function(p, ui)
   ns.optionsKeyWarn = warn
   Heading(p, ui, Word("game.options.target-key.talk"), Word("game.options.target-key.talk.help"), -236)
   Add(-326, "mark", Word("game.options.target-key.mark"))
+  Heading(p, ui, Word("game.options.target-key.group"), Word("game.options.target-key.group.help"), -366)
+  Add(-440, "tank", Word("game.options.target-key.tank"), Word("game.options.target-key.tank.help"))
   return function()
     for _, show in ipairs(shows) do show() end
     warn:SetShown(not (o().world or o().dungeons))

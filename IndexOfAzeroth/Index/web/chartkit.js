@@ -292,19 +292,43 @@ function ckItemHtml(it, o = {}) {
 }
 
 const ckSorts = {};
-function ckTable(t) {
-  const sort = ckSorts[t.id] || t.sort || { key: t.columns[0].key, down: true };
-  const col = t.columns.find((c) => c.key === sort.key) || t.columns[0];
-  const rows = [...t.rows].sort((a, b) => {
-    const va = col.value(a), vb = col.value(b);
-    if (va == null || vb == null) return (va == null) - (vb == null);
-    return (va < vb ? -1 : va > vb ? 1 : 0) * (sort.down ? -1 : 1);
+const ckDrawn = {};
+const CK_LOCK = (shut) => `<svg class="ck-lock-icon" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="${
+  shut ? "M4 5.5V4a2 2 0 0 1 4 0v1.5" : "M8 5.5V4a2 2 0 0 0-4 0"}"/></svg>`;
+function ckOrdered(rows, columns, sort) {
+  const keys = [...(sort.locks || []), ...(sort.key != null ? [sort] : [])]
+    .map((s) => ({ col: columns.find((c) => c.key === s.key && c.value), down: s.down })).filter((s) => s.col);
+  return [...rows].sort((a, b) => {
+    for (const { col, down } of keys) {
+      const va = col.value(a), vb = col.value(b);
+      if (va == null && vb == null) continue;
+      if (va == null || vb == null) return (va == null) - (vb == null);
+      if (va !== vb) return (va < vb ? -1 : 1) * (down ? -1 : 1);
+    }
+    return 0;
   });
-  const heads = t.columns.map((c) => `<th${c.num ? ' class="num"' : ""}${c.tip ? ` title="${esc(c.tip)}"` : ""}><button type="button" class="ck-sort${
-    c.key === col.key ? (sort.down ? " down" : " up") : ""}" data-ck-sort="${esc(t.id)}" data-ck-key="${esc(c.key)}" title="${esc(ckW("sort.tip"))}">${esc(c.label)}</button></th>`).join("");
-  const body = rows.map((r) => `<tr${t.key ? ` data-ck-row="${esc(String(t.key(r)))}"` : ""}${t.row ? ` ${t.row(r)}` : ""}>${
+}
+function ckTable(t) {
+  const given = t.sort === undefined ? { key: t.columns[0].key, down: true } : t.sort || { key: null, down: true };
+  const was = ckSorts[t.id] || given;
+  const sort = was.key == null || t.columns.some((c) => c.key === was.key) ? was : { ...was, key: t.columns[0].key };
+  ckDrawn[t.id] = sort;
+  const locks = sort.locks || [];
+  const heads = t.columns.map((c) => {
+    const at = locks.findIndex((l) => l.key === c.key), by = at >= 0 ? locks[at] : c.key === sort.key ? sort : null;
+    const up = c.up ? ' data-ck-up="1"' : "", th = `<th${c.num ? ' class="num"' : ""}${c.tip ? ` title="${esc(c.tip)}"` : ""}>`;
+    if (!c.value) return `${th}${esc(c.label || "")}</th>`;
+    const button = `<button type="button" class="ck-sort${by ? (by.down ? " down" : " up") : ""}" data-ck-sort="${esc(t.id)}" data-ck-key="${esc(c.key)}"${up} title="${
+      esc(ckW("sort.tip"))}">${esc(c.label)}</button>`;
+    if (!t.locks) return `${th}${button}</th>`;
+    const lock = `<button type="button" class="ck-lock${at >= 0 ? " on" : ""}" data-ck-lock="${esc(t.id)}" data-ck-key="${esc(c.key)}"${up} aria-pressed="${
+      at >= 0}" title="${esc(ckW(at >= 0 ? "lock.off.tip" : "lock.tip"))}">${CK_LOCK(at >= 0)}</button>`;
+    return `${th}<span class="ck-head">${button}${lock}</span></th>`;
+  }).join("");
+  const body = ckOrdered(t.rows, t.columns, sort).map((r) => `<tr${t.key ? ` data-ck-row="${esc(String(t.key(r)))}"` : ""}${t.row ? ` ${t.row(r)}` : ""}>${
     t.columns.map((c) => `<td${c.num ? ' class="num"' : ""}>${c.cell(r)}</td>`).join("")}</tr>`).join("");
-  const keyed = t.key ? ` data-ck-table="${esc(t.id)}" data-ck-order="${esc(`${col.key} ${sort.down ? "down" : "up"}`)}"` : "";
+  const order = [...locks, ...(sort.key != null ? [sort] : [])].map((s) => `${s.key} ${s.down ? "down" : "up"}`).join(", ");
+  const keyed = t.key ? ` data-ck-table="${esc(t.id)}" data-ck-order="${esc(order)}"` : "";
   return `<table class="mt-table ck-table"${keyed}><thead><tr>${heads}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
@@ -387,10 +411,19 @@ function ckRowGhost(t, o) {
   return { finish: () => g.remove() };
 }
 function ckSortClick(e) {
-  const b = e.target.closest?.("button[data-ck-sort]");
+  const b = e.target.closest?.("button[data-ck-sort], button[data-ck-lock]");
   if (!b) return false;
-  const id = b.dataset.ckSort, key = b.dataset.ckKey, was = ckSorts[id];
-  ckSorts[id] = { key, down: was?.key === key ? !was.down : true };
+  const key = b.dataset.ckKey, firstDown = b.dataset.ckUp !== "1";
+  if (b.dataset.ckSort) {
+    const id = b.dataset.ckSort, was = ckSorts[id], locks = was?.locks || [], at = locks.findIndex((l) => l.key === key);
+    ckSorts[id] = at >= 0 ? { ...was, locks: locks.map((l, i) => (i === at ? { ...l, down: !l.down } : l)) }
+      : { ...was, key, down: was?.key === key ? !was.down : firstDown };
+    return true;
+  }
+  const id = b.dataset.ckLock, was = ckSorts[id] || ckDrawn[id] || { key: null, down: true };
+  const locks = was.locks || [], at = locks.findIndex((l) => l.key === key), sorted = was.key === key;
+  ckSorts[id] = at >= 0 ? { ...was, locks: locks.slice(0, at) }
+    : { ...was, key: sorted ? null : was.key, locks: [...locks, { key, down: sorted ? was.down : firstDown }] };
   return true;
 }
 

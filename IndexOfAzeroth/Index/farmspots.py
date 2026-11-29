@@ -2,7 +2,6 @@
 import math
 
 import datafiles
-import director_rules
 from facts import RUN_SPEED
 import layers
 from layers import camp_blocks, camp_hourly, camp_spots, camp_timing
@@ -10,7 +9,6 @@ from layers import camp_blocks, camp_hourly, camp_spots, camp_timing
 NODE_LAYERS = ("mining", "herbalism")
 FARM_SECONDS = 3600.0
 OTHER_CONTINENT_SECONDS = 1200.0
-RIDE_TEDIUM = director_rules.COST["far"].value / RUN_SPEED
 SPOTS_MOST = 5
 TRIPS_ASKED = 80
 APART = 3 * layers.CAMP_CELL
@@ -34,20 +32,29 @@ def ranked(camps, here, need=None, travel=None):
                    key=lambda r: -r[0])
     if travel is None or not here:
         return cheap
-    ridden = getattr(travel, "ridden", lambda a, b: a[0] != b[0])
     out = []
     for k, (guess, line, c) in enumerate(cheap):
         if k >= TRIPS_ASKED or sum(1 for r in out if r[0] >= guess) >= SPOTS_MOST:
             break
         try:
             trip = travel(here, tuple(c[1:4]))
-            if trip is not None and ridden(here, tuple(c[1:4])):
-                trip += RIDE_TEDIUM
         except Exception:
             trip = line
         if trip is not None:
             out.append((farm_score(c[0], trip, need), trip, c))
     return sorted(out, key=lambda r: -r[0])
+
+
+def item_places(faction, zone_pvp, way_in):
+    def keep(inst, block):
+        zones = {}
+        for p in block:
+            zones[p[9]] = zones.get(p[9], 0) + p[11]
+        side = zone_pvp.get(str(max(zones, key=zones.get))) if zones else None
+        if faction and side in ("Alliance", "Horde") and side != faction:
+            return False
+        return not any(way_in(inst, p[0], p[1]) for p in block)
+    return keep
 
 
 def camp_kind(gives, block, skinning=0):
@@ -59,7 +66,7 @@ def trip_seconds(here, inst, north, west):
     if not here:
         return 0.0
     if here[0] != inst:
-        return OTHER_CONTINENT_SECONDS + RIDE_TEDIUM
+        return OTHER_CONTINENT_SECONDS
     return math.hypot(here[1] - north, here[2] - west) / RUN_SPEED
 
 
@@ -135,11 +142,13 @@ class Farm:
                 out.append((score, camp_kind(gives, block, skinning), block, inst, cn, cw))
         return out
 
-    def node_rows(self, item, level, faction, skills):
+    def node_rows(self, item, level, faction, skills, names=()):
         import numpy as np
         from scipy.spatial import cKDTree
         zones, by_layer, unsafe, gives = self.zones(), {}, {}, self.gathered.get(item) or {}
         for layer, node in self.gather_nodes(item, skills):
+            if names and node["n"] not in names:
+                continue
             respawn = self.world.node_respawns(layer).get(node["id"]) or layers.RESPAWN_FALLBACK
             for n, w, inst, zone, chance, up in self.world.zone_spots(node["s"], zones, odds=node.get("o") or {}):
                 if inst not in unsafe:
@@ -157,15 +166,18 @@ class Farm:
             out[key] = [tuple(r) for r in rows]
         return out
 
-    def gather_camps(self, item, level, faction, skills, layers=None):
-        return [(score, layer, block, inst, cn, cw) for (inst, layer), pts in self.node_rows(item, level, faction, skills).items()
+    def gather_camps(self, item, level, faction, skills, layers=None, names=()):
+        return [(score, layer, block, inst, cn, cw) for (inst, layer), pts in self.node_rows(item, level, faction, skills, names).items()
                 if layers is None or layer in layers
                 for score, block, cn, cw in camp_blocks(pts, None, None, LEAST, timing=camp_timing, rate=camp_hourly)]
 
-    def spots(self, item, level, faction, here=None, skills=None, kill=True, layers=None, need=None, travel=None):
+    def spots(self, item, level, faction, here=None, skills=None, kill=True, layers=None, need=None, travel=None, names=(),
+              places=None):
         skills = skills or {}
         camps = (self.kill_camps(item, level, faction, skills.get("skinning") or 0) if kill else []) \
-            + (self.gather_camps(item, level, faction, skills, layers) if layers is None or layers else [])
+            + (self.gather_camps(item, level, faction, skills, layers, names) if layers is None or layers else [])
+        if places is not None:
+            camps = [c for c in camps if places(c[3], c[2])]
         picked = []
         for score, trip, (per_hour, inst, cn, cw, kind, block) in ranked(
                 [(per_hour, inst, cn, cw, kind, block) for per_hour, kind, block, inst, cn, cw in camps], here, need, travel):

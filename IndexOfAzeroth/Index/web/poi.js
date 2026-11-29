@@ -426,6 +426,7 @@ function spotAt(mx, my, click = false) {
 
 function spotTip(p, place = "") {
   if (p.rare) return rareTip(p);
+  if (p.aoeSpot) return aoeSpotTip(p);
   if (p.group) return groupTip(p.group);
   const line = "levels" in p ? html`${mobLevelHtml(p.levels)}${p.sub ? `, ${p.sub}` : ""}` : p.sub;
   const kind = p.label || POI_LABEL[p.cat] || p.cat;

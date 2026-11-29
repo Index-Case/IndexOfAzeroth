@@ -1,0 +1,5 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: tuned, level
+
+quest = This quest is level {tuned} and you are level {level}. It's a hard fight, so go if you dare.
+mobs = The mobs here are level {tuned} and you are level {level}. It's a hard fight, so go if you dare.

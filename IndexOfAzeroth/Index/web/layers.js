@@ -27,6 +27,9 @@ const goldAh = () => (layers.ahPrices && layers.on.has("gold") ? 1 : 0);
 try { layers.daredevil = localStorage.getItem("cc.daredevil") === "1"; } catch (e) { layers.daredevil = false; }
 try { layers.gatherAll = localStorage.getItem("cc.gatherAll") === "1"; } catch (e) { layers.gatherAll = false; }
 try { layers.aoe = localStorage.getItem("cc.aoe") === "1"; } catch (e) { layers.aoe = false; }
+try { layers.aoeSpots = localStorage.getItem("cc.aoeSpots") === "1"; } catch (e) { layers.aoeSpots = false; }
+const isMage = () => app.status?.classId === MAGE;
+const aoeSpotsOn = () => layers.aoeSpots && isMage();
 const AOE_SPECS = { 8: { tree: 3, from: 22, name: word("page.layers.aoe.mage") }, 2: { tree: 2, from: 40, name: word("page.layers.aoe.paladin") } };
 const AOE_MOST = { 8: 6, 2: 4 };
 const aoeSpec = () => { const a = AOE_SPECS[app.status?.classId]; return !!a && spec() === a.tree && (app.state?.level || 0) >= a.from; };
@@ -51,6 +54,7 @@ function saveLayers() {
     localStorage.setItem("cc.daredevil", layers.daredevil ? "1" : "0");
     localStorage.setItem("cc.gatherAll", layers.gatherAll ? "1" : "0");
     localStorage.setItem("cc.aoe", layers.aoe ? "1" : "0");
+    localStorage.setItem("cc.aoeSpots", layers.aoeSpots ? "1" : "0");
     localStorage.setItem("cc.ahPrices", layers.ahPrices ? "1" : "0");
   } catch (e) {   }
 }
@@ -132,6 +136,12 @@ function layersAgain() {
 
 function buildLayerMenu() {
   const plain = (key) => `<label><input type="checkbox" value="${key}"${layers.on.has(key) ? " checked" : ""}> ${LAYER_HEAT[key].title} <small>${LAYER_ROWS[key]}</small></label>`;
+  const xpOpen = layers.open.has("xp");
+  const xp = !isMage() ? plain("xp") : `<div class="poi-group${xpOpen ? " open" : ""}">
+      <input type="checkbox" data-layer="xp"${layers.on.has("xp") ? " checked" : ""}>
+      <button class="poi-fold" data-fold="xp" aria-expanded="${xpOpen}">${LAYER_HEAT.xp.title}
+      <span class="poi-on">${LAYER_ROWS.xp}</span></button></div>${xpOpen ? `<label class="layer-sub"><input type="checkbox" data-aoe-spots="1"${layers.aoeSpots ? " checked" : ""}>
+      <img src="/icon/spell_nature_wispsplode.jpg" alt="" class="layer-sub-icon"> ${word("page.layers.aoe-spots")} <small>${word("page.layers.aoe-spots.line")}</small></label>` : ""}`;
   const group = (layer, title, whole) => {
     const types = areaTypes(layer).slice().sort((a, b) => (b.can - a.can) || a.skill - b.skill || a.name.localeCompare(b.name));
     const open = layers.open.has(layer), on = layers.on.has(layer);
@@ -155,7 +165,7 @@ function buildLayerMenu() {
   const gatherAll = `<label class="layer-sub daredevil"><input type="checkbox" data-gather-all="1"${layers.gatherAll ? " checked" : ""}> ${SKULL} ${word("page.layers.all")}
     <small>${word("page.layers.all.gather")}</small></label>`;
   $("layer-list").innerHTML = `<div class="poi-all"><button data-layers-all="1">${word("page.drawers.all")}</button><button data-layers-all="0">${word("page.drawers.none")}</button>${layers.hide.key()}</div>
-    <div class="layer-group">${word("page.layers.group.grinding")}</div>${plain("xp")}${plain("gold")}${all}
+    <div class="layer-group">${word("page.layers.group.grinding")}</div>${xp}${plain("gold")}${all}
     <div class="layer-group">${word("page.layers.group.gathering")}</div>${gatherAll}${skinning}${groups}${emit("layerMenu").join("")}`;
   menu.querySelectorAll("input[data-layer]").forEach((box) => {
     const layer = box.dataset.layer, types = areaTypes(layer);
@@ -166,8 +176,9 @@ function buildLayerMenu() {
 
 function syncMenu() {
   if (!menu.hidden) buildLayerMenu();
-  $("layer-count").textContent = layers.on.size ? `(${layers.on.size})` : "";
-  menuButton.setAttribute("aria-pressed", String(layers.on.size > 0));
+  const n = layers.on.size + (aoeSpotsOn() ? 1 : 0);
+  $("layer-count").textContent = n ? `(${n})` : "";
+  menuButton.setAttribute("aria-pressed", String(n > 0));
 }
 
 const toggleMenu = dropdown(menuButton, menu, "l", () => { buildLayerMenu(); refreshLayers(); refreshNodeZones(); refreshLeathers(); },
@@ -199,6 +210,8 @@ function layerMenuChange(e) {
     if (box.checked) layers.on.add("gold");
   } else if (box.dataset.gatherAll) {
     layers.gatherAll = box.checked;
+  } else if (box.dataset.aoeSpots) {
+    layers.aoeSpots = box.checked;
   } else if (box.dataset.type) {
     const [layer] = box.dataset.type.split(":"), name = box.dataset.type.slice(layer.length + 1);
     if (box.checked) {
@@ -225,6 +238,7 @@ function setAllLayers(on) {
   const keys = [...Object.keys(LAYER_HEAT), ...Object.keys(LAYER_DOTS)];
   if (on) keys.forEach((k) => wholeLayerOn(k));
   else { keys.forEach((k) => layers.on.delete(k)); for (const k of Object.keys(layers.only)) delete layers.only[k]; }
+  if (!on || isMage()) layers.aoeSpots = on;
   menu.querySelectorAll?.("input[data-own]").forEach((b) => {
     if (b.checked !== on) { b.checked = on; b.dispatchEvent(new Event("change", { bubbles: true })); }
   });
@@ -838,6 +852,7 @@ function searchCamp(gold, zones, skin, again, item = again?.was?.item) {
   q.set("faction", app.status?.strs?.faction || "");
   if (me) { q.set("n", me.n.toFixed(1)); q.set("w", me.w.toFixed(1)); q.set("i", me.inst); }
   if (item) q.set("skinning", app.status?.nums?.skinningSkill || 0);
+  if (item?.mobs?.length) q.set("mobs", item.mobs.join(","));
   if (gold) {
     q.set("gold", "1");
     q.set("skinning", app.status?.nums?.skinningSkill || 0);

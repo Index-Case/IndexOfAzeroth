@@ -1,0 +1,2340 @@
+{
+  "abilities": {
+    "3": {
+      "name": "Flesh Eater",
+      "caster": false,
+      "control": []
+    },
+    "92": {
+      "name": "Rock Elemental",
+      "caster": false,
+      "control": []
+    },
+    "202": {
+      "name": "Skeletal Horror",
+      "caster": false,
+      "control": [
+        "Terrify (fear)"
+      ]
+    },
+    "206": {
+      "name": "Nightbane Vile Fang",
+      "caster": false,
+      "control": []
+    },
+    "210": {
+      "name": "Bone Chewer",
+      "caster": false,
+      "control": []
+    },
+    "432": {
+      "name": "Shadowhide Brute",
+      "caster": false,
+      "control": []
+    },
+    "433": {
+      "name": "Shadowhide Gnoll",
+      "caster": false,
+      "control": []
+    },
+    "434": {
+      "name": "Rabid Shadowhide Gnoll",
+      "caster": false,
+      "control": []
+    },
+    "437": {
+      "name": "Blackrock Renegade",
+      "caster": false,
+      "control": [
+        "Shield Slam (stun)"
+      ]
+    },
+    "485": {
+      "name": "Blackrock Outrunner",
+      "caster": false,
+      "control": []
+    },
+    "531": {
+      "name": "Skeletal Fiend",
+      "caster": false,
+      "control": []
+    },
+    "570": {
+      "name": "Brain Eater",
+      "caster": false,
+      "control": []
+    },
+    "604": {
+      "name": "Plague Spreader",
+      "caster": false,
+      "control": []
+    },
+    "685": {
+      "name": "Stranglethorn Raptor",
+      "caster": false,
+      "control": []
+    },
+    "689": {
+      "name": "Crystal Spine Basilisk",
+      "caster": false,
+      "control": [
+        "Crystal Gaze (stun)"
+      ]
+    },
+    "747": {
+      "name": "Marsh Murloc",
+      "caster": false,
+      "control": []
+    },
+    "750": {
+      "name": "Marsh Inkspewer",
+      "caster": false,
+      "control": []
+    },
+    "768": {
+      "name": "Shadow Panther",
+      "caster": false,
+      "control": []
+    },
+    "769": {
+      "name": "Deathstrike Tarantula",
+      "caster": false,
+      "control": []
+    },
+    "855": {
+      "name": "Young Stranglethorn Raptor",
+      "caster": false,
+      "control": []
+    },
+    "948": {
+      "name": "Rotted One",
+      "caster": false,
+      "control": []
+    },
+    "1007": {
+      "name": "Mosshide Gnoll",
+      "caster": false,
+      "control": []
+    },
+    "1008": {
+      "name": "Mosshide Mongrel",
+      "caster": false,
+      "control": []
+    },
+    "1031": {
+      "name": "Crimson Ooze",
+      "caster": false,
+      "control": []
+    },
+    "1032": {
+      "name": "Black Ooze",
+      "caster": false,
+      "control": []
+    },
+    "1033": {
+      "name": "Monstrous Ooze",
+      "caster": false,
+      "control": []
+    },
+    "1034": {
+      "name": "Dragonmaw Raider",
+      "caster": false,
+      "control": []
+    },
+    "1157": {
+      "name": "Cursed Sailor",
+      "caster": false,
+      "control": []
+    },
+    "1158": {
+      "name": "Cursed Marine",
+      "caster": false,
+      "control": []
+    },
+    "1159": {
+      "name": "First Mate Snellig",
+      "caster": false,
+      "control": []
+    },
+    "1160": {
+      "name": "Captain Halyndor",
+      "caster": false,
+      "control": []
+    },
+    "1783": {
+      "name": "Skeletal Flayer",
+      "caster": false,
+      "control": []
+    },
+    "1785": {
+      "name": "Skeletal Terror",
+      "caster": false,
+      "control": [
+        "Fear (fear)"
+      ]
+    },
+    "1791": {
+      "name": "Slavering Ghoul",
+      "caster": false,
+      "control": []
+    },
+    "1833": {
+      "name": "Scarlet Knight",
+      "caster": false,
+      "control": [
+        "Shield Slam (stun)"
+      ]
+    },
+    "1883": {
+      "name": "Scarlet Worker",
+      "caster": false,
+      "control": []
+    },
+    "1884": {
+      "name": "Scarlet Lumberjack",
+      "caster": false,
+      "control": []
+    },
+    "2240": {
+      "name": "Syndicate Footpad",
+      "caster": false,
+      "control": []
+    },
+    "2241": {
+      "name": "Syndicate Thief",
+      "caster": false,
+      "control": []
+    },
+    "2248": {
+      "name": "Cave Yeti",
+      "caster": false,
+      "control": []
+    },
+    "2249": {
+      "name": "Ferocious Yeti",
+      "caster": false,
+      "control": []
+    },
+    "2266": {
+      "name": "Hillsbrad Farmer",
+      "caster": false,
+      "control": []
+    },
+    "2267": {
+      "name": "Hillsbrad Peasant",
+      "caster": false,
+      "control": []
+    },
+    "2269": {
+      "name": "Hillsbrad Miner",
+      "caster": false,
+      "control": []
+    },
+    "2271": {
+      "name": "Dalaran Shield Guard",
+      "caster": false,
+      "control": []
+    },
+    "2319": {
+      "name": "Syndicate Wizard",
+      "caster": true,
+      "control": [
+        "Polymorph (polymorph)"
+      ]
+    },
+    "2349": {
+      "name": "Giant Moss Creeper",
+      "caster": true,
+      "control": []
+    },
+    "2356": {
+      "name": "Elder Gray Bear",
+      "caster": false,
+      "control": []
+    },
+    "2360": {
+      "name": "Hillsbrad Farmhand",
+      "caster": false,
+      "control": []
+    },
+    "2374": {
+      "name": "Torn Fin Muckdweller",
+      "caster": false,
+      "control": []
+    },
+    "2375": {
+      "name": "Torn Fin Coastrunner",
+      "caster": false,
+      "control": []
+    },
+    "2403": {
+      "name": "Farmer Getz",
+      "caster": false,
+      "control": []
+    },
+    "2407": {
+      "name": "Hulking Mountain Lion",
+      "caster": false,
+      "control": []
+    },
+    "2440": {
+      "name": "Drunken Footpad",
+      "caster": false,
+      "control": []
+    },
+    "2451": {
+      "name": "Farmer Kalaba",
+      "caster": false,
+      "control": []
+    },
+    "2503": {
+      "name": "Hillsbrad Foreman",
+      "caster": false,
+      "control": []
+    },
+    "2581": {
+      "name": "Dabyrie Militia",
+      "caster": false,
+      "control": []
+    },
+    "2582": {
+      "name": "Dabyrie Laborer",
+      "caster": false,
+      "control": []
+    },
+    "2586": {
+      "name": "Syndicate Highwayman",
+      "caster": false,
+      "control": []
+    },
+    "2587": {
+      "name": "Syndicate Pathstalker",
+      "caster": false,
+      "control": []
+    },
+    "2589": {
+      "name": "Syndicate Mercenary",
+      "caster": false,
+      "control": []
+    },
+    "2618": {
+      "name": "Hammerfall Peon",
+      "caster": false,
+      "control": []
+    },
+    "2619": {
+      "name": "Hammerfall Grunt",
+      "caster": false,
+      "control": []
+    },
+    "2655": {
+      "name": "Green Sludge",
+      "caster": false,
+      "control": []
+    },
+    "2656": {
+      "name": "Jade Ooze",
+      "caster": false,
+      "control": []
+    },
+    "2791": {
+      "name": "Enraged Rock Elemental",
+      "caster": false,
+      "control": []
+    },
+    "3374": {
+      "name": "Bael'dun Excavator",
+      "caster": false,
+      "control": []
+    },
+    "3375": {
+      "name": "Bael'dun Foreman",
+      "caster": true,
+      "control": []
+    },
+    "3999": {
+      "name": "Windshear Digger",
+      "caster": false,
+      "control": []
+    },
+    "4004": {
+      "name": "Windshear Overlord",
+      "caster": false,
+      "control": []
+    },
+    "4093": {
+      "name": "Galak Wrangler",
+      "caster": false,
+      "control": []
+    },
+    "4094": {
+      "name": "Galak Scout",
+      "caster": false,
+      "control": []
+    },
+    "4351": {
+      "name": "Bloodfen Raptor",
+      "caster": false,
+      "control": []
+    },
+    "4352": {
+      "name": "Bloodfen Screecher",
+      "caster": false,
+      "control": []
+    },
+    "4356": {
+      "name": "Bloodfen Razormaw",
+      "caster": false,
+      "control": []
+    },
+    "4357": {
+      "name": "Bloodfen Lashtail",
+      "caster": false,
+      "control": []
+    },
+    "4359": {
+      "name": "Mirefin Murloc",
+      "caster": false,
+      "control": []
+    },
+    "4362": {
+      "name": "Mirefin Coastrunner",
+      "caster": false,
+      "control": []
+    },
+    "4376": {
+      "name": "Darkmist Spider",
+      "caster": false,
+      "control": []
+    },
+    "4378": {
+      "name": "Darkmist Recluse",
+      "caster": false,
+      "control": []
+    },
+    "4379": {
+      "name": "Darkmist Silkspinner",
+      "caster": false,
+      "control": []
+    },
+    "4474": {
+      "name": "Rotting Cadaver",
+      "caster": false,
+      "control": []
+    },
+    "4475": {
+      "name": "Blighted Zombie",
+      "caster": false,
+      "control": []
+    },
+    "4479": {
+      "name": "Fardel Dabyrie",
+      "caster": false,
+      "control": []
+    },
+    "5249": {
+      "name": "Woodpaw Mongrel",
+      "caster": false,
+      "control": []
+    },
+    "5251": {
+      "name": "Woodpaw Trapper",
+      "caster": false,
+      "control": []
+    },
+    "5253": {
+      "name": "Woodpaw Brute",
+      "caster": false,
+      "control": []
+    },
+    "5616": {
+      "name": "Wastewander Thief",
+      "caster": false,
+      "control": []
+    },
+    "5618": {
+      "name": "Wastewander Bandit",
+      "caster": false,
+      "control": [
+        "Gouge (knockout, stun)"
+      ]
+    },
+    "5996": {
+      "name": "Nethergarde Miner",
+      "caster": false,
+      "control": []
+    },
+    "5997": {
+      "name": "Nethergarde Engineer",
+      "caster": true,
+      "control": []
+    },
+    "5998": {
+      "name": "Nethergarde Foreman",
+      "caster": false,
+      "control": []
+    },
+    "6071": {
+      "name": "Legion Hound",
+      "caster": false,
+      "control": []
+    },
+    "6073": {
+      "name": "Searing Infernal",
+      "caster": false,
+      "control": []
+    },
+    "6115": {
+      "name": "Felguard",
+      "caster": false,
+      "control": [
+        "Knockdown (stun)"
+      ]
+    },
+    "6513": {
+      "name": "Un'Goro Stomper",
+      "caster": false,
+      "control": []
+    },
+    "6514": {
+      "name": "Un'Goro Gorilla",
+      "caster": false,
+      "control": []
+    },
+    "6516": {
+      "name": "Un'Goro Thunderer",
+      "caster": true,
+      "control": []
+    },
+    "7086": {
+      "name": "Cursed Ooze",
+      "caster": false,
+      "control": []
+    },
+    "7092": {
+      "name": "Tainted Ooze",
+      "caster": false,
+      "control": []
+    },
+    "7097": {
+      "name": "Ironbeak Owl",
+      "caster": false,
+      "control": [
+        "Swoop (stun)"
+      ]
+    },
+    "7855": {
+      "name": "Southsea Pirate",
+      "caster": false,
+      "control": []
+    },
+    "7856": {
+      "name": "Southsea Freebooter",
+      "caster": false,
+      "control": []
+    },
+    "7857": {
+      "name": "Southsea Dock Worker",
+      "caster": false,
+      "control": []
+    },
+    "7858": {
+      "name": "Southsea Swashbuckler",
+      "caster": false,
+      "control": []
+    },
+    "8529": {
+      "name": "Scourge Champion",
+      "caster": false,
+      "control": []
+    },
+    "8532": {
+      "name": "Diseased Flayer",
+      "caster": false,
+      "control": []
+    },
+    "8539": {
+      "name": "Eyeless Watcher",
+      "caster": false,
+      "control": []
+    },
+    "8542": {
+      "name": "Death Singer",
+      "caster": false,
+      "control": [
+        "Terrifying Screech (fear)"
+      ]
+    },
+    "8959": {
+      "name": "Felpaw Wolf",
+      "caster": false,
+      "control": []
+    },
+    "11290": {
+      "name": "Mossflayer Zombie",
+      "caster": false,
+      "control": []
+    },
+    "11291": {
+      "name": "Unliving Mossflayer",
+      "caster": false,
+      "control": [
+        "Knockdown (stun)"
+      ]
+    },
+    "11697": {
+      "name": "Mannoroc Lasher",
+      "caster": true,
+      "control": []
+    },
+    "11744": {
+      "name": "Dust Stormer",
+      "caster": true,
+      "control": []
+    },
+    "11746": {
+      "name": "Desert Rumbler",
+      "caster": false,
+      "control": []
+    },
+    "12250": {
+      "name": "Zaeldarr the Outcast",
+      "caster": false,
+      "control": [
+        "Knockdown (stun)"
+      ]
+    },
+    "15685": {
+      "name": "Southsea Kidnapper",
+      "caster": false,
+      "control": []
+    },
+    "244525": {
+      "name": "Hyjal Bear",
+      "caster": null,
+      "control": []
+    },
+    "249228": {
+      "name": "Fleshflay Ravener",
+      "caster": null,
+      "control": []
+    },
+    "249237": {
+      "name": "Eternal Sentry",
+      "caster": null,
+      "control": []
+    },
+    "249247": {
+      "name": "Forgotten Soldier",
+      "caster": null,
+      "control": []
+    },
+    "255174": {
+      "name": "Blind Screecher",
+      "caster": null,
+      "control": []
+    },
+    "255207": {
+      "name": "Prowler",
+      "caster": null,
+      "control": []
+    },
+    "256749": {
+      "name": "Rog'mar Trainee",
+      "caster": null,
+      "control": []
+    },
+    "257926": {
+      "name": "Farholde Scout",
+      "caster": null,
+      "control": []
+    },
+    "263681": {
+      "name": "Bear",
+      "caster": null,
+      "control": []
+    }
+  },
+  "spots": [
+    {
+      "id": "baeldun",
+      "name": "Bael'dun Dig Site",
+      "map": 1413,
+      "at": [
+        [
+          47.5,
+          84.3
+        ]
+      ],
+      "levels": [
+        22,
+        24
+      ],
+      "side": "Horde",
+      "mobs": [
+        3374,
+        3375
+      ],
+      "spec": "either",
+      "specWhy": "The Excavators bunch in the pits for Arcane Explosion, and the open ground round the dig gives Frost room to kite.",
+      "why": "Melee dwarves stand close together at or just below level 22, with a short respawn and a flight path at Camp Taurajo.",
+      "dangers": [
+        "A Bael'dun Foreman patrols through the dig and casts Torch Toss from 30 yards.",
+        "Bael'dun Riflemen shoot from range, and a camp of Soldiers with an Officer stands about 50 yards east.",
+        "Prospector Khazgorm, a caster, stands about 50 yards away.",
+        "The pits of the dig block line of sight."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "blackrock-camp",
+      "name": "Blackrock camp",
+      "map": 1433,
+      "at": [
+        [
+          72.6,
+          69.4
+        ]
+      ],
+      "levels": [
+        22,
+        24
+      ],
+      "side": "Alliance",
+      "mobs": [
+        485,
+        437
+      ],
+      "spec": "frost",
+      "specWhy": "The camp sits in open hills with room to kite.",
+      "why": "Melee orcs at level 20 to 22 stand together with no caster near.",
+      "dangers": [
+        "The Blackrock Renegades stun you with Shield Slam.",
+        "The Blackrock Outrunners throw a Net that roots you in place.",
+        "The orcs patrol round the camp and join your pulls.",
+        "The orcs flee at low health."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "windshear",
+      "name": "Windshear Mine diggers",
+      "map": 1442,
+      "at": [
+        [
+          72.5,
+          61.4
+        ]
+      ],
+      "levels": [
+        22,
+        24
+      ],
+      "side": "Horde",
+      "mobs": [
+        3999,
+        4004
+      ],
+      "spec": "arcane",
+      "specWhy": "The diggers stand close together in and round the mine, where a Frost kite circle would be short.",
+      "why": "The mine holds the densest pack of melee mobs at level 21 to 22 in the world, so your next pull is always close.",
+      "dangers": [
+        "A Windshear Geomancer, a caster, stands about 33 yards away.",
+        "Part of the pack stands inside the mine and on its ramps."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "mosshide",
+      "name": "Mosshide gnolls",
+      "map": 1437,
+      "at": [
+        [
+          61.8,
+          73.1
+        ],
+        [
+          63.9,
+          63.8
+        ]
+      ],
+      "levels": [
+        22,
+        24
+      ],
+      "side": "Alliance",
+      "mobs": [
+        1007,
+        1008
+      ],
+      "spec": "frost",
+      "specWhy": "The marsh is open, so you have room to kite.",
+      "why": "Two dense camps of melee gnolls stand close to Menethil Harbor.",
+      "dangers": [
+        "Mosshide Mistweavers, casters, stand about 50 yards from the camps.",
+        "Young Wetlands Crocolisks wander between the camps."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "hillsbrad-fields",
+      "name": "Hillsbrad Fields farmers",
+      "map": 1424,
+      "at": [
+        [
+          35.6,
+          39.7
+        ],
+        [
+          34.8,
+          46.1
+        ]
+      ],
+      "levels": [
+        23,
+        26
+      ],
+      "side": "Horde",
+      "mobs": [
+        2360,
+        2266,
+        2403,
+        2267
+      ],
+      "spec": "frost",
+      "specWhy": "The fields are flat and open, and the farmers walk straight into Blizzard.",
+      "why": "Two dense packs of melee farmers and peasants stand in the fields, the classic Horde AoE farm.",
+      "dangers": [
+        "Hillsbrad Footmen and a patrolling Councilman, a caster, stand round the buildings.",
+        "Magistrate Burnside, a caster, stands about 65 yards away.",
+        "Alliance players come through from Southshore."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "shadowhide",
+      "name": "Shadowhide gnolls",
+      "map": 1433,
+      "at": [
+        [
+          70.6,
+          47.2
+        ]
+      ],
+      "levels": [
+        23,
+        25
+      ],
+      "side": "Alliance",
+      "mobs": [
+        433,
+        434,
+        432
+      ],
+      "spec": "frost",
+      "specWhy": "The camp is on open hillside.",
+      "why": "This camp holds melee gnolls with no caster within 70 yards.",
+      "dangers": [
+        "Rohh the Silent, a rare, stands in the middle of the camp.",
+        "Shadowhide Darkweavers and Servants of Ilgalar, casters, stand about 70 yards away."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "ironbeard",
+      "name": "Ironbeard's Tomb oozes",
+      "map": 1437,
+      "at": [
+        [
+          44.2,
+          25.4
+        ]
+      ],
+      "levels": [
+        25,
+        27
+      ],
+      "side": "Alliance",
+      "mobs": [
+        1031,
+        1032,
+        1033
+      ],
+      "spec": "arcane",
+      "specWhy": "The tomb is tight, and the oozes bunch on its stairs and in its corridors.",
+      "why": "The tomb holds the second densest pack of melee mobs at level 23 to 26.",
+      "dangers": [
+        "The tomb has floors and stairs, so the oozes stand at three heights.",
+        "Other players come here for a quest."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "galak",
+      "name": "Galak centaurs",
+      "map": 1441,
+      "at": [
+        [
+          40.6,
+          37.4
+        ]
+      ],
+      "levels": [
+        25,
+        27
+      ],
+      "side": "Horde",
+      "mobs": [
+        4093,
+        4094
+      ],
+      "spec": "frost",
+      "specWhy": "The canyon floor is open.",
+      "why": "Melee centaurs stand close together in a level range with few spots for the Horde.",
+      "dangers": [
+        "The Galak Wranglers throw a Net that roots you in place.",
+        "Galak Windchasers, casters, stand about 50 yards away.",
+        "The centaurs flee at low health."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "dragonmaw-raiders",
+      "name": "Dragonmaw Raiders",
+      "map": 1437,
+      "at": [
+        [
+          44.6,
+          43.8
+        ]
+      ],
+      "levels": [
+        27,
+        29
+      ],
+      "side": "Alliance",
+      "mobs": [
+        1034
+      ],
+      "spec": "frost",
+      "specWhy": "The marsh round the camp is open.",
+      "why": "Melee orcs of one kind stand close together, so your pulls are easy to read.",
+      "dangers": [
+        "The Dragonmaw Raiders throw a Net that roots you in place.",
+        "The Dragonmaw Battlemaster, a rare, patrols right through the camp.",
+        "Dragonmaw Bonewarders, casters, stand about 45 yards away."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "ravenhill",
+      "name": "Raven Hill Cemetery",
+      "map": 1431,
+      "at": [
+        [
+          21.8,
+          47.4
+        ],
+        [
+          25.0,
+          34.7
+        ]
+      ],
+      "levels": [
+        25,
+        29
+      ],
+      "side": "Alliance",
+      "mobs": [
+        202,
+        531,
+        604,
+        210,
+        948,
+        570,
+        3
+      ],
+      "spec": "frost",
+      "specWhy": "The open ground east of the graves gives you room to kite the ghouls. The small skeleton pack suits Arcane Explosion too.",
+      "why": "The skeleton pack suits you from level 25, and the ghoul pack is the densest pack of melee undead between levels 26 and 29.",
+      "dangers": [
+        "The Skeletal Horrors of the skeleton pack fear you with Terrify.",
+        "The Brain Eaters drain your mana with Plague Mind.",
+        "Mor'Ladim, an elite, patrols the west side of Raven Hill Cemetery.",
+        "Skeletal Healers and Skeletal Warders, casters, stand to the west of the graves.",
+        "Lord Malathrom, a rare caster, spawns about 65 yards away."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "azurelode",
+      "name": "Azurelode Mine",
+      "map": 1424,
+      "at": [
+        [
+          28.7,
+          56.0
+        ]
+      ],
+      "levels": [
+        27,
+        29
+      ],
+      "side": "Horde",
+      "mobs": [
+        2269,
+        2503,
+        2349,
+        2356
+      ],
+      "spec": "arcane",
+      "specWhy": "The tunnels hold the miners close for Frost Nova and Arcane Explosion, and the mine leaves no room for a Blizzard circle.",
+      "why": "The mine holds a dense pack of melee miners at or below level 28.",
+      "dangers": [
+        "Giant Moss Creepers in the mine cast Corrosive Poison from 30 yards.",
+        "The ramps and turns of the mine block line of sight and leave little room for mistakes.",
+        "Hillsbrad Sentries guard the entrance.",
+        "Foreman Bonds, a caster, stands about 80 yards in."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "lost-fleet",
+      "name": "Lost Fleet wrecks",
+      "map": 1437,
+      "at": [
+        [
+          14.6,
+          23.7
+        ],
+        [
+          13.7,
+          29.8
+        ]
+      ],
+      "levels": [
+        27,
+        30
+      ],
+      "side": "Alliance",
+      "mobs": [
+        1158,
+        1157,
+        1160,
+        1159
+      ],
+      "spec": "arcane",
+      "specWhy": "The decks are narrow, so the mobs bunch.",
+      "why": "The wrecks hold the densest packs of melee undead at level 26 to 28.",
+      "dangers": [
+        "The mobs stand on decks at several heights and in the water, so a pull spreads out.",
+        "Cursed Marines cast Curse of the Eye, which you can remove with Remove Lesser Curse."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "skywatcher",
+      "name": "Skywatcher Plateau spiders",
+      "map": 1412,
+      "at": [
+        [
+          33.0,
+          10.8
+        ]
+      ],
+      "levels": [
+        28,
+        30
+      ],
+      "side": "Horde",
+      "mobs": [
+        {
+          "name": "Gloomrise Hatchling",
+          "levels": [
+            27,
+            28
+          ]
+        },
+        {
+          "name": "Gloomrise Spinner",
+          "levels": [
+            28,
+            28
+          ]
+        },
+        {
+          "name": "Gloomrise Soldier",
+          "levels": [
+            28,
+            29
+          ]
+        }
+      ],
+      "spec": "frost",
+      "specWhy": "The plateau is open, so you can gather several hatchling packs and kite them.",
+      "why": "The plateau holds packs of melee spiders at level 27 to 29, a Horde spot new in WoW Forever. You take the north elevator down from Thunder Bluff to reach it.",
+      "dangers": [
+        "Broodmother Valraxx, an elite, stands at the north end.",
+        "Players on the Skywatcher quests share the mobs."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "torn-fin",
+      "name": "Torn Fin murlocs",
+      "map": 1424,
+      "at": [
+        [
+          25.3,
+          71.2
+        ]
+      ],
+      "levels": [
+        29,
+        31
+      ],
+      "side": "both",
+      "mobs": [
+        2374,
+        2375
+      ],
+      "spec": "frost",
+      "specWhy": "The beach is open, so you have room to kite.",
+      "why": "Melee murlocs stand with no caster near, close to Tarren Mill and Southshore.",
+      "dangers": [
+        "Torn Fin Oracles and Tidehunters, casters, hold the coast further east.",
+        "Scargil, a rare, spawns about 60 yards away.",
+        "Murlocs call their friends, so a pull can grow."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "vile-fangs",
+      "name": "Nightbane Vile Fangs",
+      "map": 1431,
+      "at": [
+        [
+          72.0,
+          73.0
+        ]
+      ],
+      "levels": [
+        30,
+        32
+      ],
+      "side": "Alliance",
+      "mobs": [
+        206
+      ],
+      "spec": "frost",
+      "specWhy": "The orchard ground is open.",
+      "why": "Melee worgen of one kind stand close together at or below level 30.",
+      "dangers": [
+        "Nightbane Tainted Ones, casters, stand about 55 yards away and fill Roland's Doom.",
+        "Gutspill, a caster, stands about 90 yards away."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "demon-fall",
+      "name": "Demon Fall Canyon",
+      "map": 1440,
+      "at": [
+        [
+          78.5,
+          83.9
+        ]
+      ],
+      "levels": [
+        30,
+        32
+      ],
+      "side": "Horde",
+      "mobs": [
+        6071,
+        6115,
+        6073,
+        11697
+      ],
+      "spec": "frost",
+      "specWhy": "The canyon is wide, so you have room to kite.",
+      "why": "The densest pack of demons at level 29 to 30 stands here, close to Splintertree Post.",
+      "dangers": [
+        "The Felguards stun you with Knockdown.",
+        "The Mannoroc Lashers cast Shadow Bolt and Immolate.",
+        "Diathorus the Seeker, a caster, stands about 40 yards away.",
+        "The Legion Hounds patrol, and the packs walk into each other."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "dabyrie",
+      "name": "Dabyrie's Farmstead",
+      "map": 1417,
+      "at": [
+        [
+          55.0,
+          39.5
+        ]
+      ],
+      "levels": [
+        31,
+        34
+      ],
+      "side": "Horde",
+      "mobs": [
+        2582,
+        2581,
+        4479
+      ],
+      "spec": "frost",
+      "specWhy": "The fields are open with long sight lines.",
+      "why": "The farm holds the best pack of melee farmhands for the Horde from level 31 to 33.",
+      "dangers": [
+        "The named Dabyries at level 33 to 35 stand nearby.",
+        "Dabyrie Militia patrol round the farm and join your pulls.",
+        "Keep your pulls away from the buildings, or a second group joins."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "darrow-hill",
+      "name": "Darrow Hill yetis",
+      "map": 1424,
+      "at": [
+        [
+          44.5,
+          29.4
+        ]
+      ],
+      "levels": [
+        31,
+        33
+      ],
+      "side": "both",
+      "mobs": [
+        2248,
+        2249
+      ],
+      "spec": "arcane",
+      "specWhy": "The cave holds the yetis close, and the yetis may resist frost, which rules Blizzard out until someone checks it.",
+      "why": "Melee yetis stand close together in the cave with no caster near.",
+      "dangers": [
+        "The yetis may resist frost strongly.",
+        "The cave leaves little room to kite."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "northfold",
+      "name": "Northfold Manor outer camps",
+      "map": 1417,
+      "at": [
+        [
+          31.9,
+          25.6
+        ],
+        [
+          33.8,
+          30.8
+        ]
+      ],
+      "levels": [
+        32,
+        34
+      ],
+      "side": "both",
+      "mobs": [
+        2589,
+        2587,
+        2586
+      ],
+      "spec": "frost",
+      "specWhy": "The camps stand on open ground outside the manor's walls.",
+      "why": "Two melee packs at level 30 to 33 stand away from the elites inside the manor.",
+      "dangers": [
+        "The Syndicate Prowlers, Conjurors and Magi inside the manor are elite.",
+        "Singer, a rare caster, stands about 55 yards from the south camp.",
+        "The Syndicate flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "corrahns-dagger",
+      "name": "Syndicate camp, Corrahn's Dagger",
+      "map": 1416,
+      "at": [
+        [
+          48.0,
+          82.6
+        ]
+      ],
+      "levels": [
+        33,
+        36
+      ],
+      "side": "both",
+      "mobs": [
+        2241,
+        2240
+      ],
+      "spec": "arcane",
+      "specWhy": "The humans stand close in a small camp, so one Frost Nova and Arcane Explosion kills a pull, and the hills leave little room to kite.",
+      "why": "Melee humans at your level stand a short ride from Tarren Mill and Southshore, with silk and coin on every kill.",
+      "dangers": [
+        "The camp is small, so a second mage empties it.",
+        "The Syndicate flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "strahnbrad",
+      "name": "Strahnbrad Syndicate",
+      "map": 1416,
+      "at": [
+        [
+          58.3,
+          68.0
+        ]
+      ],
+      "levels": [
+        33,
+        36
+      ],
+      "side": "both",
+      "mobs": [
+        2241,
+        2240,
+        2440
+      ],
+      "spec": "arcane",
+      "specWhy": "The village streets are tight, so the Syndicate bunch for Frost Nova and Arcane Explosion.",
+      "why": "About a dozen melee humans stand in the village, a short ride from Tarren Mill and Southshore, with silk and coin on every kill.",
+      "dangers": [
+        "A Syndicate Wizard stands in the middle of the camp. The Wizard casts Fireball and Polymorph, so kill it first.",
+        "Jimmy the Bleeder, a rare, spawns about 25 yards away.",
+        "The houses block line of sight.",
+        "Drunken Footpads wander into your pulls.",
+        "The Syndicate flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "stv-raptors",
+      "name": "Stranglethorn raptors",
+      "map": 1434,
+      "at": [
+        [
+          24.5,
+          16.2
+        ]
+      ],
+      "levels": [
+        33,
+        35
+      ],
+      "side": "both",
+      "mobs": [
+        685,
+        855,
+        689
+      ],
+      "spec": "frost",
+      "specWhy": "The open jungle edge by the coast gives you room to kite.",
+      "why": "Melee beasts stand close together with no caster near.",
+      "dangers": [
+        "Crystal Spine Basilisks stand among the raptors and stun you with Crystal Gaze, so keep your pulls clear of them.",
+        "The raptors are fast.",
+        "Stranglethorn is a hot spot for PvP."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "goshek",
+      "name": "Go'Shek Farm",
+      "map": 1417,
+      "at": [
+        [
+          61.3,
+          56.9
+        ]
+      ],
+      "levels": [
+        34,
+        37
+      ],
+      "side": "Alliance",
+      "mobs": [
+        2618,
+        2619
+      ],
+      "spec": "either",
+      "specWhy": "The peons bunch under a Frost Nova for Arcane Explosion, and the open farmland gives you room to kite for Frost.",
+      "why": "The densest melee pack of the mid 30s stands here, the Alliance mirror of Dabyrie's Farmstead.",
+      "dangers": [
+        "Hammerfall Grunts patrol round the farm.",
+        "Horde players come here for the quests of Hammerfall."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "dalaran-guards",
+      "name": "Dalaran Shield Guards",
+      "map": 1416,
+      "at": [
+        [
+          20.5,
+          90.5
+        ]
+      ],
+      "levels": [
+        32,
+        34
+      ],
+      "side": "Horde",
+      "mobs": [
+        2271
+      ],
+      "spec": "frost",
+      "specWhy": "The guards stand on open ground outside the walls of Dalaran.",
+      "why": "Melee guards stand close together for the Horde at level 32.",
+      "dangers": [
+        "Dalaran Theurgists, casters, stand about 55 yards away.",
+        "Ricter, Alina and Dermot stand close by at level 33 to 34."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "bloodfen-raptors",
+      "name": "Bloodfen Raptors",
+      "map": 1445,
+      "at": [
+        [
+          48.9,
+          18.5
+        ]
+      ],
+      "levels": [
+        35,
+        38
+      ],
+      "side": "both",
+      "mobs": [
+        4351,
+        4352
+      ],
+      "spec": "frost",
+      "specWhy": "The raptors are fast and outrun you once Frost Nova breaks, so the slows of Blizzard and Cone of Cold keep them off you.",
+      "why": "Melee beasts at your level roam open marsh with room to kite.",
+      "dangers": [
+        "Dart, a rare, roams about 85 yards away.",
+        "Theramore Sentries stand about 230 yards south and attack the Horde.",
+        "Screechers, crocolisks and Bark Rippers mingle in."
+      ],
+      "pull": "moving",
+      "untested": false
+    },
+    {
+      "id": "dreadmurk",
+      "name": "Dreadmurk Shore murlocs",
+      "map": 1445,
+      "at": [
+        [
+          58.0,
+          15.4
+        ],
+        [
+          54.6,
+          15.5
+        ]
+      ],
+      "levels": [
+        36,
+        40
+      ],
+      "side": "both",
+      "mobs": [
+        4359,
+        4362
+      ],
+      "spec": "either",
+      "specWhy": "The murlocs bunch well under a Frost Nova for Arcane Explosion, and the open beach gives Frost room to kite.",
+      "why": "The densest melee pack of the late 30s stands on this shore, all at or below your level.",
+      "dangers": [
+        "Burgle Eye, a rare caster, stands close to the middle of the eastern pack.",
+        "The islands to the north hold Mirefin Oracles, casters, so you stay on the mainland shore.",
+        "Mudrock Spikeshell turtles join only if you hit them.",
+        "The murlocs flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "darkmist",
+      "name": "Darkmist spiders",
+      "map": 1445,
+      "at": [
+        [
+          31.3,
+          21.9
+        ],
+        [
+          34.4,
+          22.3
+        ]
+      ],
+      "levels": [
+        37,
+        40
+      ],
+      "side": "both",
+      "mobs": [
+        4376,
+        4378,
+        4379
+      ],
+      "spec": "frost",
+      "specWhy": "The Silkspinners are level 38 to 39, so Ice Barrier from level 40 takes their hits while Blizzard works.",
+      "why": "A pack of melee spiders stands with no caster or elite within 100 yards.",
+      "dangers": [
+        "The Darkmist Widow, a rare, stands about 55 yards away.",
+        "The Darkmist Silkspinners cast Web, which roots you in place."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "razormaws",
+      "name": "Bloodfen Razormaws",
+      "map": 1445,
+      "at": [
+        [
+          32.6,
+          65.3
+        ]
+      ],
+      "levels": [
+        40,
+        42
+      ],
+      "side": "both",
+      "mobs": [
+        4356,
+        4357
+      ],
+      "spec": "frost",
+      "specWhy": "The raptors are fast, so you keep them slowed in Blizzard with Ice Barrier up.",
+      "why": "Melee beasts at your level stand with no caster near, a step up from the northern raptors.",
+      "dangers": [
+        "Firemane dragonkin with casters among them stand about 280 yards east.",
+        "The raptors are fast."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "wastewander",
+      "name": "Wastewander bandits",
+      "map": 1446,
+      "at": [
+        [
+          63.3,
+          33.4
+        ],
+        [
+          64.0,
+          29.6
+        ]
+      ],
+      "levels": [
+        40,
+        43
+      ],
+      "side": "both",
+      "mobs": [
+        5616,
+        5618
+      ],
+      "spec": "either",
+      "specWhy": "The thieves stand close and die to Arcane Explosion after a Frost Nova, and the open desert gives Frost room to kite.",
+      "why": "Melee humanoids at your level stand a minute from the flight path, vendor and water of Gadgetzan.",
+      "dangers": [
+        "The Wastewander Bandits stun you with Gouge.",
+        "Wastewander Shadow Mages, casters, hold the south of the field with Rogues and Assassins, so you stay north.",
+        "Scorpid Hunters come in from the dunes.",
+        "Other players farm here too.",
+        "The bandits flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "rock-elementals",
+      "name": "Rock Elementals",
+      "map": 1418,
+      "at": [
+        [
+          43.3,
+          84.2
+        ]
+      ],
+      "levels": [
+        39,
+        42
+      ],
+      "side": "both",
+      "mobs": [
+        92
+      ],
+      "spec": "frost",
+      "specWhy": "The packs are small, so kiting a few together in Blizzard beats standing in range of Arcane Explosion.",
+      "why": "Melee elementals stand with no caster or elite near, and few players come for them.",
+      "dangers": [
+        "The packs are small and spread out.",
+        "The elementals drop no coin."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "enraged-rock-elementals",
+      "name": "Enraged Rock Elementals",
+      "map": 1418,
+      "at": [
+        [
+          53.9,
+          83.9
+        ]
+      ],
+      "levels": [
+        42,
+        44
+      ],
+      "side": "both",
+      "mobs": [
+        2791
+      ],
+      "spec": "frost",
+      "specWhy": "The packs are small, so kiting a few together in Blizzard beats standing in range of Arcane Explosion.",
+      "why": "Melee elementals a few levels above the Rock Elementals stand with no caster near.",
+      "dangers": [
+        "7:XT, a rare, stands about 30 yards away. 7:XT does not attack you unless you attack it.",
+        "The elementals drop no coin."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "misty-reed",
+      "name": "Misty Reed Strand murlocs",
+      "map": 1435,
+      "at": [
+        [
+          85.9,
+          85.0
+        ]
+      ],
+      "levels": [
+        41,
+        45
+      ],
+      "side": "both",
+      "mobs": [
+        747,
+        750
+      ],
+      "spec": "frost",
+      "specWhy": "The Inkspewers are at or above your level from 41 to 43, so kiting in Blizzard with Ice Barrier up is safer than standing in melee for Arcane Explosion.",
+      "why": "Melee murlocs stand on an open beach with no caster near.",
+      "dangers": [
+        "Marsh Oracles, casters that heal, stand further up the coast.",
+        "Silt Crawlers and Monstrous Crawlers do not attack you, but they join stray pulls.",
+        "The murlocs flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "stagalbog",
+      "name": "Stagalbog tarantulas",
+      "map": 1435,
+      "at": [
+        [
+          56.0,
+          60.0
+        ]
+      ],
+      "levels": [
+        40,
+        43
+      ],
+      "side": "both",
+      "mobs": [
+        769
+      ],
+      "spec": "frost",
+      "specWhy": "The tarantulas stand spread out, so you gather them on the move with Blizzard and Ice Barrier.",
+      "why": "Melee beasts at your level stand here for when the murloc beach is taken.",
+      "dangers": [
+        "A Tangled Horror, a caster, stands about 90 yards away.",
+        "Swamp Talkers at level 50 stand further east.",
+        "Shadow Panthers stealth and can join a pull unseen."
+      ],
+      "pull": "moving",
+      "untested": false
+    },
+    {
+      "id": "woodpaw",
+      "name": "Woodpaw gnolls, northern camps",
+      "map": 1444,
+      "at": [
+        [
+          72.4,
+          37.2
+        ],
+        [
+          75.9,
+          54.0
+        ]
+      ],
+      "levels": [
+        41,
+        44
+      ],
+      "side": "both",
+      "mobs": [
+        5249,
+        5251,
+        5253
+      ],
+      "spec": "arcane",
+      "specWhy": "The gnolls camp in tight groups at your level, so a Frost Nova and Arcane Explosion kills them together.",
+      "why": "Camps of melee gnolls stand next to Camp Mojache, quieter than Tanaris.",
+      "dangers": [
+        "Woodpaw Mystics, casters, with Reavers and Alphas hold the southern camps.",
+        "The Woodpaw Trappers throw a Net that roots you in place.",
+        "The gnolls flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "lost-rigger",
+      "name": "Lost Rigger Cove pirates",
+      "map": 1446,
+      "at": [
+        [
+          75.8,
+          45.6
+        ],
+        [
+          73.8,
+          47.6
+        ]
+      ],
+      "levels": [
+        44,
+        49
+      ],
+      "side": "both",
+      "mobs": [
+        7858,
+        7856,
+        7855,
+        7857
+      ],
+      "spec": "arcane",
+      "specWhy": "The compound is tight and walled, and Arcane Explosion needs no line of sight where the buildings block Blizzard.",
+      "why": "The densest melee camp of the 40s holds pirates all of one level, with cloth and coin on top of the XP.",
+      "dangers": [
+        "The buildings and the dock block line of sight.",
+        "The Southsea Freebooters shoot, so they stay at range out of your Arcane Explosion.",
+        "Kregg Keelhaul, a rare, stands about 65 yards away.",
+        "Other players come here for the pirate quests.",
+        "The pirates flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "skulk-rock",
+      "name": "Skulk Rock oozes",
+      "map": 1425,
+      "at": [
+        [
+          57.0,
+          43.6
+        ]
+      ],
+      "levels": [
+        47,
+        50
+      ],
+      "side": "both",
+      "mobs": [
+        2656,
+        2655
+      ],
+      "spec": "arcane",
+      "specWhy": "The cave is cramped and every ooze comes to melee, so Frost Nova and Arcane Explosion work where a Blizzard kite does not.",
+      "why": "The densest melee pack from level 47 to 50 stands here. The oozes are slow with no ranged attack, and few players farm them.",
+      "dangers": [
+        "A Jade Ooze patrol passes through the middle.",
+        "Savage Owlbeasts and Silvermane Stalkers stand about 50 yards out.",
+        "The Reak, a rare, stands about 70 yards away.",
+        "The cave leaves little room to kite."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "nethergarde-mine",
+      "name": "Nethergarde mine",
+      "map": 1419,
+      "at": [
+        [
+          70.8,
+          7.6
+        ]
+      ],
+      "levels": [
+        47,
+        50
+      ],
+      "side": "Horde",
+      "mobs": [
+        5996,
+        5998,
+        5997
+      ],
+      "spec": "arcane",
+      "specWhy": "The miners stand close in the mine with little room to kite.",
+      "why": "Melee miners at your level stand here, and few other Horde players come for them.",
+      "dangers": [
+        "The Nethergarde Engineers throw Bombs from 30 yards and shoot.",
+        "The miners are Alliance, so killing them flags you for PvP and draws Alliance players.",
+        "The respawn is slow."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "cursed-oozes",
+      "name": "Cursed Oozes",
+      "map": 1448,
+      "at": [
+        [
+          40.7,
+          71.1
+        ],
+        [
+          38.9,
+          72.0
+        ],
+        [
+          40.4,
+          66.7
+        ]
+      ],
+      "levels": [
+        48,
+        51
+      ],
+      "side": "both",
+      "mobs": [
+        7086
+      ],
+      "spec": "either",
+      "specWhy": "A pack of five slow oozes suits Arcane Explosion with Frost Nova, and the open ground round it lets Frost kite too.",
+      "why": "Three clean packs of slow oozes with nothing ranged near give you three pulls in a short loop.",
+      "dangers": [
+        "Angerclaw Bears wander in from nearby."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "felpaw-wolves",
+      "name": "Felpaw Wolves",
+      "map": 1448,
+      "at": [
+        [
+          42.1,
+          81.4
+        ]
+      ],
+      "levels": [
+        47,
+        50
+      ],
+      "side": "both",
+      "mobs": [
+        8959
+      ],
+      "spec": "frost",
+      "specWhy": "The wolves are fast on open ground, so the slows of Blizzard and Cone of Cold keep them off you.",
+      "why": "Melee wolves stand together with no caster in reach, on the way from the Cursed Oozes, and you can skin them.",
+      "dangers": [
+        "An Ironbeak Owl stands among the wolves. The owl stuns you with Swoop, so keep your pulls clear of it.",
+        "A Jadefire Felsworn, a caster, stands about 80 yards away.",
+        "The wolves are fast, so a bad Frost Nova costs you health."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "rogmar-trainees",
+      "name": "Rog'mar Trainee camps",
+      "map": 2548,
+      "at": [
+        [
+          63.0,
+          37.2
+        ]
+      ],
+      "levels": [
+        38,
+        41
+      ],
+      "side": "Alliance",
+      "mobs": [
+        256749
+      ],
+      "spec": null,
+      "specWhy": null,
+      "why": "Camps of Trainees at level 38 to 39 stand in this zone, which is new in WoW Forever.",
+      "dangers": [
+        "Komuk, an elite, wanders near the camps.",
+        "The zone is a busy quest hub."
+      ],
+      "pull": "packs",
+      "untested": false,
+      "sightings": true
+    },
+    {
+      "id": "farholde-scouts",
+      "name": "Farholde Scout camps",
+      "map": 2548,
+      "at": [
+        [
+          44.0,
+          64.9
+        ]
+      ],
+      "levels": [
+        38,
+        41
+      ],
+      "side": "Horde",
+      "mobs": [
+        257926
+      ],
+      "spec": null,
+      "specWhy": null,
+      "why": "Camps of Scouts at level 38 to 39 stand in this zone, which is new in WoW Forever.",
+      "dangers": [
+        "Farholde Priests, casters, stand among the Scouts.",
+        "Ghostmaw, an elite, stands about 65 yards away.",
+        "The zone is a busy quest hub."
+      ],
+      "pull": "packs",
+      "untested": false,
+      "sightings": true
+    },
+    {
+      "id": "shendralas-bears",
+      "name": "Shen'dralas bears",
+      "map": 2652,
+      "at": [
+        [
+          53.7,
+          59.5
+        ]
+      ],
+      "levels": [
+        41,
+        44
+      ],
+      "side": "both",
+      "mobs": [
+        263681,
+        255207,
+        255174
+      ],
+      "spec": null,
+      "specWhy": null,
+      "why": "Melee beasts at level 41 to 43 stand in a zone new in WoW Forever that fewer players know.",
+      "dangers": [
+        "Magram Necromancers, casters, stand about 55 yards away.",
+        "Corpsefeeder, an elite, stands about 85 yards away."
+      ],
+      "pull": "packs",
+      "untested": true,
+      "sightings": true
+    },
+    {
+      "id": "sorrow-hill",
+      "name": "Sorrow Hill",
+      "map": 1422,
+      "at": [
+        [
+          50.0,
+          76.9
+        ]
+      ],
+      "levels": [
+        50,
+        54
+      ],
+      "side": "both",
+      "mobs": [
+        1791,
+        1783
+      ],
+      "spec": "either",
+      "specWhy": "The hill is open for a Blizzard circle, and the ghouls and skeletons bunch well for Arcane Explosion.",
+      "why": "This is the first camp of the Western Plaguelands with no caster near, its mobs at level 50 to 52 and Chillwind Camp and The Bulwark close by.",
+      "dangers": [
+        "Skeletal Sorcerers, casters, and Lord Maldazzar, a rare caster, hold the east side of the hill, so you stay west.",
+        "The ghouls and skeletons hit hard in melee.",
+        "The Slavering Ghouls drain your mana with Toxic Saliva."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "ungoro-gorillas",
+      "name": "Un'Goro gorillas",
+      "map": 1449,
+      "at": [
+        [
+          68.5,
+          14.6
+        ]
+      ],
+      "levels": [
+        50,
+        53
+      ],
+      "side": "both",
+      "mobs": [
+        6514,
+        6513,
+        6516
+      ],
+      "spec": "arcane",
+      "specWhy": "The gorillas sit in a tight den and all come to melee, and the den leaves little room for a Blizzard circle.",
+      "why": "Melee gorillas stand packed together at level 50 to 53, where most mobs of the crater stand thin or are elite.",
+      "dangers": [
+        "Un'Goro Thunderers share the spawn spots of the gorillas and cast Shock from 20 yards.",
+        "Two gorilla patrols pass close, so a pull can grow.",
+        "Uhk'loc, a rare, stands about 50 yards away."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "tainted-oozes",
+      "name": "Tainted Oozes",
+      "map": 1448,
+      "at": [
+        [
+          39.6,
+          54.7
+        ],
+        [
+          40.6,
+          59.2
+        ]
+      ],
+      "levels": [
+        51,
+        53
+      ],
+      "side": "both",
+      "mobs": [
+        7092
+      ],
+      "spec": "arcane",
+      "specWhy": "Six slow oozes in one spot suit Frost Nova and Arcane Explosion, and standing still keeps you clear of the Jaedenar casters.",
+      "why": "A pack of slow oozes at level 51 to 52 is the next step after the Cursed Oozes.",
+      "dangers": [
+        "Ironbeak Hunters shoot from about 60 yards away.",
+        "Jaedenar Darkweavers and Warlocks, casters, stand about 85 yards away.",
+        "Felpaw Scavengers come past on the road."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "dalsons-tears",
+      "name": "Dalson's Tears",
+      "map": 1422,
+      "at": [
+        [
+          45.9,
+          51.6
+        ]
+      ],
+      "levels": [
+        52,
+        56
+      ],
+      "side": "both",
+      "mobs": [
+        4474,
+        4475,
+        1785
+      ],
+      "spec": "frost",
+      "specWhy": "The farm fields are open and flat, and the slow undead let a Blizzard circle pick up 5 or 6 without going far.",
+      "why": "The densest undead field of the 50s holds three kinds of melee undead at level 52 to 54.",
+      "dangers": [
+        "The Skeletal Terrors fear you with Fear.",
+        "Foulmane, a rare, stands about 30 yards away.",
+        "A Wandering Skeleton patrols through the north of the field.",
+        "A Scarlet Medic, Invoker and Hunter share a spot about 60 yards away. The Invoker casts and the Hunter shoots.",
+        "Other players come here for the farm quests."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "mossflayer",
+      "name": "Mossflayer zombie camp",
+      "map": 1423,
+      "at": [
+        [
+          23.1,
+          73.1
+        ]
+      ],
+      "levels": [
+        53,
+        56
+      ],
+      "side": "both",
+      "mobs": [
+        11290,
+        11291
+      ],
+      "spec": "arcane",
+      "specWhy": "The zombies are slow and all melee, and the camp is tight round the ruins.",
+      "why": "Melee undead at level 53 to 55 stand with no caster within 120 yards, between Dalson's Tears and the spots of the late 50s.",
+      "dangers": [
+        "The Unliving Mossflayers stun you with Knockdown.",
+        "Zaeldarr the Outcast stands in the camp and stuns you with Knockdown. Other players come to kill him for a quest.",
+        "Plaguebats fly about 100 yards away."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "northridge",
+      "name": "Northridge Lumber Camp",
+      "map": 1422,
+      "at": [
+        [
+          44.9,
+          33.9
+        ],
+        [
+          48.7,
+          32.1
+        ]
+      ],
+      "levels": [
+        55,
+        58
+      ],
+      "side": "both",
+      "mobs": [
+        1884
+      ],
+      "spec": "either",
+      "specWhy": "The camp is compact for Arcane Explosion, and the clearings round it let Frost kite.",
+      "why": "Melee lumberjacks of one kind at level 54 to 56 stand with no elite within 100 yards, with Scarlet cloth and coin on the kills.",
+      "dangers": [
+        "A Scarlet Knight stands just outside each pack. The Knight stuns you with Shield Slam, so keep your pulls clear of him.",
+        "High Protector Tarsen, a caster, walks a round that passes about 40 yards from the camp.",
+        "Foreman Marcrid, a rare, stands near the second pack.",
+        "The lumberjacks flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "hearthglen-fields",
+      "name": "Hearthglen fields",
+      "map": 1422,
+      "at": [
+        [
+          45.5,
+          10.1
+        ]
+      ],
+      "levels": [
+        55,
+        59
+      ],
+      "side": "both",
+      "mobs": [
+        1883
+      ],
+      "spec": "frost",
+      "specWhy": "The fields are open, and a Frost kite keeps your pull moving away from the elites to the south.",
+      "why": "The densest pack of the late 50s holds Scarlet Workers at level 55 to 57, the last spot whose mobs stay at your level up to 59.",
+      "dangers": [
+        "Foreman Jerris, a rare elite, stands in the field. Clear him or skip the field while he is up.",
+        "Elite Scarlet Paladins, Magi, Priests and Sentinels start south of the field.",
+        "The workers flee at low health."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "crystal-vale",
+      "name": "Crystal Vale elementals",
+      "map": 1451,
+      "at": [
+        [
+          21.0,
+          12.6
+        ],
+        [
+          33.2,
+          14.3
+        ]
+      ],
+      "levels": [
+        56,
+        59
+      ],
+      "side": "both",
+      "mobs": [
+        11746,
+        11744
+      ],
+      "spec": "frost",
+      "specWhy": "The vale is open sand. You gather the pull with Arcane Explosion, cast Frost Nova, step out and start Blizzard in the last second of the Nova.",
+      "why": "Melee elementals drop elemental items worth about 15 silver a kill, and nobody else's quests are here.",
+      "dangers": [
+        "The Dust Stormers cast Lightning Cloud from 30 yards.",
+        "Huricanian, a rare, walks near the Desert Rumblers.",
+        "The Windreaver, an elite, walks past the Dust Stormers during the Elemental Invasion of air."
+      ],
+      "pull": "packs",
+      "untested": false
+    },
+    {
+      "id": "hyjal-bears",
+      "name": "Hyjal bear den",
+      "map": 2482,
+      "at": [
+        [
+          59.1,
+          71.8
+        ]
+      ],
+      "levels": [
+        55,
+        58
+      ],
+      "side": "both",
+      "mobs": [
+        244525
+      ],
+      "spec": "either",
+      "specWhy": "One kind of melee beast in a ring suits Frost Nova and Arcane Explosion, and with nothing else round it a Blizzard circle is safe too.",
+      "why": "Hostile bears of one level band stand here with nothing else within 120 yards.",
+      "dangers": [
+        "The bears hit hard in melee."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "elderwild-undead",
+      "name": "Elderwild undead",
+      "map": 2482,
+      "at": [
+        [
+          22.9,
+          52.7
+        ]
+      ],
+      "levels": [
+        57,
+        59
+      ],
+      "side": "both",
+      "mobs": [
+        249228,
+        249237,
+        249247
+      ],
+      "spec": "frost",
+      "specWhy": "The field is dense, so you take pulls from its edge and kite them away.",
+      "why": "The densest pack at level 57 to 58 stands here, for the last levels where most spots have gone green.",
+      "dangers": [
+        "Other players likely quest here near the Elderwild camps.",
+        "A careless pull here takes far more than six."
+      ],
+      "pull": "packs",
+      "untested": true
+    },
+    {
+      "id": "diseased-flayers",
+      "name": "Diseased Flayers",
+      "map": 1423,
+      "at": [
+        [
+          31.7,
+          47.1
+        ]
+      ],
+      "levels": [
+        58,
+        59
+      ],
+      "side": "both",
+      "mobs": [
+        8532
+      ],
+      "spec": "frost",
+      "specWhy": "Patrols pass close, so your pull has to keep moving in a Blizzard circle.",
+      "why": "This is one of few melee packs at level 58 to 59, for when you have outlevelled Hearthglen and the Crystal Vale.",
+      "dangers": [
+        "A Death Singer stands just outside the pack. The Death Singer fears you with Terrifying Screech, so keep your pulls clear of it.",
+        "Scourge Champion patrols pass about 25 and 50 yards away.",
+        "An Abomination patrols about 30 yards away."
+      ],
+      "pull": "packs",
+      "untested": true
+    }
+  ]
+}
