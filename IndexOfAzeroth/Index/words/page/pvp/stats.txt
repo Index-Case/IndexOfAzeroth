@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: n, name, wins, losses, rate, level
+# placeholders: n, name, wins, losses, rate, level, share
 
 wins = Wins
 losses = Losses
@@ -47,8 +47,11 @@ hours.morning = Morning
 hours.afternoon = Afternoon
 hours.evening = Evening
 school = Damage taken
+school.rest = Other
+taken.tip = {name}: {n} damage taken, {share}% of all you took
 ttk = Time to kill
 ttk.tip = How long your fights took on average, from the first blow to the kill, in the fights you won
+ttk.none = No fights won yet
 seconds = {n} s
 group.tip = {name}: {wins} won and {losses} lost
 school.1 = Physical

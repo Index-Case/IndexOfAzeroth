@@ -475,17 +475,20 @@ def players(events, book, racials=None, seen=None):
     return out
 
 
-def skull(yours, theirs, floor=None):
+def honourable(yours, theirs, floor=None):
     if not yours:
-        return None
+        return {YOU: None, THEM: None}
     if theirs == -1:
         theirs, floor = None, max(floor or 0, yours + 10)
     least = theirs or floor
-    if least and yours <= layers.gray_level(least):
-        return THEM
-    if theirs and theirs <= layers.gray_level(yours):
-        return YOU
-    return None
+    them = False if least and yours <= layers.gray_level(least) else True if theirs else None
+    you = theirs > layers.gray_level(yours) if theirs else True if least and least > layers.gray_level(yours) else None
+    return {YOU: you, THEM: them}
+
+
+def skull(yours, theirs, floor=None):
+    honour = honourable(yours, theirs, floor)
+    return THEM if honour[THEM] is False else YOU if honour[YOU] is False else None
 
 
 
@@ -651,6 +654,7 @@ class Fights:
                 "one": f["one"], "ours": f["ours"], "theirs": f["theirs"], "attackers": f["attackers"],
                 "you": {"level": yours}, "opp": opp,
                 "skull": skull(yours, (opp or {}).get("level"), (opp or {}).get("least")),
+                "honourable": honourable(yours, (opp or {}).get("level"), (opp or {}).get("least")),
                 "kb": kb, "kbs": len(f["kb"]), "assists": len(f["assists"]), "honour": f["honour"], "zone": f["zone"],
                 "map": f["map"], "spot": f["spot"], "struck": f["struck"], "onMob": f["on_mob"], "revenge": None,
                 "old": not f["recorded"]["numbers"], "dealt": f["dealt"], "taken": f["taken"], "ttk": f["ttk"],

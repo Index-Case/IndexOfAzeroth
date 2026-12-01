@@ -3,7 +3,7 @@
 
 const PVP_FILTERS = ["all", "one", "group", "wins", "losses", "away"];
 const PVP_GROUPINGS = ["class", "race", "both"];
-const PVP_SCHOOLS = [1, 2, 4, 8, 16, 32, 64];
+const PVP_TAKEN = [1, 32, 64];
 const PVP_GAP = 5;
 const PVP_HOURS = [[0, 6, "night"], [6, 12, "morning"], [12, 18, "afternoon"], [18, 24, "evening"]];
 const PVP_TOP = 6;
@@ -12,7 +12,7 @@ const pvpWon = (r) => !r.duel && r.outcome === "won";
 const pvpLost = (r) => !r.duel && r.outcome === "lost";
 const pvpAway = (r) => r.outcome === "fled" || r.outcome === "escaped";
 
-const pvpCounted = (rows, bgs) => rows.filter((r) => bgs || !r.bg);
+const pvpCounted = (rows, bgs) => rows.filter((r) => !!r.bg === !!bgs);
 
 function pvpShown(rows, { filter, search, bgs }, textOf, matches) {
   const keep = { all: () => true, one: (r) => r.one, group: (r) => !r.one, wins: pvpWon, losses: pvpLost, away: pvpAway };
@@ -86,8 +86,13 @@ function pvpStats(rows, zoneOf, now = Date.now() / 1000) {
   const dealt = {};
   for (const r of fights) for (const [spell, n] of Object.entries(r.dealt)) dealt[spell] = (dealt[spell] || 0) + n;
   const spells = Object.entries(dealt).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const school = {};
-  for (const r of fights) for (const [bits, n] of Object.entries(r.taken)) school[bits] = (school[bits] || 0) + n;
+  const taken = { rest: 0 };
+  for (const r of fights) {
+    for (const [bits, n] of Object.entries(r.taken)) {
+      const key = PVP_TAKEN.includes(+bits) ? +bits : "rest";
+      taken[key] = (taken[key] || 0) + n;
+    }
+  }
   const times = fights.filter((r) => pvpWon(r) && r.ttk != null).map((r) => r.ttk);
   return {
     record, rate: pvpRate(record), one,
@@ -107,7 +112,7 @@ function pvpStats(rows, zoneOf, now = Date.now() / 1000) {
     gap: pvpGrouped(fights, (r) => (pvpGap(r) ? { key: pvpGap(r) } : null)),
     zones: pvpGrouped(fights, (r) => (zoneOf(r) ? { key: zoneOf(r) } : null)).slice(0, PVP_TOP),
     hours: pvpGrouped(fights, (r) => ({ key: pvpPartOfDay(r.t) })),
-    school: Object.entries(school).map(([bits, n]) => ({ school: +bits, n })).sort((a, b) => b.n - a.n),
+    taken: [...PVP_TAKEN, "rest"].filter((k) => taken[k]).map((school) => ({ school, n: taken[school] })),
     ttk: times.length ? Math.round((times.reduce((s, x) => s + x, 0) / times.length) * 10) / 10 : null,
   };
 }
@@ -121,7 +126,7 @@ function pvpAgainst(rows, guid) {
 const pvpSequence = (lines, autos) => (autos ? lines : lines.filter((x) => !x.auto));
 
 if (typeof module === "object") {
-  module.exports = { PVP_FILTERS, PVP_GROUPINGS, PVP_SCHOOLS, PVP_GAP, PVP_HOURS, pvpWon, pvpLost, pvpAway, pvpCounted,
+  module.exports = { PVP_FILTERS, PVP_GROUPINGS, PVP_TAKEN, PVP_GAP, PVP_HOURS, pvpWon, pvpLost, pvpAway, pvpCounted,
     pvpShown, pvpRecord, pvpLatest, pvpRate, pvpMost, pvpGrouped, pvpMatchup, pvpGap, pvpPartOfDay, pvpStats, pvpAgainst,
     pvpSequence };
 }

@@ -2,7 +2,8 @@
 # placeholders: n, ours, theirs, name, level, spell, zone
 
 when = When
-you = You
+you = Your level
+theirs = Their level
 result = Result
 opponent = Opponent
 kb = Killing blow
@@ -40,6 +41,10 @@ level.skull = ??
 level.skull.tip = Level {level} at least: ten or more above you when the add-on saw them
 level.none = ?
 level.none.tip = The add-on never saw this player's level and their spells don't tell it
+level.you.honour.tip = Honourable for them: you weren't grey to this player, so a kill of you gave them honour.
+level.you.dishonour.tip = Dishonourable for them: you were grey to this player, so a kill of you gave them no honour.
+level.them.honour.tip = Honourable for you: this player wasn't grey to you, so a kill of them gave you honour.
+level.them.dishonour.tip = Dishonourable for you: this player was grey to you, so a kill of them gave you no honour.
 kb.you = You
 kb.guards = Guards
 kb.fall = A fall

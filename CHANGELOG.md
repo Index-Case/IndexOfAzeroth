@@ -1,6 +1,14 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.19-alpha
+
+### PvP
+- New: The PvP window shows your record and win rate at a glance, with a table of how you do when outnumbered, by level gap, by zone and by time of day.
+- New: The fight list shows your level and theirs side by side. Their level is in the level colour, and each level is shaded by whether the kill was honourable.
+- New: Battlegrounds only shows battleground fights and their stats alone.
+- Damage taken shows as a bar by school, and the class chips show your win rate against each class.
+
 ## 0.1.18-alpha
 
 ### Quests and zones

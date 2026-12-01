@@ -29,8 +29,8 @@ const pvWhen = (t) => { const d = new Date(t * 1000);
 const pvWL = (rec) => `<span class="pv-w">${esc(pvW("stats.won.short", { n: rec.wins }))}</span> <span class="pv-l">${esc(pvW("stats.lost.short", { n: rec.losses }))}</span>`;
 
 
-function pvLevel(o) {
-  if (o?.level) return `<span class="pv-lvl">${o.level}</span>`;
+function pvLevel(o, me) {
+  if (o?.level) return `<span class="pv-lvl"${me ? ` style="color:${levelColor(o.level, false, me)}"` : ""}>${o.level}</span>`;
   if (o?.least) return `<span class="pv-lvl pv-floor" title="${esc(pvW("table.level.floor.tip", { level: o.least }))}">${esc(pvW("table.level.floor", { level: o.least }))}</span>`;
   return `<span class="pv-lvl pv-floor" title="${esc(pvW("table.level.none.tip"))}">${esc(pvW("table.level.none"))}</span>`;
 }
@@ -38,9 +38,17 @@ function pvLevel(o) {
 const pvSideCount = (n, tip) => `<span class="pv-count" title="${esc(tip)}">${pvIcon(PVP_ICONS.group)}${n}</span>`;
 const pvSkull = (side) => pvIcon(PVP_ICONS.skull, pvW(`table.skull.${side}.tip`), "pv-skull");
 
+function pvLevelTd(r, side, body) {
+  const ok = r.honourable?.[side === "you" ? "them" : "you"];
+  const kind = ok == null || !body ? "" : ok ? "honour" : "dishonour";
+  return `<td class="pv-lvl-cell${kind ? ` pv-${kind}able` : ""}"${kind ? ` title="${esc(pvW(`table.level.${side}.${kind}.tip`))}"` : ""}>${body}</td>`;
+}
+
 function pvYouCell(r) {
   return `${r.you?.level ? `<span class="pv-lvl">${r.you.level}</span>` : pvLevel(null)}${r.attackers > 1 ? pvSideCount(r.attackers,pvW("table.count.you.tip", { theirs: r.attackers })) : ""}${r.skull === "you" ? pvSkull("you") : ""}`;
 }
+
+const pvTheirCell = (r) => (r.opp ? `${pvLevel(r.opp, r.you?.level)}${r.skull === "them" ? pvSkull("them") : ""}` : "");
 
 function pvResultCell(r) {
   const key = r.duel ? `duel.${r.outcome}` : r.outcome;
@@ -55,7 +63,7 @@ function pvOpponentCell(r) {
   const o = r.opp;
   if (!o) return "";
   const who = [o.title, o.name, o.guild ? `<${o.guild}>` : ""].filter(Boolean).join(" ");
-  return `${pvClassIcon(o.cls, o.clsName || "")}${o.race?.icon ? pvIcon(o.race.icon, o.race.name) : ""}<span title="${esc(who)}">${pvName(o.name, o.clsName)}</span>${pvLevel(o)}${r.ours > 1 ? pvSideCount(r.ours,pvW("table.count.them.tip", { ours: r.ours })) : ""}${r.skull === "them" ? pvSkull("them") : ""}`;
+  return `${pvClassIcon(o.cls, o.clsName || "")}${o.race?.icon ? pvIcon(o.race.icon, o.race.name) : ""}<span title="${esc(who)}">${pvName(o.name, o.clsName)}</span>${r.ours > 1 ? pvSideCount(r.ours,pvW("table.count.them.tip", { ours: r.ours })) : ""}`;
 }
 
 function pvKillCell(r) {
@@ -77,7 +85,8 @@ function pvWhereCell(r) {
 const pvHonourCell = (r) => (r.honour ? `${pvIcon(`pvpcurrency-honor-${pvSide()}`)}${esc(pvW("table.honour.value", { n: r.honour }))}` : "");
 
 function pvRow(r) {
-  return `<tr class="pv-row ${r.one ? "one" : ""}" data-fight="${esc(r.id)}" title="${esc(pvW("fight.open.tip"))}"><td class="pv-when">${esc(pvWhen(r.t))}</td><td class="pv-you">${pvYouCell(r)}</td>
+  return `<tr class="pv-row ${r.one ? "one" : ""}" data-fight="${esc(r.id)}" title="${esc(pvW("fight.open.tip"))}"><td class="pv-when">${esc(pvWhen(r.t))}</td>
+    ${pvLevelTd(r, "you", pvYouCell(r))}${pvLevelTd(r, "them", pvTheirCell(r))}
     <td class="pv-result">${pvResultCell(r)}</td><td class="pv-opp">${pvOpponentCell(r)}</td><td class="pv-kb">${pvKillCell(r)}</td>
     <td class="pv-time">${esc(pvW("table.seconds", { n: Math.round(r.secs) }))}</td><td class="pv-where">${pvWhereCell(r)}</td>
     <td class="pv-honour">${pvHonourCell(r)}</td></tr>`;
@@ -105,45 +114,60 @@ function pvSpellStat(label, s) {
     : `<small>${esc(pvW("stats.nobody"))}</small>`);
 }
 
-function pvChip(g) {
-  const name = [g.clsName, g.race?.name].filter(Boolean).join(" ");
-  return `<span class="pv-chip" title="${esc(pvW("stats.chip.tip", { name, wins: g.wins, losses: g.losses }))}">${g.cls ? pvClassIcon(g.cls) : ""}${g.race?.icon ? pvIcon(g.race.icon) : g.race ? `<span class="pv-chip-word">${esc(g.race.name)}</span>` : ""}${pvWL(g)}</span>`;
+const pvRateColor = (rate) => (rate < 50 ? tintBetween("zero", "gold", rate / 50) : tintBetween("gold", "quest-green", (rate - 50) / 50));
+const pvRate = (rate) => (rate == null ? "" : `<span class="pv-rate" style="color:${pvRateColor(rate)}">${esc(pvW("stats.rate.value", { rate }))}</span>`);
+const pvRecord = (rec) => `${pvWL(rec)} ${pvRate(pvpRate(rec))}`;
+function pvRateBar(rec) {
+  const rate = pvpRate(rec);
+  return `<span class="pv-bar">${rate == null ? "" : `<i style="width:${rate}%;background:${pvRateColor(rate)}"></i>`}</span>`;
 }
 
-const pvGroup = (label, parts, nameOf, tip = "") => (parts.length ? `<div class="pv-more-group"${tip ? ` title="${esc(tip)}"` : ""}><span class="pv-more-label">${esc(label)}</span>${parts.map((g) =>
-  `<span class="pv-more-part" title="${esc(pvW("stats.group.tip", { name: nameOf(g), wins: g.wins, losses: g.losses }))}">${esc(nameOf(g))} ${pvWL(g)}</span>`).join("")}</div>` : "");
+function pvChip(g) {
+  const name = [g.clsName, g.race?.name].filter(Boolean).join(" "), rate = pvpRate(g);
+  return `<span class="pv-chip" style="--rate:${pvRateColor(rate ?? 0)}" title="${esc(pvW("stats.chip.tip", { name, wins: g.wins, losses: g.losses }))}">${g.cls ? pvClassIcon(g.cls) : ""}${g.race?.icon ? pvIcon(g.race.icon) : g.race ? `<span class="pv-chip-word">${esc(g.race.name)}</span>` : ""}${pvRate(rate)}</span>`;
+}
 
-function pvSchoolName(bits) {
-  const names = PVP_SCHOOLS.filter((b) => bits & b).map((b) => pvW(`stats.school.${b}`));
-  return names.length ? andList(names) : String(bits);
+const pvBreakRow = (label, parts, nameOf) => (parts.length ? `<span class="pv-break-label">${esc(label)}</span>${parts.map((g) =>
+  `<span class="pv-break-cell" title="${esc(pvW("stats.group.tip", { name: nameOf(g), wins: g.wins, losses: g.losses }))}"><span class="pv-break-name">${esc(nameOf(g))}</span>
+    <span class="pv-break-rec">${pvRecord(g)}</span>${pvRateBar(g)}</span>`).join("")}` : "");
+
+function pvTakenHtml(taken) {
+  const total = taken.reduce((a, x) => a + x.n, 0);
+  const color = (x) => (x.school === "rest" ? "var(--pewter)" : `var(--school-${PF_SCHOOLS[x.school]})`);
+  const parts = taken.map((x) => ({ ...x, name: pvW(`stats.school.${x.school}`), share: Math.round((x.n / total) * 100) }));
+  const body = taken.length ? `<span class="pf-bar pv-taken-bar">${parts.map((x) => `<i style="flex:${x.n};background:${color(x)}" title="${esc(pvW("stats.taken.tip", { name: x.name, n: num(x.n), share: x.share }))}"></i>`).join("")}</span>
+    <span class="pv-taken-key">${parts.map((x) => `<span title="${esc(pvW("stats.taken.tip", { name: x.name, n: num(x.n), share: x.share }))}"><i style="background:${color(x)}"></i>${esc(x.name)} ${x.share}%</span>`).join("")}</span>`
+    : `<small>${esc(pvW("stats.nobody"))}</small>`;
+  return `<div class="pv-note pv-taken"><span class="pv-note-label">${esc(pvW("stats.school"))}</span>${body}</div>`;
 }
 
 function pvStatsHtml(rows) {
   const s = pvpStats(rows, pvZone);
-  const rate = s.rate == null ? `<span class="pv-dim">${esc(pvW("stats.rate.none"))}</span>` : esc(pvW("stats.rate.value", { rate: s.rate }));
-  const tiles = [pvTile(pvW("stats.wins"), `<span class="pv-w">${s.record.wins}</span>`), pvTile(pvW("stats.losses"), `<span class="pv-l">${s.record.losses}</span>`),
-    pvTile(pvW("stats.rate"), rate), pvTile(pvW("stats.one"), pvWL(s.one), "", "", pvIcon(PVP_ICONS.one)),
+  const rate = s.rate == null ? `<span class="pv-dim">${esc(pvW("stats.rate.none"))}</span>` : pvRate(s.rate);
+  const ttk = s.ttk == null ? `<span class="pv-dim">${esc(pvW("stats.ttk.none"))}</span>` : esc(pvW("stats.seconds", { n: s.ttk }));
+  const record = [pvTile(pvW("stats.wins"), `<span class="pv-w">${s.record.wins}</span>`), pvTile(pvW("stats.losses"), `<span class="pv-l">${s.record.losses}</span>`),
+    pvTile(pvW("stats.rate"), rate)].join("");
+  const details = [pvTile(pvW("stats.one"), `<span class="pv-tile-rec">${pvRecord(s.one)}</span>`, "", "", pvIcon(PVP_ICONS.one)),
     pvTile(pvW("stats.kbs"), s.kbs, "", "", pvIcon(PVP_ICONS.kb)), pvTile(pvW("stats.assists"), s.assists, "", pvW("stats.assists.tip")),
+    pvTile(pvW("stats.ganks"), `<span class="${s.ganks ? "pv-l" : ""}">${s.ganks}</span>`, "", pvW("stats.ganks.tip"), pvIcon(PVP_ICONS.skull)),
+    pvTile(pvW("stats.ttk"), ttk, "", pvW("stats.ttk.tip")),
     pvTile(pvW("stats.honour"), num(s.honour), esc(pvW("stats.honour.today", { n: num(s.today) })), "", pvIcon(`pvpcurrency-honor-${pvSide()}`)),
     pvTile(pvW("stats.streak"), s.streak, esc(pvW("stats.streak.best", { n: s.best })), pvW("stats.streak.tip"))].join("");
   const notes = [pvPlayerStat(pvW("stats.nemesis"), s.nemesis, "stats.nemesis.line"),
     pvPlayerStat(pvW("stats.favourite"), s.favourite, "stats.favourite.line"),
-    pvSpellStat(pvW("stats.most"), s.most), pvSpellStat(pvW("stats.least"), s.least)].join("");
+    pvSpellStat(pvW("stats.most"), s.most), pvSpellStat(pvW("stats.least"), s.least), pvTakenHtml(s.taken)].join("");
   const switches = PVP_GROUPINGS.map((by) => `<button class="key small" data-by="${by}" aria-pressed="${pv.by === by}">${esc(pvW(`stats.by.${by}`))}</button>`).join("");
   const chips = s.matchups[pv.by].map(pvChip).join("");
-  const more = [
-    pvGroup(pvW("stats.outnumbered"), s.outnumbered, (g) => (g.key >= 3 ? pvW("stats.outnumbered.more") : pvW("stats.outnumbered.n", { n: g.key }))),
-    s.ganks ? `<div class="pv-more-group" title="${esc(pvW("stats.ganks.tip"))}"><span class="pv-more-label">${esc(pvW("stats.ganks"))}</span>${pvIcon(PVP_ICONS.skull)}<span class="pv-l">${s.ganks}</span></div>` : "",
-    pvGroup(pvW("stats.gap"), s.gap, (g) => pvW(`stats.gap.${g.key}`)),
-    pvGroup(pvW("stats.zones"), s.zones, (g) => g.key),
-    pvGroup(pvW("stats.hours"), s.hours, (g) => pvW(`stats.hours.${g.key}`)),
-    s.school.length ? `<div class="pv-more-group"><span class="pv-more-label">${esc(pvW("stats.school"))}</span>${s.school.map((x) =>
-      `<span class="pv-more-part">${esc(pvSchoolName(x.school))} <b>${num(x.n)}</b></span>`).join("")}</div>` : "",
-    s.ttk != null ? `<div class="pv-more-group" title="${esc(pvW("stats.ttk.tip"))}"><span class="pv-more-label">${esc(pvW("stats.ttk"))}</span><b>${esc(pvW("stats.seconds", { n: s.ttk }))}</b></div>` : "",
+  const breakdown = [
+    pvBreakRow(pvW("stats.outnumbered"), s.outnumbered, (g) => (g.key >= 3 ? pvW("stats.outnumbered.more") : pvW("stats.outnumbered.n", { n: g.key }))),
+    pvBreakRow(pvW("stats.gap"), s.gap, (g) => pvW(`stats.gap.${g.key}`)),
+    pvBreakRow(pvW("stats.zones"), s.zones, (g) => g.key),
+    pvBreakRow(pvW("stats.hours"), s.hours, (g) => pvW(`stats.hours.${g.key}`)),
   ].join("");
-  return `<div class="pv-tiles">${tiles}</div><div class="pv-notes">${notes}</div>
+  return `<div class="pv-tiles"><div class="pv-tile-group record">${record}</div><div class="pv-tile-group details">${details}</div></div>
+    <div class="pv-notes">${notes}</div>
     <div class="pv-matchups"><span class="pv-switch">${switches}</span><span class="pv-chips">${chips}</span></div>
-    ${more ? `<div class="pv-more">${more}</div>` : ""}`;
+    ${breakdown ? `<div class="pv-break">${breakdown}</div>` : ""}`;
 }
 
 
@@ -157,14 +181,16 @@ function pvNoticeHtml() {
 }
 
 function pvFiltersHtml() {
-  const keys = PVP_FILTERS.map((f) => `<button class="key small" data-filter="${f}" aria-pressed="${pv.filter === f}">${esc(pvW(`filters.${f}`))}</button>`).join("");
-  return `<div class="pv-filters"><span class="pv-keys">${keys}</span>${searchBox("pv-search", pvW("filters.search"), pv.search)}
-    <label class="pv-check" title="${esc(pvW("filters.bgs.tip"))}"><input type="checkbox" id="pv-bgs"${pv.bgs ? " checked" : ""}>${esc(pvW("filters.bgs"))}</label></div>`;
+  const tabs = PVP_FILTERS.map((f) => `<button class="pv-tab" data-filter="${f}" aria-pressed="${pv.filter === f}">${esc(pvW(`filters.${f}`))}</button>`).join("");
+  const set = (on) => `<button class="key small" data-bgs="${on ? 1 : 0}" aria-pressed="${pv.bgs === on}">${esc(word(`page.options.window.${on ? "on" : "off"}`))}</button>`;
+  return `<div class="pv-filters"><span class="pv-tabs">${tabs}</span>${searchBox("pv-search", pvW("filters.search"), pv.search)}
+    <span class="pv-bgs" title="${esc(pvW("filters.bgs.tip"))}">${esc(pvW("filters.bgs"))}<span class="opt-pair">${set(true)}${set(false)}</span></span></div>`;
 }
 
+const PV_COLUMNS = ["when", "you", "theirs", "result", "opponent", "kb", "time", "where", "honour"];
 function pvTableHtml(rows) {
-  const heads = ["when", "you", "result", "opponent", "kb", "time", "where", "honour"].map((k) => `<th class="pv-h-${k}">${esc(pvW(`table.${k}`))}</th>`).join("");
-  const body = rows.length ? rows.map(pvRow).join("") : `<tr><td colspan="8" class="pv-none">${esc(pvW("filters.nothing"))}</td></tr>`;
+  const heads = PV_COLUMNS.map((k) => `<th class="pv-h-${k}">${esc(pvW(`table.${k}`))}</th>`).join("");
+  const body = rows.length ? rows.map(pvRow).join("") : `<tr><td colspan="${PV_COLUMNS.length}" class="pv-none">${esc(pvW("filters.nothing"))}</td></tr>`;
   return `<table class="pv-table"><thead><tr>${heads}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
@@ -179,7 +205,7 @@ function renderPvp() {
   else {
     const counted = pvpCounted(fights, pv.bgs);
     const shown = pvpShown(fights, { filter: pv.filter, search: pv.search, bgs: pv.bgs }, pvSearchText, matchesSearch);
-    body = `${pvNoticeHtml()}<div class="pv-stats">${pvStatsHtml(counted)}</div>${pvFiltersHtml()}<div class="pv-scroll">${pvTableHtml(shown)}</div>`;
+    body = `${pvNoticeHtml()}<div class="pv-stats">${pvStatsHtml(counted)}</div><div class="pv-list">${pvFiltersHtml()}<div class="pv-scroll">${pvTableHtml(shown)}</div></div>`;
   }
   const back = opened ? `<button class="key small" data-back="1" title="${esc(pvW("fight.back.tip"))}">${esc(pvW("fight.back"))}</button>` : "";
   setHtml($("pvp"), `<div class="j-bar"><span class="j-bar-keys">${back}</span><span class="j-bar-title">${esc(pvW("window.title"))}</span>
@@ -214,12 +240,10 @@ $("pvp").addEventListener("click", (e) => {
   if (b.dataset.close) return closePvp();
   if (b.dataset.filter) { pv.filter = b.dataset.filter; keepPvp(); return renderPvp(); }
   if (b.dataset.by) { pv.by = b.dataset.by; keepPvp(); return renderPvp(); }
+  if (b.dataset.bgs) { pv.bgs = b.dataset.bgs === "1"; keepPvp(); return renderPvp(); }
 });
 $("pvp").addEventListener("input", (e) => {
   if (e.target.id === "pv-search") { pv.search = e.target.value; renderPvp(); }
-});
-$("pvp").addEventListener("change", (e) => {
-  if (e.target.id === "pv-bgs") { pv.bgs = e.target.checked; keepPvp(); renderPvp(); }
 });
 
 closable(LAYER.journal, () => pv.open, closePvp);
