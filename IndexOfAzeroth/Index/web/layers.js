@@ -164,7 +164,7 @@ function buildLayerMenu() {
     <small>${word("page.layers.all.gold")}</small></label>`;
   const gatherAll = `<label class="layer-sub daredevil"><input type="checkbox" data-gather-all="1"${layers.gatherAll ? " checked" : ""}> ${SKULL} ${word("page.layers.all")}
     <small>${word("page.layers.all.gather")}</small></label>`;
-  $("layer-list").innerHTML = `<div class="poi-all"><button data-layers-all="1">${word("page.drawers.all")}</button><button data-layers-all="0">${word("page.drawers.none")}</button>${layers.hide.key()}</div>
+  $("layer-list").innerHTML = `<div class="poi-all"><button data-layers-all="1">${word("page.drawers.all")}</button><button data-layers-all="0">${word("page.drawers.none")}</button>${layers.hide.key()}${sideBoxes().join("")}</div>
     <div class="layer-group">${word("page.layers.group.grinding")}</div>${xp}${plain("gold")}${all}
     <div class="layer-group">${word("page.layers.group.gathering")}</div>${gatherAll}${skinning}${groups}${emit("layerMenu").join("")}`;
   menu.querySelectorAll("input[data-layer]").forEach((box) => {

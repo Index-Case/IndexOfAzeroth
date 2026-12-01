@@ -209,6 +209,7 @@ STATUS_NUMBERS = {
     120: "fireDamage", 121: "frostDamage", 122: "shadowDamage", 123: "arcaneDamage",
     124: "meleeCrit",
     125: "weatherKind", 126: "weatherStrength", 127: "weatherMap",
+    128: "trivialRange", 129: "trivialRangeScaling",
 }
 ADDON_OPTIONS = {"warningSound": (1, True)}
 

@@ -214,7 +214,7 @@ class Contours {
     gl.uniform2f(u.size, width, height);
     gl.uniform2i(u.slots, this.atlas.kx, this.atlas.ky);
     gl.uniform1i(u.side, this.atlas.side);
-    gl.uniform1f(u.inst, instance);
+    gl.uniform1f(u.inst, tagNumber(instance));
     gl.uniform1f(u.T, tileYards);
     gl.uniform1f(u.gap, gap);
     gl.uniform1f(u.blur, CONTOUR.blur * gap);

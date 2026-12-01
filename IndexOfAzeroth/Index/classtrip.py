@@ -246,6 +246,9 @@ def town_trips(steps, e, town, table, level, into, cap, L):
                                                             + [steps[i].get("par"), steps[i].get("crumb")])
                for i in range(b + 1, at + 1) if i not in gone):
             continue
+        work = {steps[i].get("quest") for i in range(a, b + 1) if steps[i].get("kind") == "objective"}
+        if any(s.get("kind") == "objective" and s.get("quest") in work for s in steps[:a]):
+            continue
         out += list(range(a, b + 1))
         e = at
     return out, e

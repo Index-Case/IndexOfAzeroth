@@ -32,6 +32,7 @@ COMMANDS = {"maps": ["build_maps.py"], "tiles": ["build_tiles.py"], "levels": ["
             "heights": ["build_heights.py"],
             "trees": ["build_trees.py"],
             "render": ["build_render.py"],
+            "dungeonrender": ["build_dungeon_render.py"],
             "detailview": ["build_detailview.py"],
             "clouds": ["build_clouds.py"],
             "sea": ["build_seafield.py"],
@@ -53,6 +54,7 @@ COMMANDS = {"maps": ["build_maps.py"], "tiles": ["build_tiles.py"], "levels": ["
             "taxistarts": ["build_taxi_starts.py"],
             "fishingspots": ["build_fishing_spots.py"],
             "roadways": ["build_roadways.py"],
+            "spirithealers": ["build_spirit_healers.py"],
             "words": ["gen_words.py"]}
 LISTED = {kind: f"buildcache/listfile-{kind}.csv" for kind in ("db2", "wmo", "m2", "terrain", "treetextures", "crests")}
 LISTED["ui"] = "buildcache/listfile-ui-0e6b94bd.csv"
@@ -67,7 +69,8 @@ OUTPUTS = {"maps": ["maps.json"], "tiles": ["tiles.json"], "icons": ["icons_fall
            "dungeons": ["dungeons.json"], "portraits": ["portraits.json"], "gear": ["gear.json"],
            "statweights": ["stat_weights.json"], "routes": ["routes.json"], "dungeonmaps": ["dungeonmaps/", "dungeonmaps.json"],
            "dungeonbake": ["dungeonbake/", "dungeonbake.json"],
-           "heights": ["heights/"], "trees": ["trees/"], "render": ["rendertiles/", "rendertiles/hidden.json"], "detailview": ["detailview/", "placenames/"],
+           "heights": ["heights/"], "trees": ["trees/"], "render": ["rendertiles/", "rendertiles/hidden.json"], "dungeonrender": ["dungeonrender/"],
+           "detailview": ["detailview/", "placenames/"],
            "clouds": ["clouds/"], "sea": ["seafield/"], "inland": ["inlandfield/"], "seamask": ["seamask/"], "underground": [], "seagiants": [], "lighttint": ["lighttint.json"], "torches": ["torches.json"], "pictures": ["pictures/"], "uipictures": ["uicache/"], "paperup": ["paperup/"], "professionfill": ["professionfill.json"], "professions": ["professions.json"],
            "books": ["books.json"], "cities": ["cities.json"], "tables": ["tables.json"],
            "areasources": ["area_sources.json"],
@@ -75,6 +78,7 @@ OUTPUTS = {"maps": ["maps.json"], "tiles": ["tiles.json"], "icons": ["icons_fall
            "tooltips": ["tooltips.json", "tooltips/", "tooltips_fallback.json"],
            "prompts": ["buildcache/prompt-rules.json"], "taxistarts": ["taxistarts.json"],
            "fishingspots": ["fishing_spots.json", "buildcache/fishing_tiles.json"], "roadways": ["roadways.json"],
+           "spirithealers": ["spirithealers.json"],
            "words": [],
            "addonchores": []}
 ELSEWHERE = {"words": ["web/words.js"], "underground": ["web/art/underground/"], "seagiants": ["web/art/seagiants/"]}
@@ -113,6 +117,8 @@ INPUTS = {"tiles": ["maps.json"], "cities": ["maps.json"],
           "trees": ["maps.json", "tiles.json", "rendertiles/"],
           "render": ["maps.json", "tiles.json", "heights/", "world.json", "area_sources.json", LISTED["wmo"], LISTED["m2"],
                      LISTED["treetextures"]],
+          "dungeonrender": ["dungeons.json", "maps.json", "rendertiles/", "heights/", LISTED["wmo"], LISTED["m2"],
+                            LISTED["treetextures"]],
           "lighttint": ["maps.json"],
           "torches": ["maps.json", "tiles.json", LISTED["m2"]],
           "detailview": ["maps.json", "tiles.json", "pictures/", "rendertiles/", "dungeons.json", LISTED["crests"]],
@@ -124,10 +130,12 @@ INPUTS = {"tiles": ["maps.json"], "cities": ["maps.json"],
           "tooltips": ["classspells.json", "shield_block.json", "buildcache/shield_block_filled.json"],
           "fishingspots": ["professions.json", "tiles.json", "maps.json", "tables.json", LISTED["wmo"], LISTED["m2"],
                            LISTED["terrain"]],
-          "roadways": ["tiles.json", "maps.json", "tables.json", "heights/", LISTED["wmo"], LISTED["m2"], LISTED["terrain"]]}
+          "roadways": ["tiles.json", "maps.json", "tables.json", "heights/", LISTED["wmo"], LISTED["m2"], LISTED["terrain"]],
+          "spirithealers": ["world.json", "maps.json", "tiles.json", "tables.json", LISTED["wmo"], LISTED["m2"],
+                            LISTED["terrain"]]}
 USUAL = ["words", "listfile", "tables", "maps", "cities", "areasources", "tiles", "icons", "items", "levels", "objectives", "quests", "giverwalks", "questtext", "blurbs", "questplaces", "trails", "world", "drops", "classfill", "classspells", "addonchores", "conditions", "classquests",
-         "respawns", "rares", "dungeons", "portraits", "gear", "statweights", "routes", "dungeonmaps", "heights", "trees", "render", "clouds", "seamask", "sea", "inland", "underground", "seagiants", "lighttint", "torches", "pictures", "uipictures", "dungeonbake", "paperup",
-         "detailview", "professionfill", "professions", "fishingspots", "roadways",
+         "respawns", "rares", "dungeons", "portraits", "gear", "statweights", "routes", "dungeonmaps", "heights", "trees", "render", "dungeonrender", "clouds", "seamask", "sea", "inland", "underground", "seagiants", "lighttint", "torches", "pictures", "uipictures", "dungeonbake", "paperup",
+         "detailview", "professionfill", "professions", "fishingspots", "roadways", "spirithealers",
          "books", "shieldblock", "tooltips", "taxistarts", "talentbuilds", "prompts"]
 STORE_STEPS = {"tables", "tooltips", "prompts", "shieldblock", "questtext", "blurbs", "listfile", "words"}
 ART_STEPS = {"clouds", "seamask", "underground", "seagiants", "trees"}

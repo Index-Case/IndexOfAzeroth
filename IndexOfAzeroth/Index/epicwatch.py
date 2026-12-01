@@ -178,6 +178,10 @@ def names(xs):
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1] if xs else ""
 
 
+def named(say, xs):
+    return {"say": say, "names": list(dict.fromkeys(x for x in xs if x))}
+
+
 def chore_state(c):
     return c.get("errand") or {"game": c.get("facts")}
 
@@ -631,6 +635,10 @@ class EpicWatch:
         game = self.game_plan(c)
         return game["steps"] if game else None
 
+    def compares(self, c, epic):
+        game = self.game_plan(c)
+        return not game or game.get("key") == epic.get("key")
+
     def keep_current(self, epic, live, c, now=None, landing=None, gear=False, place=None):
         place = place or self.main
         now = time.time() if now is None else now
@@ -659,7 +667,7 @@ class EpicWatch:
         steps, new, gone = merged if merged else (quests["steps"], [plain(s) for s in quests["steps"]], left)
         died = bool(landing) and self.jumps.died_since(place.jump_seen) and bool(merged)
         if died:
-            again = planrepair.from_here(steps, here, self.reckon)
+            again = planrepair.from_here(steps, here, self.reckon, c.get("started") or ())
             died = [plain(s) for s in again] != [plain(s) for s in steps]
             steps = again
         held = copy.deepcopy(steps) if landing and merged else None
@@ -685,7 +693,7 @@ class EpicWatch:
             if died:
                 return self.jump_done(landing, self.write(epic, fresh, where, "minor", [DIED], kept, mode, place=place), place)
             if up:
-                return self.jump_done(landing, self.write(epic, fresh, where, "minor", [f"picks up {names(up)} on your way"]
+                return self.jump_done(landing, self.write(epic, fresh, where, "minor", [named("picks", up)]
                                                           + ([MOVED] if landing and moved_errands(left, fsteps) else []), kept, mode, place=place), place)
             moved = held is not None and self.after_jump(epic, quests, ordered, held, live, c, here)
             if moved:
@@ -693,20 +701,21 @@ class EpicWatch:
             self.jump_done(landing)
             hidden = hidden_chores(left, fresh)
             if hidden:
-                return self.write(epic, fresh, where, "minor", [f"leaves out {names(hidden)}, which you hid"],
+                return self.write(epic, fresh, where, "minor", [named("hid", hidden)],
                                   kept, mode, place=place)
             if gear and self.picks_changed(fresh, place):
                 return self.write(epic, fresh, where, "minor", [PICKS], kept, mode, place=place)
             if ordered != left and place.version(self.shared) != c.get("loaded"):
-                back = names(game[m["step"] - 1].get("name") for m in live["moves"] if 0 < m["step"] <= len(game))
-                return self.write(epic, fresh, where, "minor", [f"keeps {back} where you put it back in the game"],
+                back = named("keeps", (game[m["step"] - 1].get("name") for m in live["moves"] if 0 < m["step"] <= len(game)))
+                return self.write(epic, fresh, where, "minor", [back],
                                   kept, mode, place=place)
             return self.ways_again(epic, fresh, where, kept, mode, now, place)
         if not due and mode == was and signature(theirs(fsteps, me)) == signature(theirs(left, me)):
             self.jump_done(landing, place=place)
             return self.ways_again(epic, fresh, where, kept, mode, now, place)
-        rating, reasons = self.judge(self.game_steps(c) or epic["steps"], fsteps, live, c)
-        ways = self.ways_said(c, mode, was)
+        compared = self.compares(c, epic)
+        rating, reasons = self.judge(self.game_steps(c) or epic["steps"], fsteps, live, c) if compared else (None, [])
+        ways = compared and self.ways_said(c, mode, was)
         if ways:
             rating, reasons = rating or "worth", reasons + [ways]
         if landing and moved_errands(left, fsteps):
@@ -714,10 +723,10 @@ class EpicWatch:
         if died:
             reasons = reasons + [DIED]
         if up:
-            reasons = reasons + [f"picks up {names(up)} on your way"]
-        wrote = self.write(epic, fresh, where, rating or "minor", reasons or ["has changed steps"], kept, mode,
-                           switched=mode != was and not (new or gone or chores),
-                           against=c.get("loaded") if self.game_steps(c) else None, place=place)
+            reasons = reasons + [named("picks", up)]
+        wrote = self.write(epic, fresh, where, rating or "minor", reasons or (["has changed steps"] if compared else []),
+                           kept, mode, switched=mode != was and not (new or gone or chores),
+                           against=c.get("loaded") if compared and self.game_steps(c) else None, place=place)
         if side and wrote is not None:
             place.side_wrote = stay
         if short_due and wrote is not None:
@@ -763,6 +772,8 @@ class EpicWatch:
         meta = {"name": epic.get("name"), "char": epic.get("char"), **where,
                 "mode": mode,
                 "questLevels": epic.get("questLevels"),
+                "questColours": epic.get("questColours"),
+                "dungeonsOut": epic.get("dungeonsOut"),
                 "craft": epic.get("craft"),
                 "rating": rating, "reasons": reasons, "against": against, "fresh": True if place.starting else None,
                 "maybe": fresh.get("maybe"),
@@ -826,10 +837,10 @@ class EpicWatch:
         drops = [s.get("name") for s in todo if not set(s["ids"]) & holds]
         me = chore_state(c)
         chores = theirs(new_chores(latest, pending_chores(base, states, me=me), me=me, settled=settled_chores(base, states)), me)
-        for words, what in (("takes in", takes), ("goes back to", again), ("leaves out", drops),
-                            ("adds", [s.get("name") or s.get("what") for s in chores])):
+        for say, what in (("takes", takes), ("again", again), ("drops", drops),
+                          ("adds", [s.get("name") or s.get("what") for s in chores])):
             if what:
-                reasons.append(f"{words} {names(what)}")
+                reasons.append(named(say, what))
                 rating = rating or "worth"
         return (rating, reasons) if rating else (None, [])
 
@@ -837,7 +848,7 @@ class EpicWatch:
         place = place or self.main
         latest_v, loaded_v = place.version(self.shared), c.get("loaded")
         epic = place.epic(self.shared)
-        if not epic or not loaded_v or loaded_v == latest_v:
+        if not epic or not loaded_v or loaded_v == latest_v or not self.compares(c, epic):
             return None
         game = self.game_steps(c)
         done, log = c.get("done") or set(), c.get("log") or {}

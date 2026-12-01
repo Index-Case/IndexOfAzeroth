@@ -122,18 +122,19 @@ def building_geometry(fid, version):
 
 def building_surfaces(fid, version):
     return _kept_or_worked_out(os.path.join(CACHE, f"g{GEO_VERSION}-wmodrawn-{fid}.npz"),
-                               lambda: _building_geometry(fid, version, drawn=True))
+                               lambda: _building_geometry(fid, version, drawn=True), DRAWN)
 
 
-def _kept_or_worked_out(path, work):
+def _kept_or_worked_out(path, work, fields=None):
+    fields = GEOMETRY if fields is None else fields
     if wm.serving():
         out = navstore.load_npz(path)
-        if out is None or not {"verts", "tris", "water"} <= set(out):
+        if out is None or not fields <= set(out):
             raise wm.NotBuilt(("shape", os.path.basename(path)))
         out.pop("sources", None)
         return out
     with realign.working("paths", when=realign.kept_from_before(path)):
-        kept = _kept_geometry(path)
+        kept = _kept_geometry(path, fields)
         if kept is not None:
             return kept
         with wm.recording() as used:
@@ -142,6 +143,7 @@ def _kept_or_worked_out(path, work):
 
 
 GEOMETRY = {"verts", "tris", "water"}
+DRAWN = GEOMETRY | {"read"}
 RASTER = {"at", "heights"}
 
 
@@ -198,7 +200,7 @@ def _building_geometry(fid, version, drawn=False):
                         water.append((corner[0] + (i + 0.5) * UNIT, corner[1] + (j + 0.5) * UNIT, h))
     return {"verts": np.concatenate(all_v) if all_v else np.zeros((0, 3), np.float32),
             "tris": np.concatenate(all_t) if all_t else np.zeros((0, 3), np.int32),
-            "water": np.array(water, np.float32).reshape(-1, 3)}
+            "water": np.array(water, np.float32).reshape(-1, 3), "read": np.int64(len(all_v))}
 
 
 WMO_DOODAD_SET = 32

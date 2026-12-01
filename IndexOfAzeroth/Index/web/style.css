@@ -149,6 +149,8 @@
   --light-storm: #0b1219;
   --light-rain: #c8d2da;
   --light-haze: #8a959e;
+  --light-snow: #f6f9fc;
+  --light-snow-haze: #eef3f8;
   --bronze-lit: #e2c393;
   --bronze-deep: #3a230d;
   --bronze-ink: #2a1a0a;
@@ -1395,6 +1397,11 @@ img.q3 { box-shadow: 0 0 0 1px var(--quality-rare); } img.q4 { box-shadow: 0 0 0
 
 .floorkeys { display: flex; gap: 6px; }
 .key.floor { padding: 0 12px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.levelstack { position: absolute; left: var(--column-room); top: 50%; transform: translateY(-50%); z-index: 2;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.levelstack:where(:root[data-column="right"] *) { left: auto; right: var(--column-room); }
+.key.level { font: 16px/1 var(--serif); }
+.key.level[aria-pressed="true"] { width: 42px; height: 42px; font-size: 21px; }
 
 .menu-note { margin: 6px 14px 0; font-size: 12px; color: var(--text-dim); }
 
@@ -1465,6 +1472,8 @@ img.q3 { box-shadow: 0 0 0 1px var(--quality-rare); } img.q4 { box-shadow: 0 0 0
 .qz-range { grid-row: 2; font: 13px var(--serif); text-shadow: 0 0 3px var(--black), 0 1px 2px var(--black); }
 .qz-count { grid-row: 1 / span 2; grid-column: 2; align-self: center; font: 12px var(--sans); color: var(--text-dim); }
 .qz-here { display: block; text-align: right; }
+.qz-xp { grid-row: 3; grid-column: 1 / -1; display: flex; height: 6px; margin-top: 3px; background: var(--well); }
+.qz-xp-part { flex: none; height: 100%; }
 
 .qp-row { display: grid; grid-template-columns: 22px 1fr auto auto auto; align-items: center; column-gap: 8px; padding: 5px 12px; }
 .qp-row.on { background: color-mix(in srgb, var(--list-blue) 35%, transparent); }
@@ -1472,6 +1481,9 @@ img.q3 { box-shadow: 0 0 0 1px var(--quality-rare); } img.q4 { box-shadow: 0 0 0
 .qp-row img, .prof-icon { width: 20px; height: 20px; border: 1px solid var(--black); box-shadow: 0 0 0 1px var(--bronze-dark); }
 .qp-row small, .prof-top small { font: 12px var(--sans); color: var(--text-dim); }
 .qp-on { font: 12px var(--sans); color: var(--forever-blue); }
+.qp-row > :last-child { justify-self: end; }
+.qp-key { display: flex; align-items: center; gap: 8px; }
+.qp-row .prof-none { grid-column: span 2; justify-self: end; }
 .prof-bar { display: inline-block; width: 64px; height: 8px; background: var(--well); border: 1px solid var(--black); vertical-align: middle; }
 .prof-bar > span { display: block; height: 100%; background: linear-gradient(var(--xp-lit), var(--xp) 55%, var(--xp-shade)); }
 .prof-row { margin-top: 6px; }

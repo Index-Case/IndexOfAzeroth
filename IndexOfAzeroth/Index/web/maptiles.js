@@ -164,7 +164,7 @@ class MapTiles {
     entry = { img, ok: false, kind };
     img.onload = () => { entry.ok = true; this.drawn(); };
     img.src = kind === "mid" ? this.address(`/detailview/render/${instance}/mid/${key}.webp`, list.version)
-      : kind === "render" ? this.address(`/rendertile/${instance}/${key}.jpg`, list.version)
+      : kind === "render" ? this.address(`/rendertile/${instance}/${key}.${list.pictures?.[instance] || "jpg"}`, list.version)
       : this.address(`/tile/${instance}/${key}.jpg`, list.instances[instance]?.[key]);
     this.images.set(id, entry);
     const mid = kind === "mid", cap = mid ? this.midMax : this.max;

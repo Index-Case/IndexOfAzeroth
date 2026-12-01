@@ -61,7 +61,7 @@ def unit_end(steps, i, at, near=NEAR):
                 or math.hypot(here[1] - at[1], here[2] - at[2]) > near or (q is not None and s.get("quest") != q):
             break
         j += 1
-    return j
+    return work_end(steps, j)
 
 
 def at_hand(steps, start):
@@ -71,7 +71,11 @@ def at_hand(steps, start):
         if s.get("kind") != "objective" or not plansteps.here(s, start):
             break
         j += 1
-    return j
+    return work_end(steps, j) if j >= 0 else j
+
+
+def work_end(steps, j):
+    return max([j] + [b for a, b in plansteps.stretches(steps).values() if a <= j < b])
 
 
 def last_spot(steps, i, start):
@@ -131,7 +135,7 @@ def trip_added(x, walk):
 
 
 def hand_end(steps, start):
-    hand = {s.get("quest") for s in steps[:at_hand(steps, start) + 1]} - {None}
+    hand = {s.get("quest") for s in steps[:at_hand(steps, start) + 1] if s.get("kind") == "objective"} - {None}
     return max([k for k, s in enumerate(steps) if s.get("kind") == "objective" and s.get("quest") in hand] + [-1])
 
 

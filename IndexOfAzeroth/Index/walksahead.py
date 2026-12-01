@@ -311,6 +311,8 @@ class Ahead:
             ran = planning.ask_ahead(Seen(hub, level), lane, key, anchor, mode=mine.get("mode") or "any",
                                      parked=set(mine.get("parked") or ()),
                                      quest_levels=planning.quest_levels_of(key, mine.get("questLevels") or ()),
+                                     quest_colours=planning.quest_colours_of(key, mine.get("questColours") or ()),
+                                     dungeons_out=planning.dungeons_out_of(key, mine.get("dungeonsOut") or ()),
                                      indoors=planning.indoors_of(hub.state or {}))
             if not lane.off:
                 self.done[sig] = bool(ran)

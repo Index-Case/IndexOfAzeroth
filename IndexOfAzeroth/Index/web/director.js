@@ -74,7 +74,8 @@ function adoptAsked(p = app.plan, t = app.tracks?.epic) {
   if (p?.asked !== "game" || !p.key || !planIsMine(p) || director.adopted === p.version) return false;
   director.adopted = p.version;
   if (t?.key === p.key) return false;
-  app.tracks.epic = newEpic(p.key, p.anchor || null, p.mode, undefined, p.questLevels, p.anchorIndoors);
+  app.tracks.epic = newEpic(p.key, p.anchor || null, p.mode, undefined, p.questLevels, p.anchorIndoors, p.dungeonsOut,
+    p.questColours);
   saveTrack("epic");
   refreshEpic(true);
   showToast(word("page.director.asked", { name: p.name || word("page.director.asked.plan") }));

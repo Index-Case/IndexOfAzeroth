@@ -44,7 +44,8 @@ function saveTrack(kind) {
   try {
     if (!t) localStorage.removeItem(trackStore(kind));
     else if (kind === "epic") localStorage.setItem(trackStore(kind), JSON.stringify({ key: t.key, anchor: t.anchor, anchorIndoors: t.anchorIndoors,
-                                                                                         way: t.way, name: t.name, questLevels: t.questLevels }));
+                                                                                         way: t.way, name: t.name, questLevels: t.questLevels,
+                                                                                         questColours: t.questColours, dungeonsOut: t.dungeonsOut }));
     else localStorage.setItem(trackStore(kind), JSON.stringify({ what: t.what, name: t.name, sub: t.sub, inst: t.inst, stops: t.stops, at: t.at, lap: t.lap,
                                                                 layer: t.layer, types: t.types, glass: t.glass, zone: t.zone, daredevil: t.daredevil,
                                                                 zones: t.zones, all: t.all, mobs: t.mobs, ids: t.ids, spots: t.spots }));
@@ -75,7 +76,11 @@ function loadTracks() {
   app.dismissed = keptOr(trackStore("epicDismissed"), null);
   try {
     const e = JSON.parse(localStorage.getItem(trackStore("epic")) || "null");
-    if (e?.key) { app.tracks.epic = newEpic(e.key, e.anchor, e.way ?? (e.safe ? "safe" : "any"), e.name, e.questLevels, e.anchorIndoors); refreshEpic(true); }
+    if (e?.key) {
+      app.tracks.epic = newEpic(e.key, e.anchor, e.way ?? (e.safe ? "safe" : "any"), e.name, e.questLevels, e.anchorIndoors, e.dungeonsOut,
+        e.questColours);
+      refreshEpic(true);
+    }
     const g = JSON.parse(localStorage.getItem(trackStore("loop")) || "null");
     if (g?.stops?.length) app.tracks.loop = { kind: "loop", ...g, loop: true };
   } catch (e) {   }

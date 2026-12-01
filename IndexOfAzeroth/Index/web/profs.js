@@ -22,7 +22,7 @@ function profsRedraw() {
 }
 
 function profBar(p) {
-  if (p.skill == null) return `<small class="muted">Not learnt</small>`;
+  if (p.skill == null) return `<small class="muted prof-none">Not learnt</small>`;
   const pct = p.cap ? Math.min(100, Math.round(p.skill / p.cap * 100)) : 0;
   return `<span class="prof-bar" title="${esc(`${p.name}: ${p.skill} of ${p.cap}`)}"><span style="width:${pct}%"></span></span><small>${p.skill} / ${p.cap}</small>`;
 }
@@ -90,7 +90,7 @@ function profsViewHtml() {
   }
   if (!d.playing) return `${head}<p class="menu-note">The professions show once the game has said who's playing.</p>`;
   const rows = d.list.map((p) => {
-    const key = p.on ? `<span class="qp-on">Running${p.hidden ? ", hidden" : ""}</span><button class="key small" data-prof-stop="${esc(p.name)}" title="This ends the ${esc(p.name)} epic for this character">Stop</button>`
+    const key = p.on ? `<span class="qp-key"><span class="qp-on">Running${p.hidden ? ", hidden" : ""}</span><button class="key small" data-prof-stop="${esc(p.name)}" title="This ends the ${esc(p.name)} epic for this character">Stop</button></span>`
       : `<button class="key small" data-prof-start="${esc(p.name)}"${p.can ? "" : " disabled"} title="${esc(p.can
         ? `This starts the ${p.name} epic for this character. The epic shows a step when there's something to do and nothing the rest of the time` : p.why)}">Start</button>`;
     return `<div class="qp-row${p.on ? " on" : ""}${p.can ? "" : " off"}"><img src="/icon/${esc(profIcon(p.name))}.jpg" alt="">

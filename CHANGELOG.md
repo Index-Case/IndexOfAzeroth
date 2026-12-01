@@ -1,6 +1,37 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.18-alpha
+
+### Quests and zones
+- New: Each zone in the zone list shows a bar of the quest XP left for you there, split by quest colour. Hover it for the XP and levels in each colour.
+- Quest, zone and mob colours now follow the game's colour rule for your level.
+- New: A zone epic asks whether to include a dungeon its quests need. With No, the dungeon stays out and its quests wait in Later.
+- A zone epic leaves out a chain of quests in colours you unticked when you would outlevel the quest it leads to.
+- A quest's objectives stay together in a plan.
+- The reload box says a new plan is ready in one short line. Hover it for the quests it changes.
+- Fixed: A quest with several places to visit could lead back to one already done.
+- Fixed: Some quests that are not in WoW Forever showed in zones and plans.
+
+### Tooltips
+- New: Spell tooltips show their numbers at your level and with your talents.
+
+### Dungeons
+- New: Dungeons with no drawn map have a lit map, one for each level. A dungeon in the open world opens on its place.
+
+### Map
+- New: Spirit healers in the Overlays menu under Death, with a faint line to yours.
+- New: Snow falls in snowy zones.
+- New: The map draws simpler while you drag it on a slow PC and looks as before once you stop. Turn it off in Options under Performance.
+- Smoother over long sessions.
+
+### Mages
+- The Hybrid Frost build now takes Fingers of Frost.
+- AoE spots leave out packs with mobs that shoot or throw.
+
+### Fixes
+- Fixed: The Stop key in the Professions list sits in line with Start.
+
 ## 0.1.17-alpha
 
 ### Items

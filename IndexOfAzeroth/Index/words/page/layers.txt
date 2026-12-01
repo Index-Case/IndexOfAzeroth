@@ -4,6 +4,7 @@
 title = Overlays and Loops
 group.grinding = Grinding
 group.gathering = Gathering
+group.death = Death
 
 name.xp = XP grinding
 name.gold = Gold grinding
@@ -13,6 +14,7 @@ name.mining = Mining
 name.herbalism = Herbalism
 name.fishing = Fishing
 name.treasure = Treasure
+name.spirit = Spirit healers
 
 row.xp = XP an hour at the character's level
 row.gold = gold an hour: coin, loot and skins
@@ -72,6 +74,9 @@ and = {list} and {last}
 aoe-spots = AoE grinding
 aoe-spots.line = mage AoE spots for the character's level
 aoe-spots.legend = Mage AoE spots
+
+spirit.line = which spirit healer a death in each place sends you to
+spirit.unlinked = No source says which ground this spirit healer serves, so the map gives it the part of {zone} nearest to it.
 spot.at = {zone} {x}, {y}
 spot.count = {n} mobs stand within 40 yards of this spot.
 spot.count.one = {n} mob stands within 40 yards of this spot.

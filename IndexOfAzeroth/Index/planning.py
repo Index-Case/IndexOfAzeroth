@@ -17,8 +17,8 @@ from concurrent.futures import TimeoutError as FutureTimeout
 
 import numpy as np
 
-from layers import CAMP_CELL, CAMP_CLEAR, KILL_REACH, MARGIN as MAP_MARGIN, RESPAWN_FALLBACK, XpAuras, cover_route, item_table, kill_xp, \
-    stop_heights
+from layers import CAMP_CELL, CAMP_CLEAR, KILL_REACH, LEVEL_TIERS, MARGIN as MAP_MARGIN, RESPAWN_FALLBACK, XpAuras, cover_route, \
+    item_table, kill_xp, stop_heights
 from facts import RUN_SPEED
 from geo import height_of, line_reach
 from objectives import ObjectiveIndex
@@ -1214,6 +1214,26 @@ def quest_levels_of(key, ranges):
     return tuple(sorted(out, key=lambda r: r[0])) if key.startswith("zone:") else ()
 
 
+def quest_colours_of(key, colours):
+    out = set()
+    for c in colours or ():
+        if not isinstance(c, str):
+            raise TypeError(f"a colour: {c!r}")
+        if c not in LEVEL_TIERS:
+            raise ValueError(f"a colour: {c!r}")
+        out.add(c)
+    return tuple(c for c in LEVEL_TIERS if c in out) if key.startswith("zone:") and len(out) < len(LEVEL_TIERS) else ()
+
+
+def dungeons_out_of(key, keys):
+    out = set()
+    for k in keys or ():
+        if not isinstance(k, str) or not k:
+            raise TypeError(f"a dungeon's key: {k!r}")
+        out.add(k)
+    return tuple(sorted(out)) if ":" in key else ()
+
+
 def in_levels(level, ranges):
     return any(lo <= level and (hi is None or level <= hi) for lo, hi in ranges)
 
@@ -1255,12 +1275,13 @@ def objectives_unknown(hub):
     return None
 
 
-def asked_epic(hub, key, anchor, parked=(), quest_levels=None, indoors=None):
-    return (None if parked else written_epic(hub, key, anchor, quest_levels)) \
-        or build_epic(hub, key, anchor, parked=parked, quest_levels=quest_levels, **indoors_kw(indoors))
+def asked_epic(hub, key, anchor, parked=(), quest_levels=None, indoors=None, dungeons_out=None, quest_colours=None):
+    return (None if parked else written_epic(hub, key, anchor, quest_levels, dungeons_out, quest_colours)) \
+        or build_epic(hub, key, anchor, parked=parked, quest_levels=quest_levels, dungeons_out=dungeons_out,
+                      quest_colours=quest_colours, **indoors_kw(indoors))
 
 
-def written_epic(hub, key, anchor, quest_levels=None):
+def written_epic(hub, key, anchor, quest_levels=None, dungeons_out=None, quest_colours=None):
     sh = getattr(hub, "shared", None)
     data = (sh.data or {}) if sh else {}
     epic = data.get("epic") or {}
@@ -1271,6 +1292,10 @@ def written_epic(hub, key, anchor, quest_levels=None):
         return None
     levels = lambda rs: [list(r) for r in rs or ()]
     if quest_levels is not None and levels(quest_levels) != levels(epic.get("questLevels")):
+        return None
+    if quest_colours is not None and list(quest_colours) != list(epic.get("questColours") or ()):
+        return None
+    if dungeons_out is not None and list(dungeons_out) != list(epic.get("dungeonsOut") or ()):
         return None
     done, log = quest_state(hub)
     names = {}
@@ -1284,7 +1309,8 @@ def written_epic(hub, key, anchor, quest_levels=None):
            + [{"id": q["id"], "name": q["name"], "skill": [q["line"], q["need"]], "skillName": q.get("skill"), "inLog": True}
               for q in epic.get("skillShort") or ()]
            + [{"name": e["quest"], "why": e["why"]} for e in epic.get("later") or () if e.get("wall") == "quest"],
-           "next": epic.get("next"), "questLevels": epic.get("questLevels"), **epic_notes(epic)}
+           "next": epic.get("next"), "questLevels": epic.get("questLevels"), "questColours": epic.get("questColours"),
+           "dungeonsOut": epic.get("dungeonsOut"), **epic_notes(epic)}
     made = craft_tree(hub, key, anchor, running=True) if craft_item(key) is not None or prof_line(key) is not None else None
     if made:
         out["craft"], out["materials"] = made, material_rows(made)
@@ -1293,10 +1319,11 @@ def written_epic(hub, key, anchor, quest_levels=None):
     return out
 
 
-def build_epic(hub, key, anchor, parked=(), quest_levels=None, indoors=None):
+def build_epic(hub, key, anchor, parked=(), quest_levels=None, indoors=None, dungeons_out=None, quest_colours=None):
     indoors = indoors if anchor else None
     try:
-        sig = built_sig(hub, key, anchor, parked, quest_levels, **indoors_kw(indoors))
+        sig = built_sig(hub, key, anchor, parked, quest_levels, dungeons_out=dungeons_out, quest_colours=quest_colours,
+                        **indoors_kw(indoors))
     except Exception:
         log_error("an epic's signature")
         sig = None
@@ -1305,16 +1332,17 @@ def build_epic(hub, key, anchor, parked=(), quest_levels=None, indoors=None):
         return copy.deepcopy(hit[1])
     shared = getattr(hub, "shared", None)
     if not hasattr(shared, "plan_report") or getattr(shared, "working", None) == key or planreport.reporting_now():
-        return worked_epic(hub, key, anchor, parked, sig, quest_levels, indoors)
+        return worked_epic(hub, key, anchor, parked, sig, quest_levels, indoors, dungeons_out, quest_colours)
     with planreport.reporting(lambda *said: shared.plan_report(key, *said)):
         try:
-            return worked_epic(hub, key, anchor, parked, sig, quest_levels, indoors)
+            return worked_epic(hub, key, anchor, parked, sig, quest_levels, indoors, dungeons_out, quest_colours)
         finally:
             shared.plan_done(key)
 
 
-def worked_epic(hub, key, anchor, parked, sig, quest_levels=None, indoors=None):
-    epic = plan_epic(hub, key, anchor, parked, quest_levels=quest_levels, **indoors_kw(indoors))
+def worked_epic(hub, key, anchor, parked, sig, quest_levels=None, indoors=None, dungeons_out=None, quest_colours=None):
+    epic = plan_epic(hub, key, anchor, parked, quest_levels=quest_levels, dungeons_out=dungeons_out,
+                     quest_colours=quest_colours, **indoors_kw(indoors))
     if epic is not None and not epic.get("waiting"):
         at = anchor or here_now(hub)
         opener = epic.pop("opener", None)
@@ -1333,12 +1361,15 @@ BUILT_KEPT = 8
 _built = {}
 
 
-def built_sig(hub, key, anchor, parked, quest_levels=None, indoors=None):
+def built_sig(hub, key, anchor, parked, quest_levels=None, indoors=None, dungeons_out=None, quest_colours=None):
     s = hub.state or {}
     done, log = quest_state(hub)
     facts = [key, list(anchor) if anchor else None, indoors, sorted(parked or ()),
-             None if quest_levels is None else [list(r) for r in quest_levels], craft_kept(hub, key).get("craft"),
+             None if quest_levels is None else [list(r) for r in quest_levels],
+             None if quest_colours is None else list(quest_colours),
+             None if dungeons_out is None else list(dungeons_out), craft_kept(hub, key).get("craft"),
              epic_inputs(hub, done, log), who_now(hub), s.get("level"), s.get("xp"), s.get("rested"),
+             ((hub.status or {}).get("nums") or {}).get("trivialRangeScaling"),
              (hub.extra or {}).get("auras"), None if anchor else here_now(hub), hub.characters.current,
              hub.characters.max_level(), ticks.game_facts(hub), getattr(hub, "data_version", 0)]
     return json.dumps(facts, sort_keys=True, default=lambda o: sorted(map(repr, o)) if isinstance(o, (set, frozenset)) else repr(o))
@@ -1354,6 +1385,7 @@ def along_the_way(steps, start=None, levels=None):
     out, k = list(steps), 1
     spot = plansteps.spot
     runs = planunits.runs_at([spot(s) for s in out])
+    apart = plansteps.split_work(out)
     while k < len(out):
         st = out[k]
         spawns = st.get("spawns") or []
@@ -1361,7 +1393,7 @@ def along_the_way(steps, start=None, levels=None):
             out[j].get("kind") == "turnin" or st.get("get") and out[j].get("kind") == "objective" and not out[j].get("get"))), None)
         near = planunits.reach("visit", runs[min(k, len(runs) - 1)])
         if (st.get("kind") != "objective" or st.get("objective") not in ("kill", "loot") or st.get("along") or turn is None
-                or turn - k < 2 or len(spawns) < ALONG_LEAST or not spot(st)
+                or turn - k < 2 or len(spawns) < ALONG_LEAST or not spot(st) or with_others(out, st)
                 or plansteps.reach_of(st, spot(out[k - 1])) <= near or plansteps.reach_of(st, start) <= near):
             k += 1
             continue
@@ -1382,13 +1414,17 @@ def along_the_way(steps, start=None, levels=None):
             k += 1
             continue
         trial = rest[:pos] + [st] + rest[pos:]
-        if levels is not None and below(trial, levels) - below(out, levels):
+        if levels is not None and below(trial, levels) - below(out, levels) or plansteps.split_work(trial) - apart:
             k += 1
             continue
         st["along"] = True
         out = trial
         runs = planunits.runs_at([spot(s) for s in out])
     return promote_along(out, levels)
+
+
+def with_others(steps, st):
+    return any(s is not st and s.get("kind") == "objective" and s.get("quest") == st.get("quest") for s in steps)
 
 
 def below(steps, levels):
@@ -1418,10 +1454,11 @@ def beside(steps, j, st, near):
 def promote_along(steps, levels=None):
     out, spot = list(steps), plansteps.spot
     runs = planunits.runs_at([spot(s) for s in out])
+    apart = plansteps.split_work(out)
     for st in list(out):
         k = out.index(st)
         if st.get("kind") != "objective" or st.get("objective") not in ("kill", "loot") or st.get("along") \
-                or not st.get("spawns") or not spot(st):
+                or not st.get("spawns") or not spot(st) or with_others(out, st):
             continue
         rest, at = out[:k] + out[k + 1:], spot(st)
         lo = planrepair.leveled(rest, st, max([j + 1 for j in range(k) if out[j].get("quest") == st.get("quest")] + [1]), k,
@@ -1434,7 +1471,7 @@ def promote_along(steps, levels=None):
         was = below(out, levels) if levels and cands else set()
         for _, pos in cands:
             trial = rest[:pos] + [st] + rest[pos:]
-            if levels is None or not below(trial, levels) - was:
+            if (levels is None or not below(trial, levels) - was) and not plansteps.split_work(trial) - apart:
                 out = trial
                 runs = planunits.runs_at([spot(s) for s in out])
                 break
@@ -1450,7 +1487,7 @@ def place_chain_trips(steps, zone, start=None, levels=None, cap=None, book_=None
     inside, spot = (lambda s: not questplan.outside(zone, s)), plansteps.spot
     out = list(steps)
     for _ in range(planrepair.MOVES):
-        lv, feel = reckon(out), None
+        lv, feel, apart = reckon(out), None, plansteps.split_work(out)
         moved = None
         quest = [s for s in out if s.get("kind") in questplan.FAR_KINDS]
         for t in questplan.trips_out(quest, inside, spot, lambda s: (s.get("quest"),), book_):
@@ -1462,7 +1499,7 @@ def place_chain_trips(steps, zone, start=None, levels=None, cap=None, book_=None
             for trial, moving, jumped in trip_places(out, f, last, start, inside):
                 after = reckon(trial)
                 if not order_kept(out, lv, trial, after, moving + jumped) \
-                        or not xp_kept(out, lv, trial, after, moving, cap, book_):
+                        or not xp_kept(out, lv, trial, after, moving, cap, book_) or plansteps.split_work(trial) - apart:
                     continue
                 if feel is None:
                     need = planrepair.needs(out, reckon)
@@ -1534,8 +1571,10 @@ seg_yards = line_reach
 
 
 @waited_on
-def plan_epic(hub, key, anchor, parked=(), kept=None, quest_levels=None, indoors=None):
-    epic = plan_quests(hub, key, anchor, parked, kept, quest_levels, **indoors_kw(indoors))
+def plan_epic(hub, key, anchor, parked=(), kept=None, quest_levels=None, indoors=None, dungeons_out=None,
+              quest_colours=None):
+    epic = plan_quests(hub, key, anchor, parked, kept, quest_levels, dungeons_out=dungeons_out, quest_colours=quest_colours,
+                       **indoors_kw(indoors))
     if epic and not epic.get("waiting"):
         epic = epic_trips(hub, key, epic, anchor, parked)
     return epic
@@ -1543,7 +1582,7 @@ def plan_epic(hub, key, anchor, parked=(), kept=None, quest_levels=None, indoors
 
 def epic_trips(hub, key, epic, anchor, parked):
     if key.startswith("zone:"):
-        epic["steps"] = class_trips(hub, epic["steps"], anchor or here_now(hub), parked)
+        epic["steps"] = class_trips(hub, epic["steps"], anchor or here_now(hub), parked, epic.get("dungeonsOut") or ())
     at = tuple((anchor or here_now(hub) or ())[:3]) or None
     levels = lambda steps: reckon_levels(hub, steps, at)
     epic["steps"] = along_the_way(epic["steps"], at, levels)
@@ -1651,7 +1690,7 @@ def giver_spot(m, x, y):
     return world_pos(m, x / 100, y / 100)
 
 
-def class_trips(hub, steps, at, parked=()):
+def class_trips(hub, steps, at, parked=(), dungeons_out=()):
     all_chains = classtrip.chains()
     if not all_chains or not steps:
         return steps
@@ -1664,7 +1703,8 @@ def class_trips(hub, steps, at, parked=()):
 
     def chain_plan(chain, quests, spot, level):
         with planreport.quiet():
-            sub = quest_epic(hub, f"{classtrip.KEY}{chain['id']}", spot, parked, at_level=level, quests=quests)
+            sub = quest_epic(hub, f"{classtrip.KEY}{chain['id']}", spot, parked, at_level=level, quests=quests,
+                             dungeons_out=dungeons_out)
         sub_steps = (sub or {}).get("steps") or []
         if sub_steps:
             step_costs(hub, sub_steps, spot)
@@ -1723,13 +1763,18 @@ def log_entries(hub):
     return ql.get("entries") or []
 
 
-def plan_quests(hub, key, anchor, parked=(), kept=None, quest_levels=None, indoors=None):
-    quest_levels = quest_levels_of(key, epic_started(hub, key).get("questLevels") if quest_levels is None else quest_levels)
+def plan_quests(hub, key, anchor, parked=(), kept=None, quest_levels=None, indoors=None, dungeons_out=None,
+                quest_colours=None):
+    started = epic_started(hub, key) if quest_levels is None or dungeons_out is None or quest_colours is None else {}
+    quest_levels = quest_levels_of(key, started.get("questLevels") if quest_levels is None else quest_levels)
+    quest_colours = quest_colours_of(key, started.get("questColours") if quest_colours is None else quest_colours)
+    dungeons_out = dungeons_out_of(key, started.get("dungeonsOut") if dungeons_out is None else dungeons_out)
     waiting = planned_blind(hub, key) or objectives_unknown(hub) or colours_empty(key, quest_levels)
     if waiting:
         return {"waiting": waiting}
     return quest_epic(hub, key, anchor, parked, given_offers(hub, quest_state(hub)[0]), kept=kept,
-                      quest_levels=quest_levels, openers=kept is None, **indoors_kw(indoors))
+                      quest_levels=quest_levels, openers=kept is None, dungeons_out=dungeons_out,
+                      quest_colours=quest_colours, **indoors_kw(indoors))
 
 
 def bag_items(me):
@@ -2566,7 +2611,7 @@ def flight_model(hub):
 
 
 def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=None, kept=None, quest_levels=(),
-               indoors=None, openers=False, nested=False):
+               indoors=None, openers=False, nested=False, dungeons_out=(), quest_colours=()):
     b = questplan.book()
     kind, _, rest = key.partition(":")
     d = None if ":" in key else hub.dungeons.by_key.get(key)
@@ -2679,9 +2724,12 @@ def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=No
                                    cap=cap, offered=offered, with_gets=questitems.adder(glow_index(hub), bags, side, hub.world.mobs),
                                    found_in=found_inside(hub), spells=spells,
                                    closed=closed_places(hub, side),
+                                   dungeons_out=dungeons_out,
+                                   colours=quest_colours or None,
+                                   trivial=(st.get("nums") or {}).get("trivialRangeScaling") if level_now == s.get("level") else None,
                                    **rest, **parts)
     if nested:
-        return planner(wanted, whole=False).nested_runs()
+        return planner(wanted, whole=False).runs_asked()
 
     def planned(wanted):
         qp = planner(wanted)
@@ -2713,6 +2761,10 @@ def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=No
                                   "enders": area["enders"]}
         if plan and kind == "zone" and quest_levels:
             plan["questLevels"] = [list(r) for r in quest_levels]
+        if plan and kind == "zone" and quest_colours:
+            plan["questColours"] = list(quest_colours)
+        if plan and dungeons_out:
+            plan["dungeonsOut"] = list(dungeons_out)
         return plan
     plan = finished(plan)
     if plan and plan.get("opener"):
@@ -2803,8 +2855,15 @@ def quest_zones(hub):
                                                                 spells=None if i in done else spells)
                 and (i in log or questplan.in_band(b.quests[i], band, level))]
         if mine:
-            out.append({"id": mid, "name": z["name"], "quests": len(mine), "done": sum(1 for i in mine if i in done),
-                        "missing": sum(1 for i in mine if if_offered(b.quests[i]) and i not in done)})
+            left = [b.quests[i] for i in mine if i not in done]
+            xp = {}
+            for q in left:
+                if "xp" in q and q.get("level"):
+                    xp[q["level"]] = xp.get(q["level"], 0) + questplan.quest_xp(q, level, cap)
+            out.append({"id": mid, "name": z["name"], "quests": len(mine), "done": len(mine) - len(left),
+                        "missing": sum(1 for q in left if if_offered(q)),
+                        "xp": sorted([lv, n] for lv, n in xp.items() if n),
+                        "xpGaps": sum(1 for q in left if "xp" not in q or not q.get("level"))})
     return out
 
 
@@ -2945,11 +3004,13 @@ def side_lines(hub):
     return {s.get("line") for s in (sh.profs if sh else ()) if not s.get("closed") and same_char(s.get("char"), me)}
 
 
-def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest_levels=(), indoors=None):
+def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest_levels=(), indoors=None, dungeons_out=(),
+                quest_colours=()):
     if side and not prof_epic(key):
         return None
     indoors = indoors if anchor else None
-    epic = build_epic(hub, key, anchor, parked=parked, quest_levels=quest_levels, **indoors_kw(indoors))
+    epic = build_epic(hub, key, anchor, parked=parked, quest_levels=quest_levels, dungeons_out=dungeons_out,
+                      quest_colours=quest_colours, **indoors_kw(indoors))
     if epic is None or epic.get("waiting"):
         return epic and False
     place = side_of(key, epic) if side else None
@@ -2962,6 +3023,8 @@ def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest
     meta = {"name": epic_label(hub, key), "char": playing_char(hub),
             "side": place,
             "questLevels": epic.get("questLevels"),
+            "questColours": epic.get("questColours"),
+            "dungeonsOut": epic.get("dungeonsOut"),
             "anchor": list(anchor) if anchor else None, "anchorIndoors": indoors, "mode": mode,
             "fresh": True, "start": True,
             "parked": sorted(parked) or None,
@@ -3002,7 +3065,7 @@ def replan_asked(hub, asked):
     if asked.get("mode") in ("here", "fresh") and epic.get("key"):
         parked = {int(q) for q in ((hub.extra or {}).get("epic") or {}).get("parked") or ()} if asked["mode"] == "here" else set()
         return start_fresh(hub, epic["key"], here, mode, parked, asked="game", quest_levels=epic.get("questLevels") or (),
-                           **word)
+                           quest_colours=epic.get("questColours") or (), dungeons_out=epic.get("dungeonsOut") or (), **word)
     return None
 
 
@@ -3191,6 +3254,7 @@ def epic_context(hub):
             "live": hub.extra.get("epic"), "loaded": nums.get("sharedVersion"), "done": done, "log": log,
             "sides": (hub.extra.get("sides") or {}).get("sides") or [],
             "clocks": [e["id"] for e in log_entries(hub) if e.get("id") is not None and e.get("ends")],
+            "started": planrepair.started(log_objectives(hub), log),
             "inputs": epic_inputs(hub, done, log), "inputs_of": lambda steps: epic_inputs(hub, done, log, steps),
             "facts": facts,
             "errand": {**errand_state(hub), "game": facts},
@@ -3507,11 +3571,13 @@ def weigh_pool(behind):
         return _weigh_pools[behind]
 
 
-def ask_ahead(hub, lane, key, anchor, mode="any", parked=(), quest_levels=None, indoors=None):
+def ask_ahead(hub, lane, key, anchor, mode="any", parked=(), quest_levels=None, indoors=None, dungeons_out=None,
+              quest_colours=None):
     token = _walks_ahead.set(lane)
     try:
         with planreport.quiet():
-            epic = worked_epic(hub, key, anchor, parked, None, quest_levels, indoors if anchor else None)
+            epic = worked_epic(hub, key, anchor, parked, None, quest_levels, indoors if anchor else None, dungeons_out,
+                               quest_colours)
             if epic is None or epic.get("waiting"):
                 return False
             meta = {"anchor": list(anchor) if anchor else None, "anchorIndoors": indoors if anchor else None}

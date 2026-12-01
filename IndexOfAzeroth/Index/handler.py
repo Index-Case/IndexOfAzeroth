@@ -64,7 +64,7 @@ from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, sav
 from planning import (NoRoom, asked_epic, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
                       profession_summary, quest_marks, quest_zones, quests_done, round_or_through, start_fresh, wanted, way_danger, weigh_route, camp_opens,
                       camp_state, class_chains, planned_blind, quest_levels_of, route_travel, skips_held, your_spec, UNDER_ROCK,
-                      quest_epic)
+                      quest_epic, dungeons_out_of, quest_colours_of)
 from gathering import (GATHER_SEARCH_KEEP, GRIND_MAPS_MOST, GRIND_SEARCH_SECONDS, SEARCHES_MOST, GatherSearch,
                        _searches_lock, camp_walk, safest_way)
 from shared import quiet_table
@@ -646,7 +646,10 @@ def get_epic(h, hub):
         anchor = (int(q["inst"]), finite(q["n"]), finite(q["w"])) if q.get("inst") else None
         parked = {int(p) for p in (q.get("parked") or "").split(".") if p}
         levels = [level_range(r) for r in (q.get("levels") or "").split(".") if r]
-        body = carried_now(hub, asked_epic(hub, q["key"], anchor, parked=parked, quest_levels=levels, **indoors_kw({"1": True, "0": False}.get(q.get("indoors")))))
+        colours = quest_colours_of(q["key"], [c for c in (q.get("colours") or "").split(".") if c])
+        out = dungeons_out_of(q["key"], [k for k in (q.get("out") or "").split(".") if k])
+        body = carried_now(hub, asked_epic(hub, q["key"], anchor, parked=parked, quest_levels=levels, dungeons_out=out,
+                                           quest_colours=colours, **indoors_kw({"1": True, "0": False}.get(q.get("indoors")))))
     except (KeyError, ValueError):
         return h.send_error(400)
     if body is None:
@@ -675,7 +678,7 @@ def get_epic_nested(h, hub):
         return h.send_error(400)
     if planned_blind(hub):
         return h.send_json({"nested": []})
-    return h.send_json({"nested": quest_epic(hub, key, anchor, quest_levels=levels, nested=True) or []})
+    return h.send_json(quest_epic(hub, key, anchor, quest_levels=levels, nested=True) or {"nested": []})
 
 
 @serves("GET", "/api/quests")
@@ -1444,6 +1447,43 @@ def stamped(version, path):
 
 RENDER = mainstores.path("rendertiles")
 TILE_KEY = re.compile(r"[0-9]+_[0-9]+")
+RENDER_ID = re.compile(r"[0-9]+(-level[0-9]+)?")
+RENDER_KINDS = {"tile": ("render", "", "", ".jpg"), "level": (None, "", "", ".webp"), "shape": ("render", "shape", "shape", ".png"),
+                "mask": ("render", "mask", None, ".png"), "heights": ("heights", "", "heights", ".bin"),
+                "seafield": ("seafield", "", "seafield", ".bin"), "inlandfield": ("inlandfield", "", "inlandfield", ".bin")}
+
+
+DUNGEON_RENDER = mainstores.find("dungeonrender", root=ROOT)
+
+
+def dungeon_renders():
+    got = datafiles.load(os.path.join(DUNGEON_RENDER, "index.json"), None)
+    return (got.get("renders") or {}) if isinstance(got, dict) else {}
+
+
+def render_file(kind, rid, key):
+    world, folder, dungeon, ext = RENDER_KINDS[kind]
+    entry = dungeon_renders().get(rid)
+    if entry is None:
+        if not rid.isdigit() or world is None:
+            return None
+        path = os.path.join(RENDER if world == "render" else HEIGHTS, folder, rid, key + ext) if world in ("render", "heights") \
+            else sea_store(world, rid, key + ext)
+        return path if os.path.isfile(path) else None
+    if renders_tile(entry, kind, key):
+        path = dungeon is not None and os.path.join(DUNGEON_RENDER, dungeon, rid, key + ext)
+        return path if path and os.path.isfile(path) else None
+    return render_file(kind, str(entry["on"]), key) if entry.get("on") is not None else None
+
+
+def renders_tile(entry, kind, key):
+    if key in (entry.get("keys") or ()):
+        return True
+    box = entry.get("water") if kind in ("seafield", "inlandfield") else None
+    if not box or not TILE_KEY.fullmatch(key):
+        return False
+    col, row = map(int, key.split("_"))
+    return box[0] <= col <= box[2] and box[1] <= row <= box[3]
 
 
 def render_masks():
@@ -1459,34 +1499,50 @@ def render_masks():
 def get_render_tiles(h, hub):
     path = os.path.join(RENDER, "index.json")
     index = built_file(path, lambda d: isinstance(d.get("instances"), dict))
-    return h.send_json({**index, "version": stamped(index.get("version"), path), "masks": render_masks()})
+    out, masks, dungeons = {**index}, render_masks(), os.path.join(DUNGEON_RENDER, "index.json")
+    out["version"] = stamped(index.get("version"), path)
+    renders = dungeon_renders()
+    if renders:
+        out["instances"], out["shape"], out["pictures"] = dict(index["instances"]), dict(index.get("shape") or {}), {}
+        out["version"] += f".{int(os.path.getmtime(dungeons))}"
+    for rid, entry in renders.items():
+        own, on = list(entry.get("keys") or ()), entry.get("on")
+        out["instances"][rid] = own + ([] if on is None else [k for k in index["instances"].get(str(on), ()) if k not in set(own)])
+        out["shape"][rid] = on is None or bool(out["shape"].get(str(on)))
+        if entry.get("picture", "jpg") != "jpg":
+            out["pictures"][rid] = entry["picture"]
+        if on is not None and str(on) in masks:
+            masks[rid] = [k for k in masks[str(on)] if k not in set(own)]
+    return h.send_json({**out, "masks": masks})
+
+
+def render_route(h, kind, rest, **send):
+    parts = rest.split("/")
+    if len(parts) != 2 or not RENDER_ID.fullmatch(parts[0]) or not (
+            TILE_KEY.fullmatch(parts[1]) or (kind == "heights" and parts[1] == "coarse")):
+        return h.send_error(404)
+    path = render_file(kind, parts[0], parts[1])
+    return h.send_file(path, **send) if path else h.send_error(404)
 
 
 @serves("GET", "/rendermask/", ".png")
 def get_render_mask(h, hub, rest):
-    parts = rest.split("/")
-    if len(parts) != 2 or not parts[0].isdigit() or not TILE_KEY.fullmatch(parts[1]):
-        return h.send_error(404)
-    path = os.path.join(RENDER, "mask", parts[0], parts[1] + ".png")
-    return h.send_file(path) if os.path.isfile(path) else h.send_error(404)
+    return render_route(h, "mask", rest)
 
 
 @serves("GET", "/rendershape/", ".png")
 def get_render_shape(h, hub, rest):
-    parts = rest.split("/")
-    if len(parts) != 2 or not parts[0].isdigit() or not TILE_KEY.fullmatch(parts[1]):
-        return h.send_error(404)
-    path = os.path.join(RENDER, "shape", parts[0], parts[1] + ".png")
-    return h.send_file(path) if os.path.isfile(path) else h.send_error(404)
+    return render_route(h, "shape", rest)
 
 
 @serves("GET", "/rendertile/", ".jpg")
 def get_render_tile(h, hub, rest):
-    parts = rest.split("/")
-    if len(parts) != 2 or not parts[0].isdigit() or parts[1].count("_") != 1 or not parts[1].replace("_", "").isdigit():
-        return h.send_error(404)
-    path = os.path.join(RENDER, parts[0], parts[1] + ".jpg")
-    return h.send_file(path, cache=True) if os.path.isfile(path) else h.send_error(404)
+    return render_route(h, "tile", rest, cache=True)
+
+
+@serves("GET", "/rendertile/", ".webp")
+def get_render_level(h, hub, rest):
+    return render_route(h, "level", rest, cache=True)
 
 
 LIGHT_TINT = os.path.join(ROOT, "data", "lighttint.json")
@@ -1511,6 +1567,15 @@ ROADWAYS = os.path.join(ROOT, "data", "roadways.json")
 @serves("GET", "/api/roadways")
 def get_roadways(h, hub):
     return h.send_json(built_file(ROADWAYS, lambda d: isinstance(d.get("instances"), dict)))
+
+
+SPIRIT_HEALERS = os.path.join(ROOT, "data", "spirithealers.json")
+
+
+@serves("GET", "/api/spirithealers")
+def get_spirit_healers(h, hub):
+    return h.send_json(built_file(SPIRIT_HEALERS, lambda d: isinstance(d.get("healers"), list)
+                                  and isinstance(d.get("grounds"), list)))
 
 
 CLOUDS = os.path.join(ROOT, "data", "clouds")
@@ -1560,12 +1625,7 @@ HEIGHTS = mainstores.path("heights")
 
 @serves("GET", "/api/heights/", ".bin")
 def get_height_map(h, hub, rest):
-    parts = rest.split("/")
-    if len(parts) != 2 or not parts[0].isdigit() or not (parts[1] == "coarse" or (
-            parts[1].count("_") == 1 and parts[1].replace("_", "").isdigit())):
-        return h.send_error(404)
-    path = os.path.join(HEIGHTS, parts[0], parts[1] + ".bin")
-    return h.send_file(path, checked=True) if os.path.isfile(path) else h.send_error(404)
+    return render_route(h, "heights", rest, checked=True)
 
 
 @serves("GET", "/api/fog/", ".png")
@@ -1584,12 +1644,21 @@ def sea_store(name, *parts):
 
 
 def sea_index(name):
-    try:
-        with open(sea_store(name, "index.json"), encoding="utf-8") as f:
-            index = json.load(f)
-    except (OSError, ValueError):
-        index = {}
-    return {"version": index.get("version", 0), "instances": index.get("instances", {})}
+    def read(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                got = json.load(f)
+        except (OSError, ValueError):
+            got = {}
+        return got if isinstance(got, dict) else {}
+    index = read(sea_store(name, "index.json"))
+    out = {"version": index.get("version", 0), "instances": dict(index.get("instances", {}))}
+    mine = read(os.path.join(DUNGEON_RENDER, name, "index.json")).get("instances") or {}
+    for rid, entry in dungeon_renders().items():
+        if entry.get("on") is not None:
+            out["instances"][rid] = sorted(k for k in mine.get(rid, ()) if renders_tile(entry, name, k)) + [
+                k for k in out["instances"].get(str(entry["on"]), ()) if not renders_tile(entry, name, k)]
+    return out
 
 
 @serves("GET", "/api/seafield")
@@ -1616,8 +1685,8 @@ def send_field_tile(h, name, rest):
     parts = rest.split("/")
     if len(parts) != 2 or not parts[0].isdigit() or not TILE_KEY.fullmatch(parts[1]):
         return h.send_error(404)
-    path = sea_store(name, parts[0], parts[1] + ".bin")
-    return h.send_file(path) if os.path.isfile(path) else h.send_error(404)
+    path = render_file(name, parts[0], parts[1])
+    return h.send_file(path) if path else h.send_error(404)
 
 
 @serves("GET", "/api/seamask")
@@ -1788,6 +1857,14 @@ def post_shared_epic(h, hub, body):
         if not isinstance(levels, list):
             raise TypeError("questLevels: a list of level ranges")
         levels = quest_levels_of(key, levels)
+        colours = body.get("questColours") or []
+        if not isinstance(colours, list):
+            raise TypeError("questColours: a list of colour names")
+        colours = quest_colours_of(key, colours)
+        out = body.get("dungeonsOut") or []
+        if not isinstance(out, list):
+            raise TypeError("dungeonsOut: a list of dungeon keys")
+        out = dungeons_out_of(key, out)
         indoors = body.get("indoors")
         if not (indoors is None or isinstance(indoors, bool)):
             raise TypeError("indoors: true, false or null")
@@ -1798,7 +1875,7 @@ def post_shared_epic(h, hub, body):
     version, last, side = (hub.shared.data or {}).get("version"), hub.shared.run_start, body.get("side") is True
     try:
         started = start_fresh(hub, key, anchor, plan_mode(body.get("mode")), parked, side=side,
-                              quest_levels=levels, **indoors_kw(indoors))
+                              quest_levels=levels, quest_colours=colours, dungeons_out=out, **indoors_kw(indoors))
     except NoRoom as full:
         return h.send_json({"started": False, "full": list(full.args)})
     log_note(f"page start {key}{' side by side' if side else ''}: click {body.get('click')}, "

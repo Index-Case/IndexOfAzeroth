@@ -3,9 +3,10 @@
 
 
 const epicWay = (way) => (way === "safe" || way === "fight" ? way : "any");
-const newEpic = (key, anchor, way = "any", name = word("page.epic.title.quest.none"), questLevels = null, anchorIndoors = null) => ({ kind: "epic", key, anchor,
-  anchorIndoors: anchor ? anchorIndoors ?? null : null,
-  way: epicWay(way), questLevels: questLevels?.length ? questLevels : null, data: null, step: null, name, stops: [], at: 0, lap: 1 });
+const newEpic = (key, anchor, way = "any", name = word("page.epic.title.quest.none"), questLevels = null, anchorIndoors = null,
+  dungeonsOut = null, questColours = null) => ({ kind: "epic", key, anchor, anchorIndoors: anchor ? anchorIndoors ?? null : null,
+  way: epicWay(way), questLevels: questLevels?.length ? questLevels : null, dungeonsOut: dungeonsOut?.length ? dungeonsOut : null,
+  questColours: questColours?.length ? questColours : null, data: null, step: null, name, stops: [], at: 0, lap: 1 });
 function epicTitle(t) {
   const kind = (t?.key || "").split(":")[0], name = (t?.name || "").replace(/(\s+(quests?|epic|crafting))+$/i, "");
   const cls = CLASS_ICONS[player.data?.class];
@@ -41,19 +42,28 @@ function startEpic(d) {
   }
   nestedFirst(d, label);
 }
-function nestedFirst(d, label) {
+function nestedFirst(d, label, fresh = false) {
   if (d.replan || isProfEpic(d.key)) return beginEpic(d, label);
   const me = playerWorld(), s = startSettings(d), q = new URLSearchParams({ key: d.key });
   if (me) { q.set("inst", me.inst); q.set("n", me.n.toFixed(1)); q.set("w", me.w.toFixed(1)); }
   if (s.questLevels) q.set("levels", s.questLevels.map(([lo, hi]) => `${lo}-${hi ?? ""}`).join("."));
   return getJson(`/api/epic/nested?${q}`, { key: null }).then((r) => {
-    const first = r?.nested?.[0];
-    if (!first) return beginEpic(d, label);
-    const said = { name: d.name, dungeon: first.name, quest: first.quest, opener: first.opener };
-    return ask({ title: word("page.epic.nested.title", said), text: word("page.epic.nested.text", said),
-                 more: word("page.epic.nested.more", said), yes: word("page.epic.nested.yes"),
-                 onYes: () => startEpic({ key: first.key, name: first.name }),
-                 also: { label: word("page.epic.nested.no"), on: () => beginEpic(d, label) }, no: word("page.epic.nested.not-now") });
+    const first = !fresh && r?.nested?.[0], runs = r?.include || [];
+    if (first) {
+      const said = { name: d.name, dungeon: first.name, quest: first.quest, opener: first.opener };
+      return ask({ title: word("page.epic.nested.title", said), text: word("page.epic.nested.text", said),
+                   more: word("page.epic.nested.more", said), yes: word("page.epic.nested.yes"),
+                   onYes: () => startEpic({ key: first.key, name: first.name }),
+                   also: { label: word("page.epic.nested.no"), on: () => beginEpic(d, label) }, no: word("page.epic.nested.not-now") });
+    }
+    if (!runs.length) return beginEpic(d, label);
+    const dungeon = andList(runs.map((x) => x.name));
+    return ask({ title: word("page.epic.include.title", { dungeon }),
+                 text: runs.map((x) => word("page.epic.include.text", { quest: x.quest, opener: x.opener, dungeon: x.name })).join(" "),
+                 more: wordCount("page.epic.include.more", runs.length, { dungeon }), yes: word("page.epic.include.yes"),
+                 onYes: () => beginEpic({ ...d, dungeonsOut: [] }, label),
+                 also: { label: word("page.epic.include.no"), on: () => beginEpic({ ...d, dungeonsOut: runs.map((x) => x.key) }, label) },
+                 no: word("page.epic.include.not-now") });
   }, () => beginEpic(d, label));
 }
 
@@ -69,7 +79,7 @@ function backEpic() {
   postJson("/api/shared/back", {}).then((r) => {
     if (!r?.back) return refreshShared();
     app.stoppedHere = null;
-    app.tracks.epic = newEpic(a.key, a.anchor || null, a.mode, a.name, a.questLevels, a.anchorIndoors);
+    app.tracks.epic = newEpic(a.key, a.anchor || null, a.mode, a.name, a.questLevels, a.anchorIndoors, a.dungeonsOut, a.questColours);
     saveTrack("epic");
     refreshEpic(true);
     setTimeout(refreshShared, 500);
@@ -117,11 +127,15 @@ function pickMaterial(t, i, key) {
   }, (e) => askFailed(word("page.craft.pick.failed"), e));
 }
 function startSettings(d) {
-  const run = app.tracks.epic;
-  const levels = d.replan && !d.fresh && run?.key === d.key ? run.questLevels : d.questLevels;
-  return { way: epicWay(run?.way), questLevels: levels?.length ? levels : null };
+  const run = app.tracks.epic, same = d.replan && run?.key === d.key;
+  const levels = same && !d.fresh ? run.questLevels : d.questLevels;
+  const colours = same && !d.fresh ? run.questColours : d.questColours;
+  const out = d.dungeonsOut ?? (same ? run.dungeonsOut : null);
+  return { way: epicWay(run?.way), questLevels: levels?.length ? levels : null, questColours: colours?.length ? colours : null,
+           dungeonsOut: out?.length ? out : null };
 }
 const tickedLevels = (key) => ((key || "").startsWith("zone:") ? zoneLevels() : null);
+const tickedColours = (key) => ((key || "").startsWith("zone:") ? zoneTicked() : null);
 
 function heldPlan(d) {
   if (d.replan || isProfEpic(d.key)) return null;
@@ -129,7 +143,8 @@ function heldPlan(d) {
   if (closed) return { kind: "closed", rec: closed, left: closed.left };
   const run = app.tracks.epic;
   if (run?.key === d.key) {
-    return { kind: "running", rec: app.plan?.key === d.key ? app.plan : { mode: run.way, questLevels: run.questLevels },
+    return { kind: "running", rec: app.plan?.key === d.key ? app.plan : { mode: run.way, questLevels: run.questLevels,
+                                                                           questColours: run.questColours, dungeonsOut: run.dungeonsOut },
              progress: runProgress(d.key) };
   }
   const aside = asideEpic();
@@ -156,6 +171,8 @@ function keptSettings(key, rec, now) {
     lines.push({ text: was ? word("both.kept.levels", { levels: was }) : word("both.kept.levels.all"),
                  differs: was !== is && (is ? word("both.kept.now.levels", { levels: is }) : word("both.kept.now.levels.all")) });
   }
+  const out = (rec.dungeonsOut || []).map((k) => dungeon.byKey[k]?.name).filter(Boolean);
+  if (out.length) lines.push({ text: word("page.epic.kept.out", { dungeon: andList(out) }) });
   return lines;
 }
 const SKIP_NAMES = { train: (s) => word("both.kept.skip.train", s), bind: (s) => word("both.kept.skip.bind", s),
@@ -180,13 +197,14 @@ async function askKept(d, label, held) {
                      aside: word("both.kept.carry.aside", { epic, running }) }[held.kind];
   return ask({ title: word("both.kept.title.start", { epic }), text: count ? `${said} ${count}` : said, lines,
                yes: word("both.kept.carry"), yesTip: carryTip, onYes: carry, no: word("both.kept.not-now"),
-               also: { label: word("both.kept.fresh"), on: () => beginEpic(d, label),
+               also: { label: word("both.kept.fresh"), on: () => nestedFirst(d, label, true),
                        tip: held.kind === "aside" ? word("both.kept.fresh.aside", { epic, running }) : word("both.kept.fresh.tip", { epic }) } });
 }
 
 function beginEpic(d, label) {
   const me = playerWorld(), s = startSettings(d);
-  app.tracks.epic = newEpic(d.key, me ? [me.inst, me.n, me.w] : null, s.way, d.name, s.questLevels, youIndoors());
+  app.tracks.epic = newEpic(d.key, me ? [me.inst, me.n, me.w] : null, s.way, d.name, s.questLevels, youIndoors(), s.dungeonsOut,
+    s.questColours);
   app.tracks.epic.planReady = true;
   app.tracks.epic.startedAt = Date.now();
   app.tracks.epic.planBefore = app.plan?.version ?? null;
@@ -211,6 +229,8 @@ function refreshEpic(force) {
   if (t.anchor) { q.set("inst", t.anchor[0]); q.set("n", t.anchor[1].toFixed(1)); q.set("w", t.anchor[2].toFixed(1)); }
   if (t.anchor && t.anchorIndoors != null) q.set("indoors", t.anchorIndoors ? "1" : "0");
   if (t.questLevels) q.set("levels", t.questLevels.map(([lo, hi]) => `${lo}-${hi ?? ""}`).join("."));
+  if (t.questColours) q.set("colours", t.questColours.join("."));
+  if (t.dungeonsOut) q.set("out", t.dungeonsOut.join("."));
   if (t.keepParked) q.set("parked", t.keepParked.join("."));
   const asked = askFor("epic", () => getJson(`/api/epic?${q}`, { key: null, accept: [409] }).then((data) => {
     if (data.waiting) throw Object.assign(new Error("waiting for the game"), { waiting: data.waiting });
@@ -333,7 +353,8 @@ function reopenEpic(p = closedEpic()) {
   postJson("/api/shared/open", { key: p.key }).then((r) => {
     if (!r?.opened) return refreshShared();
     app.stoppedHere = null;
-    app.tracks.epic = newEpic(p.key, p.anchor || null, p.mode, undefined, p.questLevels, p.anchorIndoors);
+    app.tracks.epic = newEpic(p.key, p.anchor || null, p.mode, undefined, p.questLevels, p.anchorIndoors, p.dungeonsOut,
+      p.questColours);
     saveTrack("epic");
     refreshEpic(true);
     setTimeout(refreshShared, 500);
@@ -361,7 +382,8 @@ function newerOf(p, version, loaded, advice) {
 function newerPlanHtml(p) {
   if (p.rating !== "minor") return "";
   const why = planReasons(p.reasons || []);
-  return `<div class="guide-line plan-minor">${why ? word("page.epic.newer.why", { why: esc(why) }) : word("page.epic.newer")}</div>`;
+  return `<div class="guide-line plan-minor"${why.tip ? ` title="${esc(why.tip)}"` : ""}>${
+    why.text ? word("page.epic.newer.why", { why: esc(why.text) }) : word("page.epic.newer")}</div>`;
 }
 const startedHereSince = (t, at) => !!t?.startedAt && t.startedAt > (at || 0) * 1000;
 function syncEpicWithGame() {
@@ -371,7 +393,7 @@ function syncEpicWithGame() {
   if (lp && (!t || t.key !== lp.key) && app.plan?.key === lp.key && !app.plan.closed && app.stoppedHere?.key !== lp.key
       && !startedHereSince(t, lp.written)) {
     app.tracks.epic = newEpic(lp.key, lp.anchor || null, app.plan.mode ?? lp.mode, undefined, app.plan.questLevels,
-      lp.anchorIndoors);
+      lp.anchorIndoors, app.plan.dungeonsOut, app.plan.questColours);
     saveTrack("epic");
     refreshEpic(true);
     return showToast(word("page.epic.game.runs", { name: lp.name || word("page.epic.the-quest-epic") }));
@@ -1452,7 +1474,7 @@ function askShared(t) {
   if (sharedAsked === sig) return;
   const mode = trackMode(t);
   const asked = postJson("/api/shared/epic", { key: t.key, anchor: t.anchor, indoors: t.anchor ? t.anchorIndoors ?? null : null,
-    mode, questLevels: t.questLevels || [],
+    mode, questLevels: t.questLevels || [], questColours: t.questColours || [], dungeonsOut: t.dungeonsOut || [],
     parked: t.keepParked || [],
     click: t.startedAt, again: !!t.startSent }, { key: "shared-epic" });
   if (!asked) return;
@@ -1651,7 +1673,8 @@ function drawAlongTargets(t, s, size, scale) {
   });
 }
 
-const replanFresh = (t) => ({ key: t.key, replan: true, fresh: true, questLevels: tickedLevels(t.key) });
+const replanFresh = (t) => ({ key: t.key, replan: true, fresh: true, questLevels: tickedLevels(t.key),
+                              questColours: tickedColours(t.key) });
 REPLANS.epic = {
   title: () => word("page.epic.replan.tip"),
   question() {
@@ -1660,7 +1683,8 @@ REPLANS.epic = {
     const parked = replanParked(t), now = startSettings(replanFresh(t)), kept = startSettings({ key: t.key, replan: true });
     const levels = t.key.startsWith("zone:") && keptLevels(kept.questLevels) !== keptLevels(now.questLevels);
     if (!parked.length && !levels) return null;
-    const epic = epicTitle(t), rec = app.plan?.key === t.key ? app.plan : { mode: t.way, questLevels: t.questLevels };
+    const epic = epicTitle(t), rec = app.plan?.key === t.key ? app.plan
+      : { mode: t.way, questLevels: t.questLevels, questColours: t.questColours, dungeonsOut: t.dungeonsOut };
     const parts = [...(parked.length ? [wordCount("both.kept.parts.parked", parked.length, { names: andList(parked.map((q) => q.name)) })] : []),
       ...(levels ? [word("both.kept.parts.levels")] : [])];
     const carryTip = parked.length && levels ? word("both.kept.carry.replan", { epic })

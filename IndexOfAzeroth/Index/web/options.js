@@ -94,6 +94,10 @@ const OPTIONS = [
       choices: [{ value: "turning", name: optionWords.word("page.options.top-bar.key-names.turning") },
         { value: "fixed", name: optionWords.word("page.options.top-bar.key-names.fixed") }] },
   ] },
+  { id: "performance", name: optionWords.word("page.options.performance.name"), icon: "spell_nature_timestop", settings: [
+    { id: "dragquality", kind: "toggle", name: optionWords.word("page.options.performance.drag-quality"), key: "cc.dragquality",
+      start: true, text: optionWords.word("page.options.performance.drag-quality.text") },
+  ] },
   { id: "importexport", name: optionWords.word("page.options.import-export.name"), icon: "inv_crate_01", panel: true, settings: [] },
 ];
 const OPTIONS_KEPT = "cc.options";

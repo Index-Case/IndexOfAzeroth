@@ -221,6 +221,7 @@ function mapName(id) {
 }
 
 const paperless = (info) => !!(info?.tilesOnly || info?.of);
+const renderOf = (info) => (info?.render ? info.render.id : info?.instance);
 
 function mapImage(id) {
   const info = app.maps[id];
@@ -633,7 +634,8 @@ const LOOP_WORDS = { grind: "grind", farm: "farm", gather: "gathering", skin: "s
 function newerReason(name, newer) {
   const why = planReasons(newer.reasons || []);
   const said = newer.rating === "needed" ? "needs a new plan" : newer.rating === "worth" ? "has a new plan that is worth a reload" : "has its plan ready";
-  return { kind: "epic", needed: newer.rating === "needed", text: `${name} ${said}${why ? `. ${why}` : ""}` };
+  return { kind: "epic", needed: newer.rating === "needed", text: `${name} ${said}${why.text ? `. ${why.text}` : ""}`,
+           ...(why.tip ? { tip: why.tip } : {}) };
 }
 function reloadReasons() {
   const u = app.updates || {}, out = [];
@@ -702,7 +704,7 @@ function renderReload() {
   setHtml(box, `<div class="plan-reload plan-${needed ? "needed" : "worth"}"><span class="plan-reload-where" style="--where:url(${where})"><span class="plan-reload-halo"></span><img src="${where}"
     alt="The add-on button in game with its little reload arrow clicked"></span>
     <div><div class="reload-top"><div class="plan-reload-lead">${esc(lead)}</div>${helpButton("reload")}</div>
-    <ul class="reload-why">${rs.map((r) => `<li class="why-${r.kind}"${r.look ? ` data-look="${r.look}"` : ""}>${esc(r.text + (r.paste && !paste ? " (you can also paste its line)" : ""))}</li>`).join("")}</ul>${how}</div></div>`);
+    <ul class="reload-why">${rs.map((r) => `<li class="why-${r.kind}"${r.look ? ` data-look="${r.look}"` : ""}${r.tip ? ` title="${esc(r.tip)}"` : ""}>${esc(r.text + (r.paste && !paste ? " (you can also paste its line)" : ""))}</li>`).join("")}</ul>${how}</div></div>`);
 }
 
 function forgetLeftGuides() {
@@ -1224,6 +1226,7 @@ function drawTrees(size, scale, alpha) {
   const underground = undergroundShown(app.displayMap, size);
   alpha *= 1 - underground.inside;
   if (!(alpha > 0) || !app.treesOn || !reliefWanted(info, app.detail.drawn, mapTiles.renders(info?.instance))) return 0;
+  if (!mapQuality.has("trees")) return 0;
   trees.start();
   if (!trees.ready()) return 0;
   if (treeLayer.width !== canvas.width || treeLayer.height !== canvas.height) Object.assign(treeLayer, { width: canvas.width, height: canvas.height });
@@ -1311,6 +1314,7 @@ const options = new OptionsWindow({ box: $("options"), key: $("btn-options"), ke
     column: { changed: setColumn },
     night: { changed: (on) => { app.nightOn = on; mapLight.nightShown?.(on); redraw(); } },
     zoneglow: { changed: (on) => { app.zoneGlowOn = on; redraw(); } },
+    dragquality: { changed: (on) => mapQuality.enable(on) },
     contours: { can: () => relief.ready(), shown: () => false, changed: (on) => { app.contoursOn = on; showContoursKey(); redraw(); } },
     gauntlet: { changed: (on) => mapLight.pointerShown(on) },
     travellers: { changed: (on) => { app.travellersOn = on; redraw(); } },
@@ -1390,12 +1394,14 @@ function drawRelief(size, scale, alpha, frames = []) {
   litBeside = [];
   relights = [];
   layLight = layCores = null;
-  const info = app.maps[app.displayMap];
+  const info = app.maps[app.displayMap], ground = renderOf(info);
+  if (info?.render && info.render.on == null) return drawUnderRelief(info, size, scale, alpha);
   const under = undergroundShown(app.displayMap, size);
   alpha *= 1 - under.inside;
-  if (!(alpha > 0) || !app.reliefOn || !reliefWanted(info, app.detail.drawn, mapTiles.renders(info?.instance))) return;
+  if (!(alpha > 0) || !app.reliefOn || !reliefWanted(info, app.detail.drawn, mapTiles.renders(ground))) return;
   const at = (x, y) => { const p = toMap(x, y, size, scale); return toWorld(info.world, p.x, p.y); };
-  const tint = areaLight(info, size, scale, lightCentre(info, at(W / 2, H / 2)));
+  const world = info.render?.on != null ? { ...info, instance: info.render.on } : info;
+  const tint = areaLight(world, size, scale, lightCentre(world, at(W / 2, H / 2)));
   if (lightTint.easing) redraw();
   const view = seaFrame(frames, size, scale), hour = mapLight.hour(), night = app.nightOn !== false, sky = oneLightAt(hour, night);
   storm.see({ ...sea.stormIn({ ...view, width: W, height: H, tileYards: app.tiles.tileYards, grid: STORM.grid, from: STORM.from, level: stormLevel }),
@@ -1403,10 +1409,11 @@ function drawRelief(size, scale, alpha, frames = []) {
   seaJob = { frames, size, scale, view, area: tint ? tint.area : null, light: oneLightAt(hour, night, storm.sun()), hour, alpha, shaded: seaTicks.on, lit: false,
     below: under.below };
   landSees(info, size, scale, tint && tint.k > 0 ? 1 : 0, hour, night);
-  if (info.world && !clouds.areaReady(info.instance, screenTiles(info, size, scale))) return;
+  if (info.world && !clouds.areaReady(ground, screenTiles(info, size, scale))) return;
+  if (!mapQuality.has("light")) return;
   const takes = cloudsTakeShare(info);
   walkTravellers();
-  const lit = paintKept(relief, { instance: info.instance, has: (key) => mapTiles.hasRender(info.instance, key) && clouds.tileReady(info.instance, key), tileYards: app.tiles.tileYards, at,
+  const lit = paintKept(relief, { instance: ground, has: (key) => mapTiles.hasRender(ground, key) && clouds.tileReady(ground, key), tileYards: app.tiles.tileYards, at,
     width: W, height: H, hour: mapLight.hour(), pointer: mapLight.at, lantern: mapLight.lanternNow(), night: app.nightOn !== false,
     gauntlet: mapLight.gauntletShade(), cloudShare: takes, tint, probe: app.disp ? toScreen(app.disp.x, app.disp.y, size, scale) : null, torches, travellers,
     shaded: seaTicks.on, sun: storm.sun(), thinned, held: handMoves() });
@@ -1414,7 +1421,7 @@ function drawRelief(size, scale, alpha, frames = []) {
   seaJob.lit = true;
   cloudsLit = takes > 0;
   litBeside = frames.map((f) => lightBeside(f, size, scale, tint)).filter(Boolean);
-  const lines = app.contoursOn && linesOf(relief).paint({ instance: info.instance, has: (key) => mapTiles.hasRender(info.instance, key) && clouds.tileReady(info.instance, key),
+  const lines = app.contoursOn && linesOf(relief).paint({ instance: ground, has: (key) => mapTiles.hasRender(ground, key) && clouds.tileReady(ground, key),
     tileYards: app.tiles.tileYards, at, width: W, height: H, dpr }) ? linesOf(relief) : null;
   const linesBeside = lines ? litBeside.filter((b) => b.lines) : [];
   const sheets = citySheets(app.displayMap, size).filter((c) => c.fade > 0), drawn = under.below.filter((c) => c.art);
@@ -1436,6 +1443,21 @@ function drawRelief(size, scale, alpha, frames = []) {
     if (lines) lines.drawOn(ctx, W, H, linesBeside, box);
   });
   layCores = laid(() => relief.coresOn(ctx, W, H, litBeside));
+}
+function drawUnderRelief(info, size, scale, alpha) {
+  const ground = renderOf(info);
+  if (!(alpha > 0) || !app.reliefOn || !reliefWanted(info, app.detail.drawn, mapTiles.renders(ground))) return;
+  const at = (x, y) => { const p = toMap(x, y, size, scale); return toWorld(info.world, p.x, p.y); };
+  const lit = paintKept(relief, { instance: ground, has: (key) => mapTiles.hasRender(ground, key), tileYards: app.tiles.tileYards, at,
+    width: W, height: H, hour: mapLight.hour(), pointer: null, night: false, under: true, held: handMoves() });
+  if (!lit) return;
+  layLight = (box = null) => {
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = alpha;
+    relief.drawOn(ctx, W, H, null, [], box);
+    ctx.restore();
+  };
 }
 function lightBeside(f, size, scale, tint) {
   const inst = f.info.instance, light = lightOf(inst);
@@ -1485,20 +1507,21 @@ function landSees(info, size, scale, gate, hour, night) {
 }
 const seaClock = () => (performance.now() / 1000) % 3600;
 function seaFrame(frames, size, scale) {
-  const info = app.maps[app.displayMap], r = regionOf(info.instance, app.maps), yards = r && worldYards(r.map, app.maps);
-  const own = (x, y) => { const p = toMap(x, y, size, scale); return { inst: info.instance, ...toWorld(info.world, p.x, p.y) }; };
+  const info = app.maps[app.displayMap], home = info.render?.on ?? info.instance, tiles = renderOf(info);
+  const r = regionOf(home, app.maps), yards = r && worldYards(r.map, app.maps);
+  const own = (x, y) => { const p = toMap(x, y, size, scale); return { inst: home, ...toWorld(info.world, p.x, p.y) }; };
   const part = (inst) => ({ instance: inst, rendered: (key) => mapTiles.hasRender(inst, key), hidden: (key) => !clouds.tileReady(inst, key) });
   const circles = clouds.index?.circles || {};
   if (!yards) {
-    const mine = circles[info.instance];
-    return { at: own, onWorld: null, ground: [{ ...part(info.instance), place: [1, 1, 0, 0], rect: [0, 0, 1, 1] }],
+    const mine = circles[home];
+    return { at: own, onWorld: null, ground: [{ ...part(tiles), place: [1, 1, 0, 0], rect: [0, 0, 1, 1] }],
       circles: mine ? [{ circle: mine, place: [1, 1, 0, 0] }] : [] };
   }
   const at = (x, y) => worldAt(yards, ...worldToFrac(r.map, own(x, y))), onWorld = (n, w) => worldSpot(yards, n, w);
   const place = (inst) => seaPlace((p) => fromWorldMap(inst, ...onWorld(p.n, p.w)));
-  const placed = (inst) => ({ ...part(inst), place: place(inst), rect: regionOf(inst, app.maps).ui });
+  const placed = (inst, ground = inst) => ({ ...part(ground), place: place(inst), rect: regionOf(inst, app.maps).ui });
   const turning = Object.keys(circles).map(Number).filter((inst) => regionOf(inst, app.maps)).map((inst) => ({ circle: circles[inst], place: place(inst) }));
-  return { at, onWorld, ground: [placed(info.instance), ...frames.map((f) => placed(f.info.instance))], circles: turning };
+  return { at, onWorld, ground: [placed(home, tiles), ...frames.map((f) => placed(f.info.instance))], circles: turning };
 }
 const seaGiants = new SeaGiants({ drawn: () => redraw(), address: pictureSrc,
   image: (url) => new Promise((done) => { const img = new Image(); img.onload = () => done(img); img.onerror = () => done(null); img.src = url; }) });
@@ -1636,9 +1659,10 @@ function bloodSpot() {
   return p ? { ...p, floor: null } : null;
 }
 
+const mapQuality = new DragQuality({ changed: () => { resize(); redraw(); } });
 function resize() {
   const r = canvas.getBoundingClientRect();
-  dpr = window.devicePixelRatio || 1;
+  dpr = (window.devicePixelRatio || 1) * mapQuality.scale();
   W = r.width; H = r.height;
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
@@ -1851,7 +1875,7 @@ const detailBy = (was, pxPerYard, zoom) => (pxPerYard > HIGH_AT_PX_PER_YARD && z
 function chooseDetail(mapId, size, scale) {
   const d = app.detail;
   const w = app.maps[mapId]?.world;
-  const hasTiles = w && mapTiles.has(app.maps[mapId].instance);
+  const hasTiles = w && mapTiles.has(renderOf(app.maps[mapId]));
   let next = d.current;
   const info = app.maps[mapId];
   if (app.view.drawnHeld && app.view.continent) next = "low";
@@ -1981,7 +2005,40 @@ function boundsRect(w, b, size) {
 function drawDungeonHigh(info, size) {
   const mini = floorMinimap(info);
   if (!mini) return;
-  drawStitched(mini.src, mini.world, info, size, info.tilesOnly ? null : tint("backdrop"));
+  drawStitched(mini.src, mini.world, info, size, info.tilesOnly || roomsLevel(info) ? null : tint("backdrop"));
+}
+
+const roomsLevel = (info) => !!info?.of && !info.tilesOnly;
+const LEVEL_SHADE = { one: 0.5, last: 0.1 };
+const levelShade = (steps, i) => 1 - (1 - (steps === 1 ? LEVEL_SHADE.one : LEVEL_SHADE.last)) * i / steps;
+function drawLevelsUnder(info, size, scale) {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = info.render?.void ? `rgb(${info.render.void.join()})` : tint("backdrop");
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+  const under = Object.values(app.maps).filter((m) => m.of === info.of && m.level > info.level).sort((a, b) => b.level - a.level);
+  for (const m of under) {
+    ctx.filter = `brightness(${+levelShade(under.length, m.level - info.level).toFixed(3)})`;
+    if (m.render) drawRenderTiles(m.render.id, info, size, scale);
+    else {
+      const mini = floorMinimap(m);
+      if (mini) drawStitched(mini.src, mini.world, info, size, null);
+    }
+  }
+  ctx.filter = "none";
+}
+function drawRenderTiles(id, info, size, scale) {
+  const T = app.tiles.tileYards, w = info.world, seam = 0.75 / scale, [c0, c1, r0, r1] = screenTiles(info, size, scale);
+  for (let r = Math.max(0, r0); r <= Math.min(63, r1); r++) {
+    for (let c = Math.max(0, c0); c <= Math.min(63, c1); c++) {
+      const entry = mapTiles.image(id, `${c}_${r}`);
+      if (!entry) continue;
+      const [fx0, fy0] = toFrac(w, (32 - r) * T, (32 - c) * T), [fx1, fy1] = toFrac(w, (31 - r) * T, (31 - c) * T);
+      const x0 = fx0 * size.w, y0 = fy0 * size.h;
+      ctx.drawImage(entry.img, x0, y0, fx1 * size.w - x0 + seam, fy1 * size.h - y0 + seam);
+    }
+  }
 }
 
 app.indoor = null;
@@ -2290,7 +2347,7 @@ function zoneLabels(size, scale, { cont, own, zone }) {
 }
 
 function drawZoneNames(size, scale) {
-  if (app.zoneNamesOn === false) return;
+  if (app.zoneNamesOn === false || !mapQuality.has("names")) return;
   const sets = zoneSets(size);
   if (!sets.length) return;
   serifFont ||= getComputedStyle(document.documentElement).getPropertyValue("--serif").trim() || "Georgia, serif";
@@ -2334,19 +2391,32 @@ function zonePvp(m, side = app.status?.strs?.faction, realm = app.realmType) {
   return { text, color: tint(mine ? "zone-friendly" : "zone-hostile") };
 }
 
-const ZONE_OVER = 3;
-const THREAT = { grey: tint("quality-poor"), green: tint("quest-green"), yellow: tint("quest-yellow"), red: tint("threat-red") };
+const LEVEL_TIERS = ["gray", "green", "yellow", "orange", "red"];
+function levelTier(d, range, scaling) {
+  if (d >= 5) return "red";
+  if (d >= 3) return "orange";
+  if (d >= (scaling ? 0 : -4)) return "yellow";
+  return d >= -range ? "green" : "gray";
+}
 function grayLevel(level) {
   if (level <= 5) return 0;
   if (level <= 39) return level - 5 - Math.floor(level / 10);
   if (level <= 59) return level - 1 - Math.floor(level / 5);
   return level - 9;
 }
+function trivialRange(me, scaling) {
+  const nums = app.status?.nums, said = scaling ? nums?.trivialRangeScaling : nums?.trivialRange;
+  return said ?? me - grayLevel(me) - 1;
+}
+const tierFor = (level, me, scaling) => levelTier(level - me, trivialRange(me, scaling), scaling);
+
+const THREAT = { gray: tint("quality-poor"), green: tint("quest-green"), yellow: tint("quest-yellow"),
+                 orange: tint("quest-orange"), red: tint("threat-red") };
 function zoneThreat([lo, hi], level = app.state?.level) {
   if (!level) return ZONE_NAME;
-  if (hi <= grayLevel(level)) return THREAT.grey;
-  if (lo >= level + ZONE_OVER) return THREAT.red;
-  return hi < level - 2 ? THREAT.green : THREAT.yellow;
+  const yellow = LEVEL_TIERS.indexOf("yellow");
+  const low = LEVEL_TIERS.indexOf(tierFor(lo, level, false)), high = LEVEL_TIERS.indexOf(tierFor(hi, level, false));
+  return THREAT[LEVEL_TIERS[low > yellow ? low : high < yellow ? high : yellow]];
 }
 const zoneRangeText = ([lo, hi]) => lo === hi ? `${lo}` : `${lo}-${hi}`;
 
@@ -2546,7 +2616,7 @@ function rectOnScreen([x, y, w, h], size, scale) {
   return { at, u: [right[0] - at[0], right[1] - at[1]], v: [down[0] - at[0], down[1] - at[1]] };
 }
 function undergroundShown(mapId, size) {
-  const info = app.maps[mapId], w = info?.world, out = { inside: app.dungeon ? 1 : 0, below: [] };
+  const info = app.maps[mapId], w = info?.world, out = { inside: app.dungeon && info?.render?.on == null ? 1 : 0, below: [] };
   if (!w || app.dungeon) return out;
   for (const f of mapFades.list("over:indoor:")) if (f.data.inst === info.instance) out.inside = Math.max(out.inside, f.at || 0);
   for (const f of mapFades.list("over:below:")) {
@@ -2917,41 +2987,40 @@ function cloudsOverYou() {
   return !!p && p.inst === inst && clouds.has(inst) && clouds.over(inst, 32 - p.w / T, 32 - p.n / T, t);
 }
 function drawTiles(mapId, size, scale, frame = null) {
-  const info = app.maps[mapId];
-  if (info.high && !info.tilesOnly) return drawDungeonHigh(info, size);
-  if (info.level === "below") {
-    ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = seaFill(); ctx.fillRect(0, 0, W, H); ctx.restore();
-    return info.high && drawDungeonHigh(info, size);
-  }
-  if (!mapTiles.has(info.instance)) return;
+  const info = app.maps[mapId], drawn = info.render, rooms = !frame && roomsLevel(info);
+  if (rooms) drawLevelsUnder(info, size, scale);
+  if (info.high && !info.tilesOnly && !drawn) return drawDungeonHigh(info, size);
+  const inst = renderOf(info), dark = drawn && drawn.on == null && drawn.void && !rooms ? `rgb(${drawn.void.join()})` : null;
+  if (dark) { ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = dark; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+  if (!mapTiles.has(inst)) return;
   if (!clouds.ready) return;
   const T = app.tiles.tileYards, w = info.world;
-  const floating = floats(info.instance);
+  const floating = !drawn && floats(inst);
   const [c0, c1, r0, r1] = frame ? screenTiles(info, size, scale, frame.toMap) : screenTiles(info, size, scale);
   const tilePx = (app.tiles.tileYards * size.w / Math.abs(info.world.left - info.world.right)) * scale * dpr;
-  const farPx = app.detailView.overviews?.render?.[info.instance]?.length ? app.detailView.tilePx || 0 : 0;
+  const farPx = app.detailView.overviews?.render?.[inst]?.length ? app.detailView.tilePx || 0 : 0;
   const level = mapTiles.level(tilePx, (c1 - c0 + 1) * (r1 - r0 + 1), farPx);
   if (level === "far") return drawFarTiles(info, size, [c0, c1, r0, r1], scale, floating);
   const seam = 0.75 / scale;
-  const skirts = [], sea = seaFill();
+  const skirts = [], sea = dark || seaFill();
   for (let r = Math.max(0, r0 - 1); r <= Math.min(63, r1 + 1); r++) {
     for (let c = Math.max(0, c0 - 1); c <= Math.min(63, c1 + 1); c++) {
       const key = `${c}_${r}`;
-      if (!clouds.tileReady(info.instance, key)) continue;
-      const has = mapTiles.exists(info.instance, key), entry = mapTiles.image(info.instance, key, level), open = !frame && !has && !floating;
+      if (!clouds.tileReady(inst, key)) continue;
+      const has = mapTiles.exists(inst, key), entry = mapTiles.image(inst, key, level), open = !frame && !has && !floating && !rooms;
       const stand = entry || !has ? null : farPiece(info, c, r);
       if (!entry && !open && !stand) continue;
       const [fx0, fy0] = toFrac(w, (32 - r) * T, (32 - c) * T), [fx1, fy1] = toFrac(w, (31 - r) * T, (31 - c) * T);
       const x0 = fx0 * size.w, y0 = fy0 * size.h, tw = fx1 * size.w - x0, th = fy1 * size.h - y0;
       if (open) { ctx.fillStyle = sea; ctx.fillRect(x0, y0, tw + seam, th + seam); }
-      const parts = floating ? voidParts(info.instance, c, r, 1) : null;
+      const parts = floating ? voidParts(inst, c, r, 1) : null;
       if (entry) drawGround(entry.img, parts, x0, y0, tw + seam, th + seam);
-      else if (stand) drawGround(stand.img, floating ? voidParts(info.instance, c - (c % stand.n), r - (r % stand.n), stand.n) : null, ...stand.src, x0, y0, tw + seam, th + seam);
-      if (entry && !floating) for (const s of mapTiles.skirts(info.instance, key, entry, newCanvas)) skirts.push([s.canvas, x0 + s.at[0] * tw, y0 + s.at[1] * th, s.at[2] * tw, s.at[3] * th]);
+      else if (stand) drawGround(stand.img, floating ? voidParts(inst, c - (c % stand.n), r - (r % stand.n), stand.n) : null, ...stand.src, x0, y0, tw + seam, th + seam);
+      if (entry && !floating && !rooms) for (const s of mapTiles.skirts(inst, key, entry, newCanvas)) skirts.push([s.canvas, x0 + s.at[0] * tw, y0 + s.at[1] * th, s.at[2] * tw, s.at[3] * th]);
     }
   }
   for (const s of skirts) ctx.drawImage(...s);
-  if (info.high) drawDungeonHigh(info, size);
+  if (info.high && !drawn) drawDungeonHigh(info, size);
 }
 
 app.detailView = { version: null, chunk: 8, overviews: {}, names: {} };
@@ -3064,7 +3133,7 @@ function boxShown([x0, y0, x1, y1], size, scale, onMap = (x, y) => toMap(x, y, s
 }
 const nameBy = (share) => Math.min(1, Math.max(0, (share - NAME_FROM) / (NAME_FULL - NAME_FROM)));
 function continentNames(size, scale, terrain, frames = []) {
-  if (app.continentNamesOn === false) return [];
+  if (app.continentNamesOn === false || !mapQuality.has("names")) return [];
   const id = app.displayMap, names = app.detailView.names || {};
   if (worldRender()) {
     const out = [];
@@ -3282,7 +3351,7 @@ function paperZoneShown(size, scale) {
 }
 function placesShown() {
   const info = app.maps[app.displayMap];
-  return app.placeNamesOn !== false && detailedOnly() && info?.type === 3 && !!info.world ? 1 : 0;
+  return app.placeNamesOn !== false && mapQuality.has("names") && detailedOnly() && info?.type === 3 && !!info.world ? 1 : 0;
 }
 function placeShrink(size, scale) {
   const w = app.maps[app.displayMap]?.world;
@@ -3380,7 +3449,7 @@ const bannerArt = () => capitalPicture("banner", [BANNER]);
 const crestSrc = (faction) => detailSrc(`crests/${faction}.png`);
 const crestArt = (faction) => capitalPicture(`crest:${faction}`, [`art/world/crest_${faction}.png`, crestSrc(faction)]);
 function capitalNames(size, scale) {
-  if (app.cityBannersOn === false || !(detailedOnly() || worldRender()) || !metamorphousReady()) return [];
+  if (app.cityBannersOn === false || !mapQuality.has("names") || !(detailedOnly() || worldRender()) || !metamorphousReady()) return [];
   const zoneMap = app.maps[app.displayMap]?.type === 3, alpha = zoneMap ? paperZoneShown(size, scale) : 1;
   if (!(alpha > 0)) return [];
   const out = [], aspect = 1389 / 340, t = BANNER_TEXT, yards = bannerYards();
@@ -4155,7 +4224,7 @@ function layoutView() {
   passAcross();
   app.displayMap = viewMap();
   const lit = app.maps[app.displayMap];
-  if (lit?.world && mapTiles.renders(lit.instance)) relief = lightOf(lit.instance);
+  if (lit?.world && mapTiles.renders(renderOf(lit))) relief = lightOf(lit.render ? lit.render.on ?? "levels" : lit.instance);
   const me = followed(), myMap = me ? me.map : s.map;
   if (app.displayMap === myMap && v.backTo == null) { v.continent = app.maps[myMap]?.type === 2 ? v.continent || "zoom" : null; v.world = false; }
   updateToZones();
@@ -4336,6 +4405,7 @@ function draw() {
     ctx.fill();
   });
 
+  drawSpiritGrounds(s, size, scale);
   drawTravel(size, scale);
 
   drawPois(s, size, scale);
@@ -4347,6 +4417,7 @@ function draw() {
   drawRespawns(s, size, scale);
   drawFires(s, size, scale);
   drawBooks(s, size, scale);
+  drawSpiritHealers(s, size, scale);
   if (live) {
     drawRouteWeighing(size, scale);
     drawWaiting(ghostWaits() && !isCorpseRun(shownGuide()), () => drawGuide(s, size, scale));
@@ -4379,8 +4450,11 @@ let redrawDue = Infinity, dueTimer = 0;
 function redrawIn(ms) {
   if (ms < Infinity) redrawDue = Math.min(redrawDue, performance.now() + Math.max(0, ms));
 }
+let askedAt = 0, drawnAt = 0;
 function redraw() {
-  if (!frameAsked) frameAsked = askFrame(frame);
+  if (frameAsked) return;
+  askedAt = performance.now();
+  frameAsked = askFrame(frame);
 }
 function requestUpdate() {
   updateDue = true;
@@ -4397,11 +4471,13 @@ function frame(now) {
   const gap = now - lastFrame;
   const dt = lastFrame && gap > 0 && gap < 250 ? Math.min(0.1, gap / 1000) : 1 / 60;
   lastFrame = now;
+  mapQuality.frame(now, yourMove(), frameCapMs(), Math.max(0, askedAt - drawnAt));
   if (updateDue) update();
   const moving = step("animate", () => animate(dt, now));
   redrawDue = Infinity;
   step("map", () => { layoutView(); draw(); });
   step("legend", renderOverlayLegend);
+  drawnAt = performance.now();
   if (moving || mapFades.moving()) redraw();
   clearTimeout(dueTimer);
   dueTimer = redrawDue < Infinity ? setTimeout(redraw, redrawDue + DUE_AFTER_MS - performance.now()) : 0;
@@ -4751,7 +4827,8 @@ function setHeadingUp(on) {
 
 let contoursKeyAt = null;
 function showContoursKey() {
-  const info = app.maps?.[app.displayMap], can = !!app.reliefOn && reliefWanted(info, app.detail.drawn, mapTiles.renders(info?.instance));
+  const info = app.maps?.[app.displayMap], under = !!info?.render && info.render.on == null;
+  const can = !!app.reliefOn && !under && reliefWanted(info, app.detail.drawn, mapTiles.renders(renderOf(info)));
   const look = `${!!app.contoursOn} ${can}`;
   if (look === contoursKeyAt) return;
   contoursKeyAt = look;
@@ -4972,10 +5049,11 @@ function zoomBy(factor, sx = null, sy = null) {
   if (spot) keepUnder(spot, sx, sy);
   holdPan();
   clearTimeout(zoomRest);
-  zoomRest = setTimeout(viewMoved, ZOOM_REST_MS);
+  zoomRest = setTimeout(() => { zoomRest = 0; viewMoved(); }, ZOOM_REST_MS);
 }
 const ZOOM_REST_MS = 250;
 let zoomRest = 0;
+const yourMove = () => !!drag?.moved || zoomRest !== 0 || app.band.pull > 0;
 
 function panHeld(map) {
   return panBox(map) != null;
@@ -5058,6 +5136,7 @@ function startDrag(e) {
 canvas.addEventListener("pointerdown", startDrag);
 canvas.addEventListener("pointermove", (e) => {
   if (!drag) return;
+  if (!(e.buttons & 1)) return endDrag();
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 4) return;
   drag.moved = true;
@@ -5089,6 +5168,8 @@ function viewMoved() {
 }
 canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
+canvas.addEventListener("lostpointercapture", () => { if (drag) endDrag(); });
+window.addEventListener("blur", () => { if (drag) endDrag(); });
 canvas.addEventListener("dblclick", () => setFollow(true));
 function wheelZoom(e) {
   e.preventDefault();

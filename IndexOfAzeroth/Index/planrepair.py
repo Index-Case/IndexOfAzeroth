@@ -1,4 +1,6 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import re
+
 import planreport
 import planunits
 import plansteps
@@ -78,13 +80,18 @@ def waits(s):
     return (s.get("min") or 0) if code(s) == "P" else 0
 
 
+def suits(s):
+    return (s.get("suits") or 0) if code(s) == "O" else 0
+
+
 def leveled(out, s, lo, hi, levels=None):
-    if not waits(s):
+    need = max(waits(s), suits(s))
+    if not need:
         return lo
     lv = [level_at(o, levels, k) for k, o in enumerate(out)]
     if not any(v is not None for v in lv):
         return lo
-    return next((k for k in range(lo, hi) if (lv[k] or 0) >= waits(s)), max(lo, hi))
+    return next((k for k in range(lo, hi) if (lv[k] or 0) >= need), max(lo, hi))
 
 
 def spots_of(steps):
@@ -92,9 +99,11 @@ def spots_of(steps):
 
 
 def join_at(out, s, lo, hi, start):
+    together = plansteps.work_places(out, s)
+    ok = lambda i, _=0: together(i)
     at = spot(s)
     if at is None:
-        return lo
+        return next((i for i in range(lo, hi + 1) if together(i)), None)
     spots = spots_of(out)
     runs = planunits.runs_at(spots)
     best = None
@@ -107,13 +116,13 @@ def join_at(out, s, lo, hi, start):
         d = min(planunits.apart(at, spots[k]) for k in v)
         if d > near or (best and d >= best[0]):
             continue
-        got = plansteps.cheapest(out, [at], places.start, places.stop - 1, start)
+        got = plansteps.cheapest(out, [at], places.start, places.stop - 1, start, ok=ok)
         if got:
             best = (d, got[1])
     if best:
         return best[1]
-    got = plansteps.cheapest(out, [at], lo, hi, start)
-    return got[1] if got else hi
+    got = plansteps.cheapest(out, [at], lo, hi, start, ok=ok)
+    return got[1] if got else None
 
 
 def pairing(mine, held):
@@ -142,7 +151,10 @@ def repair(left, planned, start, log=None, levels=None, level=None, was=None, wa
         lo = max(b[0], len(timed))
         if lo > b[1]:
             return None
-        out.insert(join_at(out, s, lo, b[1], start), s)
+        at = join_at(out, s, lo, b[1], start)
+        if at is None:
+            return None
+        out.insert(at, s)
     floor = max(1, len(timed))
     out = opened(out, start, levels, level, was, floor)
     fresh = {id(s) for s in new} | {id(s) for s in dinged(out, level, was)}
@@ -214,7 +226,7 @@ def walk(steps, start):
     return planunits.walk_of([spot(s) for s in steps], plansteps.gap, start)
 
 
-def from_here(steps, start, levels=None):
+def from_here(steps, start, levels=None, begun=()):
     head = 0
     while head < len(steps) and head < planunits.STRETCH and code(steps[head]) not in (None, "S") and spot(steps[head]):
         head += 1
@@ -224,14 +236,29 @@ def from_here(steps, start, levels=None):
     end = next((spot(s) for s in after if spot(s)), None)
     lv = levels(steps) if levels else None
     before = must_before(stretch, lv[0] if lv else None)
-    best = shortest(stretch, before, start, end)
+    apart = plansteps.split_work(steps)
+    breaks = lambda order: plansteps.split_work(order, begun=begun) - apart
+    best = shortest(stretch, before, start, end, lambda order: not breaks(order + after))
     if best is None:
         return list(steps)
     runs = planunits.runs_at([start] + spots_of(steps))
     own = walk(stretch, start) + (plansteps.gap(spot(stretch[-1]), end) if end else 0.0)
-    if best[0] > own - planunits.reach("reorder", runs[0] if runs else None):
+    if best[0] > own - planunits.reach("reorder", runs[0] if runs else None) and not breaks(steps):
         return list(steps)
     return best[1] + after
+
+
+def started(objectives, log=None):
+    out = set()
+    for q, said in (objectives or {}).items():
+        if log is not None and (q not in log or log[q]):
+            continue
+        for words, finished, *_ in said or ():
+            have = re.search(r"(\d+)\s*/\s*\d+", words or "")
+            if finished or have and int(have.group(1)) > 0:
+                out.add(q)
+                break
+    return out
 
 
 def must_before(stretch, level=None):
@@ -270,7 +297,7 @@ def must_before(stretch, level=None):
     return out
 
 
-def shortest(stretch, before, start, end):
+def shortest(stretch, before, start, end, fits=None):
     spots = [spot(s) for s in stretch]
     n, best = len(stretch), [None]
 
@@ -279,8 +306,9 @@ def shortest(stretch, before, start, end):
             return
         if len(order) == n:
             total = yards + (plansteps.gap(at, end) if end else 0.0)
-            if best[0] is None or total < best[0][0] - plansteps.TIE:
-                best[0] = (total, [stretch[k] for k in order])
+            ordered = [stretch[k] for k in order]
+            if (best[0] is None or total < best[0][0] - plansteps.TIE) and (fits is None or fits(ordered)):
+                best[0] = (total, ordered)
             return
         for k in range(n):
             if k not in done and before[k] <= done:

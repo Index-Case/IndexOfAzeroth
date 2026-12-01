@@ -20,7 +20,7 @@
  "Mage/Arcane/damage": {"name": "Arcane", "note": "Damage, burst, solo levelling"},
  "Mage/Fire/damage": {"name": "Fire", "note": "Damage, burst, solo levelling"},
  "Mage/Frost/damage": {"name": "Frost", "note": "Damage, slows and freezes, solo levelling"},
- "Mage/Frost/damage/aoe": {"name": "Hybrid Frost (AoE and questing)", "note": "Damage, Blizzard pulls and Shatter questing with Fingers of Frost, Arcane from level 52"},
+ "Mage/Frost/damage/aoe": {"name": "Hybrid Frost (AoE and questing)", "note": "Damage, Blizzard pulls with Fingers of Frost, Shatter questing, Frost Channeling for mana, Arcane from level 52"},
  "Warlock/Affliction/damage": {"name": "Affliction", "note": "Damage over time, solo levelling"},
  "Warlock/Demonology/damage": {"name": "Demonology", "note": "Damage, your demon fights beside you"},
  "Warlock/Destruction/damage": {"name": "Destruction", "note": "Damage, fire and burst"},

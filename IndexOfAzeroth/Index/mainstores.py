@@ -10,6 +10,7 @@ IN_RELEASE = {
     "cardcache": SHIPS, "uicache": PLAYER, "paperup": SHIPS,
     "fogmasks": SHIPS,
     "rendertiles": SHIPS, "detailview": SHIPS, "heights": SHIPS, "trees": SHIPS,
+    "dungeonrender": SHIPS,
     "seafield": SHIPS, "seamask": SHIPS, "inlandfield": SHIPS,
     "indoorcache": PLAYER, "dungeonmaps": SHIPS, "dungeonmaps.json": SHIPS,
     "dungeonbake": SHIPS, "dungeonbake.json": SHIPS,

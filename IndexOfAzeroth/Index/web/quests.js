@@ -23,23 +23,19 @@ function savePicks() {
   try { localStorage.setItem(pickKey(), JSON.stringify([...questsUi.picked])); } catch (e) {   }
 }
 
-function questTier(level, me) {
-  const d = level - me;
-  if (d >= 5) return "red";
-  if (d >= 3) return "orange";
-  if (d >= -2) return "yellow";
-  return level > grayLevel(me) ? "green" : "gray";
-}
+const QUESTS_SCALE = true;
+const questTier = (level, me) => tierFor(level, me, QUESTS_SCALE);
 const QUEST_TINT = { red: "game-red", orange: "quest-orange", yellow: "quest-yellow", green: "quest-green", gray: "quality-poor" };
-function questColor(level, me = app.state?.level) {
+function levelColor(level, scaling, me = app.state?.level) {
   if (!me || !level) return "var(--gold)";
-  return tint(QUEST_TINT[questTier(level, me)]);
+  return tint(QUEST_TINT[tierFor(level, me, scaling)]);
 }
+const questColor = (level, me) => levelColor(level, QUESTS_SCALE, me);
 
 function mobLevelHtml(levels, mob) {
   if (!levels) return html`<span class="mob-level muted">${mobLevelText(levels, mob)}</span>`;
   const top = levels[1] ?? levels[0];
-  return html`<span class="mob-level" style="color:${questColor(top === "??" ? Infinity : top)}">${mobLevelText(levels)}</span>`;
+  return html`<span class="mob-level" style="color:${levelColor(top === "??" ? Infinity : top, false)}">${mobLevelText(levels)}</span>`;
 }
 
 function questLog() {
@@ -228,6 +224,7 @@ function zoneLevels(me = app.state?.level) {
     }
   }
 }
+const zoneTicked = (me = app.state?.level) => (zoneLevels(me) ? ZONE_COLOURS.filter((c) => zoneColours.has(c)) : null);
 const zoneColoursNone = () => !zoneColours.size;
 function zoneColoursHtml() {
   const colour = (c) => `<label class="ql-close" title="${esc(word("page.zoneepic.colour.tip"))}"><input type="checkbox"
@@ -246,6 +243,25 @@ function zoneColourSwitched(box) {
   return true;
 }
 
+function zoneXp(z, me = app.state?.level) {
+  const parts = Object.fromEntries(ZONE_COLOURS.map((c) => [c, 0]));
+  if (me) for (const [level, xp] of z.xp || []) {
+    const tier = questTier(level, me);
+    if (zoneColours.has(tier)) parts[tier] += xp;
+  }
+  return parts;
+}
+const xpTotal = (parts) => ZONE_COLOURS.reduce((sum, c) => sum + parts[c], 0);
+function zoneXpHtml(z, parts, top, perLevel = app.state?.xpMax) {
+  const line = (key, xp, fill) => perLevel ? word(`${key}.levels`, { ...fill, xp: num(xp), levels: (xp / perLevel).toFixed(1) })
+    : word(key, { ...fill, xp: num(xp) });
+  const total = ZONE_COLOURS.every((c) => zoneColours.has(c)) ? "page.quests.zones.xp.total" : "page.quests.zones.xp.ticked";
+  const tip = [word("page.quests.zones.xp.head", { zone: z.name }), line(total, xpTotal(parts)),
+    ...ZONE_COLOURS.filter((c) => parts[c]).map((c) => line("page.quests.zones.xp.colour", parts[c], { colour: ZONE_COLOUR_WORDS[c] }))];
+  const part = (c) => `<span class="qz-xp-part" style="width:${(parts[c] / top) * 100}%;background:${tint(QUEST_TINT[c])}"></span>`;
+  return `<span class="qz-xp" title="${esc(tip.join("\n"))}">${top ? ZONE_COLOURS.filter((c) => parts[c]).map(part).join("") : ""}</span>`;
+}
+
 function zonesHtml() {
   const list = questsUi.zones;
   const head = `<div class="qz-head"><button class="qz-back" data-view="log">${word("page.quests.zones.back")}</button><span>${
@@ -259,6 +275,8 @@ function zonesHtml() {
     w: (app.maps[app.state.map].world.left + app.maps[app.state.map].world.right) / 2 } : null);
   const running = app.tracks?.epic?.key;
   const hereMark = (z) => (app.state && z.id === app.state.map ? `<span class="step-tag here qz-here">${word("page.quests.zones.here")}</span>` : "");
+  const xpOf = new Map(list.map((z) => [z.id, zoneXp(z)]));
+  const top = Math.max(0, ...[...xpOf.values()].map(xpTotal));
   const rows = list.filter((z) => matchesSearch(z.name, questsUi.find))
     .map((z) => ({ ...z, levels: app.maps[z.id]?.levels || null, far: zoneFar(z.id, me) }))
     .sort((a, b) => (!a.levels - !b.levels) || (a.levels?.[0] ?? 0) - (b.levels?.[0] ?? 0)
@@ -269,7 +287,9 @@ function zonesHtml() {
       <span class="qz-name">${esc(z.name)}</span>${z.levels ? `<span class="qz-range" style="color:${zoneThreat(z.levels)}">${esc(zoneRangeText(z.levels))}</span>` : ""}
       <span class="qz-count">${z.done ? word("page.quests.zones.done", { done: z.done, total: z.quests }) : wordCount("page.quests.zones.quests", z.quests)}${
         z.missing ? ` <span class="data-missing" title="${esc(wordCount("page.quests.zones.missing.tip", z.missing, { zone: z.name }))}">${
-          word("page.quests.zones.missing", { n: z.missing })}</span>` : ""}${hereMark(z)}</span></button>`).join("");
+          word("page.quests.zones.missing", { n: z.missing })}</span>` : ""}${
+        z.xpGaps ? ` <span class="data-missing" title="${esc(wordCount("page.quests.zones.xpgaps.tip", z.xpGaps, { zone: z.name }))}">${
+          wordCount("page.quests.zones.xpgaps", z.xpGaps)}</span>` : ""}${hereMark(z)}</span>${zoneXpHtml(z, xpOf.get(z.id), top)}</button>`).join("");
   return `${head}<div class="qz-find">${searchBox("zone-find", word("page.quests.zones.find"), questsUi.find)}</div>
     <div class="qz-list">${rows || (list.length ? nothingMatches() : `<p class="menu-note">${word("page.quests.zones.none")}</p>`)}</div>`;
 }
@@ -436,7 +456,8 @@ function questMenuClicked(e) {
     if (zone.disabled) return;
     const z = questsUi.zones?.find((x) => x.id === +zone.dataset.zone);
     toggleQuestMenu(false);
-    return startEpic({ key: `zone:${zone.dataset.zone}`, name: z?.name || word("page.quests.zones.zone"), questLevels: zoneLevels() });
+    return startEpic({ key: `zone:${zone.dataset.zone}`, name: z?.name || word("page.quests.zones.zone"), questLevels: zoneLevels(),
+                       questColours: zoneTicked() });
   }
   const camp = e.target.closest("button[data-camp-epic]");
   if (camp) {

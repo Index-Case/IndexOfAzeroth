@@ -6,7 +6,7 @@ import errands
 import planreport
 import shared
 import ticks
-from plansteps import EPIC_CODE, step_ids
+from plansteps import EPIC_CODE, split_work, step_ids
 
 TODO, DONE, WAIT, PARKED = 0, 1, 2, 4
 FIELDS = (("npc", "npc"), ("min", "min"), ("req", "req"), ("limit", "limit"), ("pre", "pre"), ("any", "any"),
@@ -692,7 +692,9 @@ def settle(steps, start, log=None, done=(), levels=None, log_most=None, money=No
                 return False
         return True
 
+    flat = lambda us: [st for group, _, _ in us for st in group] + glued
     moved, brought = [], {}
+    apart = split_work(flat(units))
     for _ in range(SETTLE_PASSES):
         k, at, before = 0, tuple(start[:3]), len(moved)
         look = look_of(units, log, done, parked, money)
@@ -707,7 +709,7 @@ def settle(steps, start, log=None, done=(), levels=None, log_most=None, money=No
                     and not any(look.after(units[j][1], units[m][1]) for m in range(k, j)):
                 trial = units[:k] + [units[j][:2] + (units[k][2],)] + \
                     [u[:2] + (units[m + 1][2],) for m, u in enumerate(units[k:j], k)] + units[j + 1:]
-                if units[j][1]["k"] != "P" or log_fits(trial, k, j):
+                if (units[j][1]["k"] != "P" or log_fits(trial, k, j)) and not split_work(flat(trial)) - apart:
                     trial = laid(trial, start, ways, units)
                     tried = look.on(State([u[1] for u in trial], log, done, parked, money=money))
                     again, _ = lead(tried, at)
@@ -718,11 +720,11 @@ def settle(steps, start, log=None, done=(), levels=None, log_most=None, money=No
                         brought[best["key"]] = brought.get(best["key"], 0) + 1
                         units, look = trial, tried
                         if reckon:
-                            units = relevel(units, reckon([st for group, _, _ in units for st in group] + glued))
+                            units = relevel(units, reckon(flat(units)))
             at = leaves(units[k][1], at)
             k += 1
             if k < len(units):
                 look.next(units[k][2])
         if len(moved) == before:
             break
-    return [st for group, _, _ in units for st in group] + glued, moved
+    return flat(units), moved

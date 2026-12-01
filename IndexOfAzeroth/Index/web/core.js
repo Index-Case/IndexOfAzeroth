@@ -25,11 +25,12 @@ const answered = (what, quiet) => { if (!quiet) emit("answer", what); };
 
 const UNFOCUSED_FPS = 30, UNFOCUSED_EARLY_MS = 1000 / 120;
 const pageFrames = { asked: new Map(), running: new Map(), seq: 0, raf: 0, wait: 0, last: 0 };
+const frameCapMs = () => (document.hasFocus?.() === false ? 1000 / UNFOCUSED_FPS : 0);
 function askFrame(fn) {
   const f = pageFrames;
   f.asked.set(++f.seq, fn);
   if (!f.raf && !f.wait) {
-    const wait = document.hasFocus?.() === false ? f.last + 1000 / UNFOCUSED_FPS - UNFOCUSED_EARLY_MS - performance.now() : 0;
+    const cap = frameCapMs(), wait = cap ? f.last + cap - UNFOCUSED_EARLY_MS - performance.now() : 0;
     if (wait > 1) f.wait = setTimeout(() => { f.wait = 0; f.raf = requestAnimationFrame(runFrame); }, wait);
     else f.raf = requestAnimationFrame(runFrame);
   }
@@ -355,7 +356,7 @@ function moveCharStores(was, key) {
 }
 
 if (typeof module === "object") {
-  module.exports = { step, on, emit, UNFOCUSED_FPS, UNFOCUSED_EARLY_MS, askFrame, dropFrame, ASK_WAIT_FIRST, ASK_WAIT_MOST, AskError, askFor, askWait, askState, askNow, getJson, postJson, noteGap, askLines,
+  module.exports = { step, on, emit, UNFOCUSED_FPS, UNFOCUSED_EARLY_MS, frameCapMs, askFrame, dropFrame, ASK_WAIT_FIRST, ASK_WAIT_MOST, AskError, askFor, askWait, askState, askNow, getJson, postJson, noteGap, askLines,
                      getBytes, getPicture, pictureSrc, fetchUntil, PICTURE_AGAIN_MS, pictureFailed, linkBack, sameData, pressed, released, moved, setHtml, TOAST_MS, showToast, askFailed, tipPlace, inWindow, SLIDE_GAP, slidePlace, FLY_INTO_MS, flyInto, RecentMap,
                      keptOr, keepIn, CHAR_STORES, charStore, moveCharStores, columnSide, columnRoom };
 }

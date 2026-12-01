@@ -100,8 +100,16 @@ class Spells:
         self.radius = {int(r["ID"]): number(r["Radius"]) for r in rows("SpellRadius")}
         self.ranges = {int(r["ID"]): r for r in rows("SpellRange")}
         self.casts = {int(r["ID"]): int(r["Base"]) for r in rows("SpellCastTimes")}
-        self.talents = {int(r[k]) for r in rows("Talent") for k in r if (k == "SpellID" or k.startswith("SpellRank_"))
-                        and int(r[k] or 0)}
+        self.talent_rank = {}
+        for r in rows("Talent"):
+            ranks = [int(r.get(f"SpellRank_{k}") or 0) for k in range(9)]
+            own = int(r.get("SpellID") or 0)
+            if own:
+                self.talent_rank[own] = (own, 1)
+            for k, s in enumerate(ranks):
+                if s:
+                    self.talent_rank[s] = (ranks[0] or own or s, k + 1)
+        self.talents = set(self.talent_rank)
         traits = {int(r["ID"]): int(r["SpellID"]) for r in rows("TraitDefinition")}
         curves = {}
         for r in rows("CurvePoint"):
@@ -151,6 +159,59 @@ def on_curve(curve, x):
     return curve[-1][1]
 
 
+def lit(v):
+    text = repr(float(abs(v)))
+    text = text[:-2] if text.endswith(".0") else text
+    return f"(-{text})" if v < 0 else text
+
+
+class Sym:
+
+    def __init__(self, expr, now):
+        self.expr, self.now = expr, now
+
+    def _op(self, other, op, flip=False):
+        same = (op == "+" and other == 0) or (op == "*" and other == 1) or (not flip and (op, other) in (("-", 0), ("/", 1)))
+        if not isinstance(other, Sym) and same:
+            return self
+        o_expr, o_now = (other.expr, other.now) if isinstance(other, Sym) else (lit(other), other)
+        (a, x), (b, y) = ((o_expr, o_now), (self.expr, self.now)) if flip else ((self.expr, self.now), (o_expr, o_now))
+        now = None if x is None or y is None else {"+": x + y, "-": x - y, "*": x * y, "/": x / y if y else 0}[op]
+        return Sym(f"({a}) {op} ({b})", now)
+
+    def __add__(self, o):
+        return self._op(o, "+")
+
+    def __radd__(self, o):
+        return self._op(o, "+", True)
+
+    def __sub__(self, o):
+        return self._op(o, "-")
+
+    def __rsub__(self, o):
+        return self._op(o, "-", True)
+
+    def __mul__(self, o):
+        return self._op(o, "*")
+
+    def __rmul__(self, o):
+        return self._op(o, "*", True)
+
+    def __truediv__(self, o):
+        return self._op(o, "/")
+
+    def __rtruediv__(self, o):
+        return self._op(o, "/", True)
+
+
+def now_of(v):
+    if isinstance(v, Sym):
+        return v.now
+    if isinstance(v, tuple) and v and v[0] != "duration":
+        return tuple(now_of(x) for x in v)
+    return v
+
+
 def parse_variables(text):
     out = {}
     for m in re.finditer(r"\$(\w+)=(.*?)(?=\n\s*\$\w+=|\Z)", text, re.S):
@@ -166,6 +227,10 @@ class Filler:
         self.plain = 0
         self.rank = None
         self.sums = None
+
+    @property
+    def marking(self):
+        return self.sums is not None and not self.plain
 
 
     def value(self, sid, code, index):
@@ -262,12 +327,24 @@ class Filler:
 
     def points(self, sid, e):
         base, per = number(e["EffectBasePointsF"]), number(e["EffectRealPointsPerLevel"])
+        index = int(e["EffectIndex"])
         lv = self.spells.levels.get(sid)
-        if per and lv and int(lv["MaxLevel"]) > int(lv["BaseLevel"]):
-            base += per * (int(lv["MaxLevel"]) - int(lv["BaseLevel"]))
-        if self.rank and self.rank[0] == sid:
-            base = self.spells.at_rank(sid, int(e["EffectIndex"]), self.rank[1], base)
-        return base
+        low, high = (int(lv["BaseLevel"]), int(lv["MaxLevel"])) if lv else (0, 0)
+        grows = bool(per) and high > low
+        top = base + per * (high - low) if grows else base
+        on_curve = (sid, index) in self.spells.rank_points
+        if self.rank and self.rank[0] == sid and on_curve:
+            return self.spells.at_rank(sid, index, self.rank[1], top)
+        if not self.marking:
+            return top
+        most = self.spells.ranks.get(sid, 0)
+        if on_curve and most and not (self.rank and self.rank[0] == sid):
+            talent = self.spells.talent_rank.get(sid, (sid, 1))[0]
+            ranked = [lit(self.spells.at_rank(sid, index, r, top)) for r in range(1, most + 1)]
+            return Sym(f"pick(R{talent}, {lit(top)}, {', '.join(ranked)})", top)
+        if grows:
+            return Sym(f"{lit(base)} + {lit(per)} * (min(max(PL, {low}), {high}) - {low})", top)
+        return top
 
     def proc_cooldown(self, sid):
         a = self.spells.auras.get(sid)
@@ -322,11 +399,18 @@ class Filler:
             dec = re.match(r"\.(\d)", text[j:])
             if dec:
                 j += 2
-            if "$<" in expr or self.scaled(sid, expr) or STAT_TERM.search(expr):
-                return self.spelled(sid, expr, depth, int(dec[1]) if dec else None), j
-            v = self.evaluate(sid, expr, depth)
+            decimals = int(dec[1]) if dec else None
+            if self.marking:
+                v = self.sum_of(sid, expr, depth)
+                if isinstance(v, Sym):
+                    last[0] = v.now
+                    return self.mark(v, decimals, sid, expr, depth), j
+            elif self.over_you(sid, expr, depth):
+                return f"[{self._spelled_text(sid, expr, depth)}]", j
+            else:
+                v = self.evaluate(sid, expr, depth)
             last[0] = v
-            return fmt(v, int(dec[1]) if dec else None) if dec else expr_number(v), j
+            return sum_text(v, decimals), j
         if rest.startswith("?"):
             return self._choice(sid, text, i, gaps, depth, last)
         if rest.startswith("@"):
@@ -351,14 +435,19 @@ class Filler:
             v = self.value(int(m[3]) if m[3] else sid, m[4], int(m[5]) if m[5] else None)
             k = float(m[2])
             v = tuple(x / k if m[1] == "/" else x * k for x in v) if isinstance(v, tuple) else (v / k if m[1] == "/" else v * k)
-            last[0] = v
+            last[0] = now_of(v)
+            if isinstance(v, Sym):
+                whole = abs(v.now - round(v.now)) < 1e-6
+                return self.mark(v, None if whole else 1), i + m.end()
             return (self.show(v) if isinstance(v, tuple) else fmt(abs(v))), i + m.end()
         if rest.startswith("<"):
             m = re.match(r"<(\w+)>", rest)
             if not m:
                 raise Gap("$<")
-            v = self.variable(sid, m[1], depth)
-            last[0] = v
+            v = self.named(sid, m[1], depth)
+            last[0] = now_of(v)
+            if isinstance(v, Sym):
+                return self.mark(v, None, sid, f"$<{m[1]}>", depth), i + m.end()
             return fmt(round_half(v)), i + m.end()
         m = re.match(r"([lL])([^:;]*):([^;]*);", rest)
         if m:
@@ -378,7 +467,7 @@ class Filler:
         if m and m[2] in VALUE and not re.match(r"[a-zA-Z]", rest[m.end():m.end() + 1] if not m[3] else ""):
             other = int(m[1]) if m[1] else sid
             v = self.value(other, m[2], int(m[3]) if m[3] else None)
-            last[0] = v
+            last[0] = now_of(v)
             if m[2] in "aArRt" and not isinstance(v, tuple):
                 return fmt(abs(v)), i + m.end()
             return self.show(v), i + m.end()
@@ -388,54 +477,69 @@ class Filler:
     def show(self, v):
         if isinstance(v, tuple) and v and v[0] == "duration":
             return duration(v[1])
+        if isinstance(v, tuple) and any(isinstance(x, Sym) for x in v):
+            return f"{self.show(v[0])} to {self.show(v[1])}"
         if isinstance(v, tuple):
             lo, hi = (abs(round_half(x)) for x in v)
             return str(lo) if lo == hi else f"{lo} to {hi}"
+        if isinstance(v, Sym):
+            return self.mark(v, None)
         return str(abs(round_half(v)))
 
-    def _choice(self, sid, text, i, gaps, depth, last):
-        j = i
-        branches, conds = [], []
-        while j < len(text) and text[j] == "?":
-            k = text.find("[", j)
-            if k < 0:
-                raise Gap("$?")
-            conds.append(text[j + 1:k])
-            end = matching(text, k, "[", "]")
-            branches.append(text[k + 1:end])
-            j = end + 1
-        if j < len(text) and text[j] == "[":
-            end = matching(text, j, "[", "]")
-            branches.append(text[j + 1:end])
-            j = end + 1
+    def mark(self, v, decimals, sid=None, expr=None, depth=0):
+        entry = {"expr": v.expr, "decimals": decimals}
+        if v.now is None:
+            shown = f"[{self._spelled_text(sid, expr, depth)}]"
         else:
-            branches.append("")
+            entry["keep"] = True
+            shown = sum_text(v.now, decimals)
+        self.sums.append(entry)
+        return f"{SUM_OPEN}{shown}{SUM_CLOSE}"
+
+    def _choice(self, sid, text, i, gaps, depth, last):
+        conds, branches, j = choice_parts(text, i)
+        talents = [self.talent_cond(c) for c in conds]
+        if self.marking and talents and all(talents):
+            held, self.sums = self.sums, None
+            try:
+                shown = self._choice_text(sid, conds, branches, gaps, depth)
+            finally:
+                self.sums = held
+            cases = [{"when": f"gte(R{t}, {n})", **self._branch(sid, b, depth)} for (t, n), b in zip(talents, branches)]
+            self.sums.append({"choice": cases, "else": self._branch(sid, branches[-1], depth), "keep": True})
+            apart = " " if shown.startswith("[") and i > 1 and not text[i - 2].isspace() else ""
+            return f"{apart}{SUM_OPEN}{shown}{SUM_CLOSE}", j
+        return self._choice_text(sid, conds, branches, gaps, depth), j
+
+    def _choice_text(self, sid, conds, branches, gaps, depth):
         names = [self.spells.name.get(int(m[1])) if m and int(m[1]) in self.spells.talents else None
                  for m in (re.fullmatch(r"\$?[asp](\d+)", c.strip()) for c in conds)]
         if names and all(names) and not self.plain:
             said = [f"{n}: {self._text(sid, b, gaps, depth).strip()}" for n, b in zip(names, branches)]
             rest = self._text(sid, branches[-1], gaps, depth).strip()
-            return "[" + " / ".join(said + ([rest] if rest else [])) + "]", j
-        return self._text(sid, branches[-1], gaps, depth), j
+            return "[" + " / ".join(said + ([rest] if rest else [])) + "]"
+        return self._text(sid, branches[-1], gaps, depth)
 
-    def scaled(self, sid, expr):
-        for m in re.finditer(r"\$(\d*)([smMoSw])(\d)", expr):
-            e = self.spells.effect(int(m[1]) if m[1] else sid, int(m[3]) - 1)
-            if e is not None and number(e["EffectRealPointsPerLevel"]):
-                return True
-        return False
+    def _branch(self, sid, text, depth):
+        held, self.sums = self.sums, []
+        try:
+            return {"text": self._text(sid, text, [], depth), "sums": self.sums}
+        finally:
+            self.sums = held
 
-    def spelled(self, sid, expr, depth, decimals=None):
-        stats = []
-        text = self._spelled_text(sid, expr, depth, stats)
-        if not stats:
-            return f"({text})"
-        if self.sums is None or self.plain:
-            return f"[{text}]"
-        self.sums.append({"expr": self._spelled_text(sid, expr, depth, [], codes=True), "decimals": decimals})
-        return f"{SUM_OPEN}[{text}]{SUM_CLOSE}"
+    def talent_cond(self, cond):
+        m = re.fullmatch(r"\$?[asp](\d+)", cond.strip())
+        return self.spells.talent_rank.get(int(m[1])) if m else None
 
-    def _spelled_text(self, sid, expr, depth, stats, codes=False):
+    def over_you(self, sid, expr, depth=0):
+        if STAT_TERM.search(expr):
+            return True
+        if depth > 6:
+            return False
+        named = self.spells.variables.get(sid) or {}
+        return any(self.over_you(sid, named[m[1]], depth + 1) for m in re.finditer(r"\$<(\w+)>", expr) if m[1] in named)
+
+    def _spelled_text(self, sid, expr, depth):
         if depth > 6:
             raise Gap("${} (too deep)")
 
@@ -445,17 +549,16 @@ class Filler:
                 held = (self.spells.variables.get(sid) or {}).get(name)
                 if held is None:
                     return "1"
-                if STAT_TERM.search(held):
+                if self.over_you(sid, held, depth + 1):
                     inner = held[2:-1] if held.startswith("${") and held.endswith("}") else held
-                    return "(" + self._spelled_text(sid, inner, depth + 1, stats, codes) + ")"
+                    return "(" + self._spelled_text(sid, inner, depth + 1) + ")"
                 return expr_number(self.variable(sid, name, depth))
             if m[2] in STAT_WORDS and not m[1] and not m[3]:
-                stats.append(m[2])
-                return m[2] if codes else STAT_WORDS[m[2]]
+                return STAT_WORDS[m[2]]
             code = LONG_CODES.get(m[2], m[2])
             if len(code) > 1:
                 raise Gap(f"${m[2]}")
-            v = self.value(int(m[1]) if m[1] else sid, code, int(m[3]) if m[3] else None)
+            v = now_of(self.value(int(m[1]) if m[1] else sid, code, int(m[3]) if m[3] else None))
             if isinstance(v, tuple) and v and v[0] == "duration":
                 v = v[1] / 1000
             elif isinstance(v, tuple):
@@ -478,10 +581,13 @@ class Filler:
             raise Gap(f"$<{name}>")
         if depth > 4:
             raise Gap("$< (too deep)")
+        return self._plain(sid, expr, depth + 1)
+
+    def _plain(self, sid, text, depth):
         gaps = []
         self.plain += 1
         try:
-            text = self._text(sid, expr, gaps, depth + 1).strip()
+            text = self._text(sid, text, gaps, depth).strip()
         finally:
             self.plain -= 1
         if gaps:
@@ -489,28 +595,99 @@ class Filler:
         try:
             return float(text)
         except ValueError:
-            return self.evaluate(sid, text, depth + 1)
+            return self.evaluate(sid, text, depth)
+
+    def named(self, sid, name, depth):
+        if not self.marking:
+            return self.variable(sid, name, depth)
+        held = (self.spells.variables.get(sid) or {}).get(name)
+        if held is None:
+            raise Gap(f"$<{name}>")
+        if depth > 4:
+            raise Gap("$< (too deep)")
+        return self._held(sid, held.strip(), depth + 1)
+
+    def _held(self, sid, text, depth):
+        if depth > 8:
+            raise Gap("$< (too deep)")
+        if text.startswith("$?"):
+            conds, branches, j = choice_parts(text, 1)
+            talents = [self.talent_cond(c) for c in conds]
+            if j == len(text) and talents and all(talents):
+                try:
+                    got = self._held(sid, branches[-1].strip(), depth + 1)
+                    for (talent, n), b in reversed(list(zip(talents, branches))):
+                        v = self._held(sid, b.strip(), depth + 1)
+                        term = lambda x: f"({x.expr})" if isinstance(x, Sym) else lit(x)
+                        got = Sym(f"cond(gte(R{talent}, {n}), {term(v)}, {term(got)})", now_of(got))
+                    return got
+                except Gap:
+                    pass
+        elif text.startswith("${") and matching(text, 1, "{", "}") == len(text) - 1:
+            return self.sum_of(sid, text[2:-1], depth)
+        return self._plain(sid, text, depth)
+
+    def _terms(self, sid, expr, depth):
+        src = expr.replace("$*", "*")
+        sym, now, at = [], [], 0
+        depends = stats = False
+        named = self.spells.variables.get(sid) or {}
+        for m in re.finditer(r"\$<\w+>|\$(\d*)([a-zA-Z]+)(\d*)", src):
+            sym.append(src[at:m.start()])
+            now.append(src[at:m.start()])
+            at = m.end()
+            if m[0].startswith("$<"):
+                v = self.named(sid, m[0][2:-1], depth) if m[0][2:-1] in named else 1.0
+            else:
+                spell, letters, idx = m[1], LONG_CODES.get(m[2], m[2]), m[3]
+                if letters in STAT_WORDS and not spell and not idx:
+                    depends = stats = True
+                    sym.append(letters)
+                    now.append(letters)
+                    continue
+                if len(letters) > 1:
+                    if m.end() < len(src) and src[m.end()] == "(" and letters in FUNCS and not idx:
+                        sym.append(letters)
+                        now.append(letters)
+                        continue
+                    if letters != "proccooldown":
+                        raise Gap(f"${letters}")
+                    v = self.proc_cooldown(sid)
+                else:
+                    v = self.value(int(spell) if spell else sid, letters, int(idx) if idx else None)
+                    if isinstance(v, tuple) and v and v[0] == "duration":
+                        v = v[1] / 1000
+                    elif isinstance(v, tuple):
+                        v = v[0]
+            if isinstance(v, Sym):
+                depends = True
+                stats = stats or v.now is None
+                sym.append(f"({v.expr})")
+                now.append(f"({lit(v.now)})" if v.now is not None else "0")
+            else:
+                sym.append(lit(v))
+                now.append(lit(v))
+        sym.append(src[at:])
+        now.append(src[at:])
+        functions = r"(?<![_A-Za-z])(cond|gte|gt|lte|lt|eq|max|min|floor|ceil|abs|round|clamp)\("
+        return "".join(sym), re.sub(functions, r"_\1(", "".join(now)), depends, stats
+
+    def sum_of(self, sid, expr, depth):
+        sym, now, depends, stats = self._terms(sid, expr, depth)
+        if not depends:
+            return self._run(now)
+        if stats:
+            self._run(re.sub(r"(?<![_A-Za-z])(?:" + "|".join(STAT_WORDS) + r")(?![A-Za-z\d])", "1", now))
+        return Sym(sym, None if stats else self._run(now))
 
     def evaluate(self, sid, expr, depth=0):
-        def sub(m):
-            if m[0].startswith("$<"):
-                return repr(float(self.variable(sid, m[0][2:-1], depth)))
-            spell, letters, idx = m[1], LONG_CODES.get(m[2], m[2]), m[3]
-            if len(letters) > 1:
-                if m.end() < len(m.string) and m.string[m.end()] == "(" and letters in FUNCS and not idx:
-                    return f"_{letters}"
-                if letters == "proccooldown":
-                    return repr(float(self.proc_cooldown(sid)))
-                raise Gap(f"${letters}")
-            v = self.value(int(spell) if spell else sid, letters, int(idx) if idx else None)
-            if isinstance(v, tuple) and v and v[0] == "duration":
-                v = v[1] / 1000
-            elif isinstance(v, tuple):
-                v = v[0]
-            return repr(float(v))
+        _, now, _, stats = self._terms(sid, expr, depth)
+        if stats:
+            raise Gap("$" + STAT_TERM.search(expr)[0][1:] if STAT_TERM.search(expr) else "${} (over you)")
+        return self._run(now)
 
-        clean = re.sub(r"\$<\w+>|\$(\d*)([a-zA-Z]+)(\d*)", sub, expr.replace("$*", "*"))
-        clean = re.sub(r"(?<![_a-z])(cond|gte|gt|lte|lt|eq|max|min|floor|ceil|abs|round|clamp)\(", r"_\1(", clean)
+    @staticmethod
+    def _run(clean):
         if re.search(r"[^\d\s.+\-*/(),_a-z]", clean) or re.search(r"[a-z]", re.sub(r"_[a-z]+\(", "(", clean)):
             raise Gap("${} (unread)")
         try:
@@ -519,8 +696,32 @@ class Filler:
             raise Gap("${} (unread)")
 
 
+def choice_parts(text, i):
+    j = i
+    branches, conds = [], []
+    while j < len(text) and text[j] == "?":
+        k = text.find("[", j)
+        if k < 0:
+            raise Gap("$?")
+        conds.append(text[j + 1:k])
+        end = matching(text, k, "[", "]")
+        branches.append(text[k + 1:end])
+        j = end + 1
+    if j < len(text) and text[j] == "[":
+        end = matching(text, j, "[", "]")
+        branches.append(text[j + 1:end])
+        j = end + 1
+    else:
+        branches.append("")
+    return conds, branches, j
+
+
 def expr_number(v):
     return f"{abs(v):.4f}".rstrip("0").rstrip(".")
+
+
+def sum_text(v, decimals=None):
+    return fmt(abs(v), decimals) if decimals is not None else str(abs(round_half(v)))
 
 
 def round_half(v):

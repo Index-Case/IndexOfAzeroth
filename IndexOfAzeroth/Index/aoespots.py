@@ -35,12 +35,12 @@ def held(kept):
 
 
 def judged(abilities, creature, row):
-    a = abilities.get(creature)
-    if a is not None:
-        if a.get("caster") is None:
-            return UNKNOWN
-        return FAILS if a["caster"] or a.get("control") else CLEAN
-    return FAILS if row is not None and layers.aoe_poor(row) else CLEAN
+    a = abilities.get(creature) or {}
+    caster = a["caster"] if "caster" in a else row is not None and layers.is_caster(row)
+    ranged = a.get("ranged")
+    if caster or a.get("control") or ranged:
+        return FAILS
+    return UNKNOWN if caster is None or ranged is None else CLEAN
 
 
 def pack_verdicts(abilities, mobs, near, at):

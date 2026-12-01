@@ -19,7 +19,12 @@ function weatherHere(status, state, live, maps) {
   return { kind, strength: Math.max(0, Math.min(1, n.weatherStrength / 1000)), zone };
 }
 
-const WEATHER_LOOKS = { rain: { rain: true }, other: { rain: false } };
+const WEATHER_LOOKS = {
+  rain: { rain: true, dark: true, clouds: true },
+  snow: { rain: true, dark: false, clouds: false,
+    fall: { life: 1.8, blur: [2, 3, 4.5], colour: "light-snow" }, haze: { most: 0.16, even: 0.55, colour: "light-snow-haze" } },
+  other: { rain: false, dark: true, clouds: true },
+};
 const WEATHER_MASK = { feather: 200, scale: 0.25, cover: 0.6, band: 0.15 };
 
 function weatherCover(share) {
@@ -138,9 +143,10 @@ class LandWeather {
     const look = weather && WEATHER_LOOKS[weather.kind];
     if (!look || !view || !mask) return this.clear();
     if (weather.fading) gate = 0;
-    this.job = { strength: weather.strength, mul: tone ? tone.mul : [1, 1, 1] };
-    this.storm.see({ ...view, level: 1, any: true, maelstrom: null, strength: weather.strength, dark: tone ? tone.none : 1,
-      gate, lightning: false, rain: look.rain, mask });
+    this.job = { strength: weather.strength, mul: !look.dark ? null : tone ? tone.mul : [1, 1, 1] };
+    this.storm.see({ ...view, level: 1, any: look.clouds, maelstrom: null, strength: weather.strength,
+      dark: !look.dark ? 0 : tone ? tone.none : 1, gate, lightning: false, rain: look.rain, clouds: look.clouds,
+      fall: look.fall, haze: look.haze, mask });
   }
 
   held(weather) {
@@ -165,6 +171,7 @@ class LandWeather {
     if (!j || !mask) return false;
     const m = mask.canvas, [x0, y0, x1, y1] = mask.box, sx = m.width / ctx.canvas.width, sy = m.height / ctx.canvas.height;
     if (!(x1 > x0 && y1 > y0)) return false;
+    if (!j.mul) return this.storm.draw(ctx, now, dpr);
     if (!this.tinted || this.tinted.width !== m.width || this.tinted.height !== m.height) this.tinted = this.canvas(m.width, m.height);
     const t = this.tinted.getContext("2d");
     t.globalCompositeOperation = "copy";

@@ -3,7 +3,7 @@
 
 const SEA = { side: 129, version: 3, header: 8, far: 9, scale: 1, fps: 30, open: 2000, cut: 40, travel: [0.3, 30], force: 3.5, eye: 1.1, eyeShift: [-0.24, -0.12],
   fft: { n: 128, sizes: [251.3, 37.7, 7.13], turns: [0, 1.13, 2.41], offsets: [[0, 0], [0.37, 0.71], [0.83, 0.19]], shortest: [9.4, 1.78, 0.25] },
-  g: 9.81 / 0.9144, choppy: 1.15, groundPx: 1024, groundUntil: 1.2 };
+  g: 9.81 / 0.9144, choppy: 1.15, groundPx: 1024, groundUntil: 1.2, keep: 400 };
 
 function decodeSea(buf) {
   if (!buf || buf.byteLength < SEA.header) return null;
@@ -1782,11 +1782,13 @@ class Sea {
 
   want(instance, key, store = "sea") {
     const { url, files, decode } = SEA_STORES[store], id = `${instance}/${key}`, file = `${url}/${id}.bin`, kept = this[files];
-    if (kept.has(id) || this.asked.has(file)) return;
+    if (kept.has(id)) { const f = kept.get(id); kept.delete(id); kept.set(id, f); return; }
+    if (this.asked.has(file)) return;
     this.asked.add(file);
     Promise.resolve(this.bytes(file)).then((buf) => decode(buf), () => null).then((got) => {
       this.asked.delete(file);
       kept.set(id, got);
+      if (kept.size > (this.keepMost || SEA.keep)) kept.delete(kept.keys().next().value);
       this.drawn();
     });
   }
@@ -1865,6 +1867,7 @@ class Sea {
     this.fps = open ? SEA.fps : MAELSTROM.fps;
     const gl = this.gl, S = SEA.side, most = this.most;
     const boxes = open ? parts.map((g) => seaBox(corners.map((p) => placedAt(g.place, p)), tileYards)) : [];
+    this.keepMost = Math.max(SEA.keep, boxes.reduce((n, [c0, r0, c1, r1]) => n + (c1 - c0 + 1) * (r1 - r0 + 1), 0) + 1);
     if (open && !this.layoutSlots(parts.map((g) => g.instance), boxes)) return false;
     const { kx, ky } = this.atlas;
     const G = SEA.groundPx, close = ypx <= SEA.groundUntil && kx * G <= most && ky * G <= most;

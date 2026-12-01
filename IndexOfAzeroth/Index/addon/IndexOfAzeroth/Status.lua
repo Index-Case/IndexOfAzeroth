@@ -41,6 +41,7 @@ local N = {
   fireDamage = 120, frostDamage = 121, shadowDamage = 122, arcaneDamage = 123,
   meleeCrit = 124,
   weatherKind = 125, weatherStrength = 126, weatherMap = 127,
+  trivialRange = 128, trivialRangeScaling = 129,
 }
 local S = { bind = 1, repName = 2, petLoyalty = 3, ammoName = 4, demon = 5, faction = 6, petDiet = 7, ammoBetter = 8,
   talentRead = 9,
@@ -1216,6 +1217,17 @@ local function WeatherNumbers(nums)
   nums.weatherStrength = math.floor(weather.strength * 1000 + 0.5)
 end
 
+local trivial = {}
+local function TrivialNumbers(nums)
+  local level = PlainNumber(Call(UnitLevel, "player"))
+  if level and (level ~= trivial.level or not trivial.plain or not trivial.scaling) then
+    trivial.level = level
+    trivial.plain = PlainNumber(Call(UnitQuestTrivialLevelRange, "player"))
+    trivial.scaling = PlainNumber(Call(UnitQuestTrivialLevelRangeScaling, "player"))
+  end
+  nums.trivialRange, nums.trivialRangeScaling = trivial.plain, trivial.scaling
+end
+
 function ns.CollectStatus()
   if bags.dirty then bags.dirty = false; ScanBags() end
   local _, _, classID = UnitClass("player")
@@ -1231,6 +1243,7 @@ function ns.CollectStatus()
   nums.lineFormat = ns.LINE_FORMAT or 0
   local cap = PlainNumber(Call(GetMaxPlayerLevel))
   if cap and cap > 0 then nums.maxLevel = cap end
+  TrivialNumbers(nums)
   local guide = ns.GuideInfo and ns.GuideInfo()
   if guide then
     local done = ns.GuideProgress()

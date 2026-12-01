@@ -569,7 +569,7 @@ def add_placements(body, corner, seen, out):
         ox, oy = (corner - pz, corner - px) if corner else (-pz, -px)
         (x1, _, z1), (x2, _, z2) = m[8:11], m[11:14]
         box = (min(corner - z1, corner - z2), max(corner - z1, corner - z2), min(corner - x1, corner - x2), max(corner - x1, corner - x2))
-        out.append((m[0], ox, oy, py, m[6], m[1], box))
+        out.append((m[0], ox, oy, py, m[6], m[1], box, m[15]))
 
 
 def map_file(map_row, version):

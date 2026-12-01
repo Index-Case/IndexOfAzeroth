@@ -1,0 +1,6 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+name = Performance
+drag-quality = Smooth map dragging
+drag-quality.text = While you drag or zoom the map and it starts to stutter, the map is drawn simpler until you let go: first without light and shadows, then at a lower resolution, then without trees and names. With this off, the map keeps its full look and can stutter while you drag it.

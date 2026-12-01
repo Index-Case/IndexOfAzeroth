@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: quest, zone, name, spells, level, n, done, total
+# placeholders: quest, zone, name, spells, level, n, done, total, colour, xp, levels
 
 title = Quests and Professions
 
@@ -66,6 +66,17 @@ zones.quests.one = {n} quest
 zones.missing = {n} no data yet
 zones.missing.tip = Forever added {n} quests to {zone} with no information on them yet. The zone epic leaves those quests out. When a quest giver offers one in game, the addon takes it
 zones.missing.tip.one = Forever added {n} quest to {zone} with no information on them yet. The zone epic leaves that quest out. When a quest giver offers one in game, the addon takes it
+zones.xp.head = The quests you have left in {zone} give you this XP at your level. A level here is the XP your current level takes.
+zones.xp.total = All quests: {xp} XP
+zones.xp.total.levels = All quests: {xp} XP, {levels} levels
+zones.xp.ticked = Quests in the ticked colours: {xp} XP
+zones.xp.ticked.levels = Quests in the ticked colours: {xp} XP, {levels} levels
+zones.xp.colour = {colour} quests: {xp} XP
+zones.xp.colour.levels = {colour} quests: {xp} XP, {levels} levels
+zones.xpgaps = {n} quests with no known XP
+zones.xpgaps.one = {n} quest with no known XP
+zones.xpgaps.tip = The Index has no XP figure or no level for {n} quests you have left in {zone}. The XP bar under {zone} leaves those quests out.
+zones.xpgaps.tip.one = The Index has no XP figure or no level for {n} quest you have left in {zone}. The XP bar under {zone} leaves that quest out.
 zones.find = Find a zone
 zones.none = No zone has quests for you.
 zones.zone = the zone

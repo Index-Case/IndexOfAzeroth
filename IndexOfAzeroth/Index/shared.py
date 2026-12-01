@@ -1171,6 +1171,8 @@ class Shared:
                         "mode": meta.get("mode"), "rating": meta.get("rating"), "reasons": meta.get("reasons"), "written": version,
                         "fresh": meta.get("fresh"),
                         "questLevels": meta.get("questLevels") or None,
+                        "questColours": meta.get("questColours") or None,
+                        "dungeonsOut": meta.get("dungeonsOut") or None,
                         "craft": meta.get("craft") or None,
                         "maybe": meta.get("maybe") or None,
                         "next": meta.get("next") or None,
@@ -1366,7 +1368,8 @@ class Shared:
         return {"version": d.get("version"), "working": self.working, "key": epic.get("key"), "name": epic.get("name"),
                 "plan": epic.get("plan"), "char": epic.get("char"), "anchor": epic.get("anchor"),
                 "anchorIndoors": epic.get("anchorIndoors"), "mode": epic.get("mode"),
-                "questLevels": epic.get("questLevels"),
+                "questLevels": epic.get("questLevels"), "questColours": epic.get("questColours"),
+                "dungeonsOut": epic.get("dungeonsOut"),
                 "rating": epic.get("rating"), "reasons": epic.get("reasons"), "against": epic.get("against"),
                 "written": epic.get("written"), "fresh": epic.get("fresh"), "start": self.run_start, "unbuilt": epic.get("unbuilt"), "progress": self.progress_now(),
                 "closed": epic.get("closed"), "opened": epic.get("opened"), "broke": self.broke,
@@ -1377,7 +1380,8 @@ class Shared:
 
     def aside_brief(self):
         epic = ((self.aside or {}).get("data") or {}).get("epic") or {}
-        return {**{k: epic.get(k) for k in ("key", "name", "char", "anchor", "anchorIndoors", "mode", "questLevels")},
+        return {**{k: epic.get(k) for k in ("key", "name", "char", "anchor", "anchorIndoors", "mode", "questLevels",
+                                            "questColours", "dungeonsOut")},
                 "left": len(epic.get("steps") or ())} if epic.get("key") else None
 
     def snapshot(self, version=None):

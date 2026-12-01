@@ -17,9 +17,15 @@ function html(strings, ...parts) {
 }
 const num = (n) => Math.round(n).toLocaleString("en-US");
 const andList = (names, and = "and") => (names.length > 1 ? `${names.slice(0, -1).join(", ")} ${and} ${names[names.length - 1]}` : names[0] || "");
+let NAMED_WORDS;
 const planReasons = (reasons) => {
-  const verbs = reasons.filter((r) => /^[a-z]/.test(r)), whole = reasons.filter((r) => !/^[a-z]/.test(r));
-  return [...whole, ...(verbs.length ? [word("page.format.reasons", { reasons: andList(verbs) })] : [])].join(". ");
+  NAMED_WORDS ??= wordsOf("page.format.reason");
+  const named = reasons.filter((r) => typeof r !== "string");
+  const count = (r) => fillWords(NAMED_WORDS[r.names.length === 1 ? `${r.say}.one` : r.say], { n: r.names.length });
+  const said = reasons.map((r) => (named.includes(r) ? count(r) : r));
+  const verbs = said.filter((r) => /^[a-z]/.test(r)), whole = said.filter((r) => !/^[a-z]/.test(r));
+  return { text: [...whole, ...(verbs.length ? [word("page.format.reasons", { reasons: andList(verbs) })] : [])].join(". "),
+           tip: named.map((r) => [NAMED_WORDS[`${r.say}.tip`], ...r.names].join("\n")).join("\n\n") };
 };
 const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
 function mobLevelText(levels, mob) {

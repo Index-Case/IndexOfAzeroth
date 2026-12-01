@@ -131,10 +131,11 @@ class Dungeons:
             if h:
                 f["high"] = {"world": h["world"], "v": maps.get("built", ""), "picture": str(f["instance"])}
         self.levels(high, maps.get("built", ""))
+        self.renders(load_json(mainstores.standing(os.path.join(ROOT, "data", "dungeonrender", "index.json")), {}).get("renders") or {})
         baked = load_json(mainstores.standing(os.path.join(ROOT, "data", "dungeonbake.json")), {"floors": {}})
         for f in self.floors.values():
             b = (baked.get("floors") or {}).get(str(f["instance"]))
-            if f.get("tilesOnly") and f.get("level") != "below" and b and b.get("outdoors"):
+            if f.get("tilesOnly") and b and b.get("outdoors"):
                 f["baked"] = {"world": b["world"], "v": b["print"]}
         self.by_key = {d["key"]: d for d in self.list}
         self.listing = {}
@@ -166,36 +167,43 @@ class Dungeons:
     def levels(self, high, built):
         approved, recorded = dungeon_levels.approved(), boss_levels()
         for fid, f in list(self.floors.items()):
-            levels = [] if f.get("tilesOnly") or f["instance"] not in approved else sorted(
-                (k for k in high if k.startswith(f"{f['instance']}-level")), key=lambda k: int(k.rsplit("level", 1)[1]))
-            if len(levels) > 1:
+            inst = f["instance"]
+            keys = sorted((k for k in high if k.startswith(f"{inst}-level")), key=lambda k: int(k.rsplit("level", 1)[1]))
+            if len(keys) < 2 or (not f.get("tilesOnly") and inst not in approved):
+                continue
+            ground = bool(high[keys[0]].get("ground")) and bool(f.get("tilesOnly"))
+            if f.get("tilesOnly"):
+                if ground and not any(played_below(d, [b for k in keys[1:] for b in high[k].get("boxes") or ()], recorded)
+                                      for d in self.list if fid in d.get("floors", [])):
+                    f["high"] = {"world": high[keys[0]]["world"], "v": built, "picture": keys[0]}
+                    continue
+                parts = [fid] + [f"{fid}-{k.split('-', 1)[1]}" for k in keys[1:]]
+            else:
                 f.update(name=words.say("page.dungeon.level.whole"))
-                parts = [f"{fid}-{k.split('-', 1)[1]}" for k in levels]
-                for n, (part, k) in enumerate(zip(parts, levels), 1):
-                    self.floors[part] = {**f, "name": words.say("page.dungeon.level.number", {"n": n}), "level": "rooms",
-                                         "of": fid, "boxes": high[k]["boxes"],
-                                         "high": {"world": high[k]["world"], "v": built, "picture": k}}
-                for d in self.list:
-                    if fid in d.get("floors", []):
-                        d["floors"] = [x for g in d["floors"] for x in ((g, *parts) if g == fid else (g,))]
-                continue
-            below = f.get("tilesOnly") and high.get(f"{f['instance']}-below")
-            if not below:
-                continue
-            surface = high.get(f"{f['instance']}-surface")
-            f.pop("high", None)
-            if surface:
-                f["high"] = {"world": surface["world"], "v": built, "picture": f"{f['instance']}-surface"}
-            if not any(played_below(d, below["boxes"], recorded) for d in self.list if fid in d.get("floors", [])):
-                continue
-            f.update(name=words.say("page.dungeon.level.surface"), level="surface")
-            under = f"{fid}-below"
-            self.floors[under] = {**f, "name": words.say("page.dungeon.level.below"), "level": "below",
-                                  "boxes": below["boxes"],
-                                  "high": {"world": below["world"], "v": built, "picture": f"{f['instance']}-below"}}
+                parts = [f"{fid}-{k.split('-', 1)[1]}" for k in keys]
+            for n, (part, k) in enumerate(zip(parts, keys), 1):
+                top = n == 1 and ground
+                level = {k2: v for k2, v in f.items() if k2 != "tilesOnly"}
+                self.floors[part] = {**level, **({"tilesOnly": True} if top else {}),
+                                     "name": words.say("page.dungeon.level.surface") if top else words.say("page.dungeon.level.number", {"n": n}),
+                                     "level": n, "of": fid, **({"boxes": high[k]["boxes"]} if high[k].get("boxes") else {}),
+                                     "high": {"world": high[k]["world"], "v": built, "picture": k}}
+                if not high[k].get("boxes"):
+                    self.floors[part].pop("boxes", None)
             for d in self.list:
                 if fid in d.get("floors", []):
-                    d["floors"] = [x for g in d["floors"] for x in ((g, under) if g == fid else (g,))]
+                    d["floors"] = [x for g in d["floors"] for x in ((g, *[p for p in parts if p != g]) if g == fid else (g,))]
+
+    def renders(self, renders):
+        by_level = {(e["instance"], e.get("level", 1)): (rid, e) for rid, e in renders.items() if e.get("keys")}
+        for f in self.floors.values():
+            if not (f.get("of") or f.get("tilesOnly")):
+                continue
+            rid, entry = by_level.get((f["instance"], f.get("level", 1)), (None, None))
+            if rid:
+                f["render"] = {"id": rid, "picture": entry.get("picture", "jpg"),
+                               **({"on": entry["on"]} if entry.get("on") is not None else {"void": entry.get("void")}),
+                               **({"place": entry["place"]} if entry.get("place") else {})}
 
 
     def place_of(self, zone):

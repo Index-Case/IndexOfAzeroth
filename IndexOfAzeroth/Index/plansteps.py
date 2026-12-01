@@ -111,6 +111,38 @@ def tie_to(step):
     return [code, ids[0]] if ids and code and code != "S" else None
 
 
+OTHER_WORK = ("dungeon", "grind")
+
+
+def other_work(step, quest):
+    return step.get("kind") in OTHER_WORK or bool(step.get("grind")) or \
+        step.get("kind") == "objective" and step.get("quest") != quest
+
+
+def stretches(steps):
+    out = {}
+    for k, s in enumerate(steps):
+        if s.get("kind") == "objective" and s.get("quest") is not None:
+            out[s["quest"]] = (out.get(s["quest"], (k,))[0], k)
+    return out
+
+
+def split_work(steps, spans=None, begun=()):
+    spans = stretches(steps) if spans is None else spans
+    return {q for q, (a, b) in spans.items() if b > a and any(other_work(s, q) for s in steps[a + 1:b + 1])} | \
+        {q for q in begun if q in spans and any(other_work(s, q) for s in steps[:spans[q][1] + 1])}
+
+
+def work_places(steps, step):
+    mine = step.get("quest") if step.get("kind") == "objective" else None
+    if mine is None and not other_work(step, None):
+        return lambda i: True
+    spans = stretches(steps)
+    broken, own = split_work(steps, spans), spans.get(mine) if mine is not None else None
+    holes = [(a, b) for q, (a, b) in spans.items() if q != mine and b > a and q not in broken]
+    return lambda i: (own is None or own[0] <= i <= own[1] + 1) and not any(a < i <= b for a, b in holes)
+
+
 def timed_runs(steps):
     out, start = set(), {}
     for k, s in enumerate(steps):
@@ -131,22 +163,22 @@ def leg(gap, a, b, held=None):
     return gap(a, b) if held is None else gap(a, b, held)
 
 
-def detour(prev, at, nxt, gap=gap, held=None, then=None):
+def detour(prev, at, nxt, gap=gap, held=None, then=None, out=None):
     then = held if then is None else then
-    return leg(gap, prev, at, held) + (leg(gap, at, nxt, then) - leg(gap, prev, nxt, held) if nxt else 0.0)
+    return leg(gap, prev, at, held) + (leg(gap, out or at, nxt, then) - leg(gap, prev, nxt, held) if nxt else 0.0)
 
 
 def held_at(held, i):
     return held[max(0, min(i, len(held) - 1))] if held else None
 
 
-def added(steps, i, at, start, spot_of=spot, gap=gap, held=None, then=None):
+def added(steps, i, at, start, spot_of=spot, gap=gap, held=None, then=None, out=None):
     prev, nxt = around(steps, i, start, spot_of)
     h = held_at(held, i)
-    return detour(prev, at, nxt, gap, h, then(h, 0) if then else None)
+    return detour(prev, at, nxt, gap, h, then(h, 0) if then else None, out)
 
 
-def cheapest(steps, spots, lo, hi, start, spot_of=spot, gap=gap, ok=None, held=None, then=None):
+def cheapest(steps, spots, lo, hi, start, spot_of=spot, gap=gap, ok=None, held=None, then=None, outs=None, inner=None):
     best, n = None, len(steps)
     walking = 0 <= lo <= n
     prev, j = (around(steps, lo, start, spot_of)[0] if walking else start), lo
@@ -164,7 +196,8 @@ def cheapest(steps, spots, lo, hi, start, spot_of=spot, gap=gap, ok=None, held=N
         for k, at in enumerate(spots):
             if ok and not ok(i, k):
                 continue
-            c = detour(back, at, nxt, gap, h, then(h, k) if then else None)
+            c = detour(back, at, nxt, gap, h, then(h, k) if then else None, outs[k] if outs else None) + \
+                (inner[k] if inner else 0.0)
             if best is None or c < best[0] - TIE:
                 best = (c, i, k)
     return best

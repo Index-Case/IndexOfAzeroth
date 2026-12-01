@@ -9,8 +9,8 @@ const STORM = { from: 0.8, share: 0.5, grid: [12, 7], dark: 0.6, cloudDark: 0.55
   flash: { chunk: 8, quiet: 1.05, short: [0.2, 0.45], long: [0.9, 3.2], burst: 0.35, most: 3, length: 0.2, peak: 0.06, elevation: 68,
     glint: 1.5, fps: 30, apart: Math.PI / 3, side: { soft: 6, bulk: 8, even: 0.5, more: 0.5 } },
   rain: { most: 0.6, cell: 120, per: 54, life: 1.2, deep: 2.5, near: 0.08, trail: 0.06, wander: 0.04,
-    longest: 0.3, least: 4, shift: 0.25, gust: 30, rings: [0.45, 0.8], blur: [1, 2, 3.2], fade: [1, 0.55, 0.3] },
-  haze: { most: 0.12, side: 32, cell: 40, drift: 1 },
+    longest: 0.3, least: 4, shift: 0.25, gust: 30, rings: [0.45, 0.8], blur: [1, 2, 3.2], fade: [1, 0.55, 0.3], colour: "light-rain" },
+  haze: { most: 0.12, side: 32, cell: 40, drift: 1, even: 0, colour: "light-haze" },
   shade: { most: 0.06, steps: 2 } };
 const STORM_SCREEN = [3840, 2160];
 const STORM_CORNERS = ["top_left", "top_right", "bottom_left", "bottom_right"];
@@ -220,7 +220,7 @@ function stormDrop(q, share, at, R, gust = 0, aim = [0, 0], r = STORM.rain) {
   return { x0, y0, x1: x0 + (sx / far) * len, y1: y0 + (sy / far) * len, strength: Math.min(1, share * 20, (1 - share) * 10) * (1 - 0.4 * share) };
 }
 function stormHaze(h = STORM.haze) {
-  const S = h.side, rand = stormRand(37), v = Array.from({ length: S * S }, () => rand()), rgb = tintRgb("light-haze");
+  const S = h.side, rand = stormRand(37), v = Array.from({ length: S * S }, () => rand()), rgb = tintRgb(h.colour);
   let cur = v;
   for (let pass = 0; pass < 3; pass++) {
     cur = cur.map((_, i) => {
@@ -233,7 +233,7 @@ function stormHaze(h = STORM.haze) {
   const lo = Math.min(...cur), hi = Math.max(...cur), out = new Uint8ClampedArray(S * S * 4);
   cur.forEach((c, i) => {
     out.set(rgb, i * 4);
-    out[i * 4 + 3] = (255 * (c - lo)) / Math.max(hi - lo, 1e-9);
+    out[i * 4 + 3] = 255 * (h.even + ((1 - h.even) * (c - lo)) / Math.max(hi - lo, 1e-9));
   });
   return out;
 }
@@ -257,7 +257,7 @@ class Storm {
     this.pics = new Map();
     this.heights = new Map();
     this.lit = { id: null, sides: new Map() };
-    this.hazeTile = null;
+    this.hazeTiles = new Map();
     this.hazeSheet = null;
     this.view = null;
     this.shown = 0;
@@ -374,7 +374,7 @@ class Storm {
     if (v.lightning !== false && stormLightning(this.level) && this.zoomIn > 0) {
       due.push(this.flash(now).k > 0 ? now + 1000 / STORM.flash.fps : stormFlashNext(now / 1000) * 1000);
     }
-    if (showing && this.list) due.push(now + 1000 / STORM.fps);
+    if (showing && (this.list || v.clouds === false)) due.push(now + 1000 / STORM.fps);
     if (v.maelstrom && stormFar(v.ypx) > 0 && this.list) due.push(now + 1000 / STORM.swirl.fps);
     return due.length ? Math.min(...due) : null;
   }
@@ -416,8 +416,9 @@ class Storm {
       ctx.fillRect(0, 0, v.width, v.height);
     }
     if (weather >= 0.002) {
-      this.drawHaze(ctx, v, weather * STORM.haze.most, now);
-      if (v.rain !== false) this.drawRain(ctx, v, weather * STORM.rain.most, now);
+      const haze = v.haze ? { ...STORM.haze, ...v.haze } : STORM.haze, fall = v.fall ? { ...STORM.rain, ...v.fall } : STORM.rain;
+      this.drawHaze(ctx, v, weather * haze.most, now, haze);
+      if (v.rain !== false) this.drawRain(ctx, v, weather * fall.most, now, fall);
     }
     const lit = stormLayerLight(stormCloudLight(on ? level : 0, v.night, v.keep, zoomIn));
     const L = lit ? this.layerFor(ctx.canvas.width, ctx.canvas.height) : null, g = L ? L.getContext("2d") : ctx;
@@ -431,7 +432,7 @@ class Storm {
     }
     this.sides = [];
     if (far > 0) this.drawSwirl(g, v, far, now);
-    if (near >= 0.002) {
+    if (near >= 0.002 && v.clouds !== false) {
       this.drawRoam(g, v, near, now, dt);
       if (!v.still) this.drawDrift(g, v, near, now);
       this.drawCorners(g, v, near, now);
@@ -480,19 +481,21 @@ class Storm {
     return this.layer;
   }
 
-  drawHaze(ctx, v, strength, now) {
-    const h = STORM.haze;
-    if (!this.hazeTile) {
-      this.hazeTile = this.canvas(h.side, h.side);
-      const g = this.hazeTile.getContext("2d"), img = g.createImageData(h.side, h.side);
-      img.data.set(stormHaze());
+  drawHaze(ctx, v, strength, now, h = STORM.haze) {
+    const key = `${h.colour}|${h.even}|${h.side}`;
+    let tile = this.hazeTiles.get(key);
+    if (!tile) {
+      tile = this.canvas(h.side, h.side);
+      const g = tile.getContext("2d"), img = g.createImageData(h.side, h.side);
+      img.data.set(stormHaze(h));
       g.putImageData(img, 0, 0);
+      this.hazeTiles.set(key, tile);
     }
     const cw = Math.ceil(v.width / h.cell) + 2, ch = Math.ceil(v.height / h.cell) + 2;
     if (!this.hazeSheet || this.hazeSheet.width !== cw || this.hazeSheet.height !== ch) this.hazeSheet = this.canvas(cw, ch);
     const g = this.hazeSheet.getContext("2d"), way = stormScreenWay(v.frame, v.wind);
     const go = (h.drift * Math.max(STORM.drift.least, v.windYards / v.ypx) * now) / 1000 / h.cell;
-    const pattern = g.createPattern(this.hazeTile, "repeat");
+    const pattern = g.createPattern(tile, "repeat");
     pattern.setTransform({ a: 1, b: 0, c: 0, d: 1, e: (way[0] * go) % h.side, f: (way[1] * go) % h.side });
     g.clearRect(0, 0, cw, ch);
     g.fillStyle = pattern;
@@ -503,17 +506,17 @@ class Storm {
     ctx.globalAlpha = 1;
   }
 
-  drawRain(ctx, v, strength, now) {
-    const r = STORM.rain, at = stormRainPoint(v.width, v.height, stormScreenWay(v.frame, v.wind), v.windYards);
+  drawRain(ctx, v, strength, now, r = STORM.rain) {
+    const at = stormRainPoint(v.width, v.height, stormScreenWay(v.frame, v.wind), v.windYards, r);
     const R = Math.hypot(v.width / 2, v.height / 2), bands = r.blur.map(() => [[], [], []]), gust = Math.min(1, v.windYards / r.gust);
-    for (const spot of stormRainSpots(v.frame, v.width, v.height, v.ypx, now / 1000)) {
-      const d = stormDrop(spot.q, spot.share, at, R, gust, spot.aim);
+    for (const spot of stormRainSpots(v.frame, v.width, v.height, v.ypx, now / 1000, r)) {
+      const d = stormDrop(spot.q, spot.share, at, R, gust, spot.aim, r);
       if (d.x0 < 0 || d.y0 < 0 || d.x0 > v.width || d.y0 > v.height) continue;
       const far = Math.hypot(d.x0 - at[0], d.y0 - at[1]) / R, ring = far < r.rings[0] ? 0 : far < r.rings[1] ? 1 : 2;
       bands[ring][Math.min(2, Math.floor(d.strength * 3))].push(d);
     }
     ctx.lineCap = "round";
-    ctx.strokeStyle = tint("light-rain");
+    ctx.strokeStyle = tint(r.colour);
     bands.forEach((ring, j) => ring.forEach((band, k) => {
       ctx.globalAlpha = (strength * r.fade[j] * (k + 1)) / 3;
       ctx.lineWidth = r.blur[j];

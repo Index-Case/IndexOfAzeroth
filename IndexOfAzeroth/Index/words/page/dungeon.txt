@@ -51,6 +51,5 @@ cap.wait = The next one frees up in {min} min
 cap.one-more = One more new instance, then wait. The oldest frees up in {min} min
 
 level.surface = Surface
-level.below = Below ground
 level.whole = Whole dungeon
 level.number = Level {n}

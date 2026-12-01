@@ -443,8 +443,8 @@ function mapHtml(d) {
   jr.floor = Math.min(jr.floor, floors.length - 1);
   const f = floors[jr.floor], id = d.floors[jr.floor];
   const tabs = floors.length > 1 ? `<div class="j-tabs">${floors.map((x, i) => `<button class="key small" data-floor-tab="${i}" aria-pressed="${i === jr.floor}">${esc(x.name)}</button>`).join("")}</div>` : "";
-  const mini = f.tilesOnly ? floorPicture(f) : null;
-  if (f.tilesOnly && !mini) return `<div class="j-single">${tabs}<p class="muted">${esc(word("page.journal.map.floor-none", { floor: f.name }))}</p></div>`;
+  const mini = paperless(f) ? floorPicture(f) : null;
+  if (paperless(f) && !mini) return `<div class="j-single">${tabs}<p class="muted">${esc(word("page.journal.map.floor-none", { floor: f.name }))}</p></div>`;
   const pins = d.bosses.map((b, i) => {
     const at = b.pos && onFloor(id, b.pos, d.floors, mini?.world);
     return at ? `<button class="j-pin${b.rare ? " rare" : ""}" style="left:${at[0] * 100}%;top:${at[1] * 100}%" data-pin-boss="${i}"

@@ -3,7 +3,7 @@
 
 horde = Horde
 alliance = Alliance
-side.tip = When this box is ticked, the map shows the {side}'s places. The places both factions can use always show. The character's faction is ticked each time the page opens
+side.tip = When this box is ticked, the map shows the {side}'s places and spirit healers. The places and spirit healers both factions can use always show. The Places menu and the Overlays and Loops menu share these two boxes. The character's faction is ticked each time the page opens
 
 more.class = This + lists every class. Pick a class to show that class's trainers on the map
 more.weapons = This + lists the weapon skills. Pick a weapon skill to show the weapon masters who teach it

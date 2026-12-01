@@ -151,6 +151,20 @@ function floorBoxes(id) {
   return !f ? [] : f.boxes?.length ? f.boxes : [[w.bottom, w.right, -1e6, w.top, w.left, 1e6]];
 }
 
+const PLACE_FILL = 0.9;
+function frameFloor(id) {
+  const v = app.view, info = app.maps[id], b = info?.render?.place;
+  const f = b && worldToFrac(id, { inst: info.instance, n: (b.top + b.bottom) / 2, w: (b.left + b.right) / 2 });
+  const cv = f && clearView(false), zoom = f && PLACE_FILL * fitZoom(id, b, cv);
+  if (!(zoom > 0) || !Number.isFinite(zoom)) {
+    v.zoom = 1;
+    [v.cx, v.cy] = [0.5, 0.5];
+    return;
+  }
+  v.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+  centreInClear(f, mapSize(id), cv);
+}
+
 function applyDungeon() {
   const s = app.state, inst = s?.instance;
   const d = inst?.id && dungeon.list.length ? wingHere(inst.id, s.subzone) : null;
@@ -163,7 +177,7 @@ function applyDungeon() {
   if (fresh) delete dungeon.floorPick[d.key];
   const pick = dungeon.floorPick[d.key];
   const floor = d.floors.find((id) => String(id) === pick) ?? d.floors[0];
-  if (floor !== app.dungeon?.floor) { app.view.zoom = 1; [app.view.cx, app.view.cy] = [0.5, 0.5]; }
+  const shown = floor !== app.dungeon?.floor;
   s.realMap = s.map;
   s.map = floor;
   s.pos = null;
@@ -175,6 +189,7 @@ function applyDungeon() {
     app.trail = [];
     turnOnDungeonPois();
   }
+  if (shown) frameFloor(floor);
   renderFloorKeys(d);
 }
 
@@ -197,18 +212,29 @@ function turnOnDungeonPois() {
 function renderFloorKeys(d) {
   const box = $("floorkeys");
   const wings = d ? dungeon.byInstance[d.instance] || [] : [];
-  if (!d || (d.floors.length < 2 && wings.length < 2)) {
+  const levels = d ? d.floors.filter((id) => app.maps[id]?.of) : [], floors = d ? d.floors.filter((id) => !app.maps[id]?.of) : [];
+  renderLevels(levels.length > 1 ? levels : []);
+  const switched = floors.length + (levels.length > 1 ? 1 : 0) > 1;
+  if (!d || (!switched && wings.length < 2)) {
     setHtml(box, "");
     box.hidden = true;
     return;
   }
   const wingKeys = wings.length < 2 ? "" : wings.map((w) => `<button class="key small floor" data-wing="${esc(w.key)}" aria-pressed="${w.key === d.key}"
     title="${esc(w.name)}">${esc(w.name)}</button>`).join("");
-  const keys = d.floors.length < 2 ? "" : d.floors.map((id) => `<button class="key small floor" data-floor="${id}" aria-pressed="${app.dungeon?.floor === id}"
+  const keys = !switched ? "" : floors.map((id) => `<button class="key small floor" data-floor="${id}" aria-pressed="${app.dungeon?.floor === id}"
     title="${esc(app.maps[id]?.name || id)}">${esc(app.maps[id]?.name || id)}</button>`).join("");
   setHtml(box, wingKeys + keys);
   box.hidden = false;
 }
+
+function renderLevels(ids) {
+  const box = $("levelstack");
+  setHtml(box, ids.map((id) => `<button class="key small square level" data-floor="${id}" aria-pressed="${app.dungeon?.floor === id}"
+    title="${esc(app.maps[id].name)}">${app.maps[id].level}</button>`).join(""));
+  box.hidden = !ids.length;
+}
+$("levelstack").addEventListener("click", (e) => pickFloor(e.target.closest("button[data-floor]")?.dataset.floor));
 
 function pickFloor(id) {
   if (!id || !app.dungeon) return;
@@ -244,9 +270,8 @@ function buildDungeonMenu(menu) {
 
 
 function floorMinimap(info) {
-  const h = info?.high, over = !h?.picture && info?.tilesOnly && h?.surface;
-  const picture = h?.picture ?? (h && `${info.instance}${over ? "-surface" : ""}`);
-  return picture ? { src: pictureSrc(`/dungeonmap/${picture}.png`, h.v), world: over || h.world } : null;
+  const h = info?.high, picture = h?.picture ?? (h && String(info.instance));
+  return picture ? { src: pictureSrc(`/dungeonmap/${picture}.png`, h.v), world: h.world } : null;
 }
 
 function floorPicture(info) {

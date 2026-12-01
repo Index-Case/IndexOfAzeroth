@@ -19,6 +19,8 @@ STEP = 2.0
 GROUND = "ground"
 SQUARE = 16
 HEAD = 5.0
+SHELL = 300.0
+FEWEST = 3
 
 
 def level_boxes(floor_of, level, k):
@@ -154,7 +156,13 @@ def cycle(over):
     return None
 
 
+def shells(floor_of):
+    return {k for k, f in floor_of.items() if len(f) and float(np.subtract(*np.percentile(f[:, 2], [95, 5]))) > SHELL}
+
+
 def levels(floor_of, ground=None):
+    scenery = shells(floor_of)
+    floor_of = {k: f for k, f in floor_of.items() if k not in scenery}
     by_cell = collections.defaultdict(list)
     for k, f in floor_of.items():
         for ix, iy, z in f:
@@ -196,4 +204,14 @@ def levels(floor_of, ground=None):
                 level[k] = level[min(near, key=lambda n: (abs(middle[n] - middle[k]), n))]
                 nxt.add(k)
         frontier = nxt
-    return {k: level.get(k, 0) for k in floor_of}
+    return folded({k: level.get(k, 0) for k in floor_of})
+
+
+def folded(level):
+    out, k = dict(level), 1
+    while k <= max(out.values(), default=0):
+        if sum(1 for v in out.values() if v == k) < FEWEST:
+            out = {r: v - (v >= k) for r, v in out.items()}
+        else:
+            k += 1
+    return out

@@ -154,6 +154,23 @@ def gray_level(level):
     return level - 9
 
 
+LEVEL_TIERS = ("gray", "green", "yellow", "orange", "red")
+
+
+def level_tier(d, trivial, scaling):
+    if d >= 5:
+        return "red"
+    if d >= 3:
+        return "orange"
+    if d >= (0 if scaling else -4):
+        return "yellow"
+    return "green" if d >= -trivial else "gray"
+
+
+def trivial_range(level, said=None):
+    return said if said is not None else level - gray_level(level) - 1
+
+
 def fights_from(mob_level, above=FIGHT_ABOVE):
     return max(1, math.ceil(mob_level - above))
 
@@ -381,9 +398,13 @@ MOB_DETECTION, MOB_CASTER = 12, 13
 MOB_FRIEND = 6
 
 
-def aoe_poor(mob):
+def is_caster(mob):
     caster = mob[MOB_CASTER] if len(mob) > MOB_CASTER else None
-    return bool(caster if caster is not None else CASTER_NAMES.search(mob[0])) or bool(SHOOTER_NAMES.search(mob[0]))
+    return bool(caster if caster is not None else CASTER_NAMES.search(mob[0]))
+
+
+def aoe_poor(mob):
+    return is_caster(mob) or bool(SHOOTER_NAMES.search(mob[0]))
 
 
 GIVER_WALKS = os.path.join(ROOT, "data", "giver_walks.json")

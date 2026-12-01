@@ -150,7 +150,7 @@ function spanTiles(c0, c1, r0, r1) {
   return spansKept.get(id);
 }
 
-const reliefWanted = (info, detail, rendered = false) => detail === "high" && !!info?.world && rendered && info.type !== 4 && !info.high;
+const reliefWanted = (info, detail, rendered = false) => detail === "high" && !!info?.world && rendered && (!!info.render || (info.type !== 4 && !info.high));
 
 function reliefLight(hour, night = true, sun = 1) {
   const by = casterAt(hour, night), e = by.light.elevation, rad = (e * Math.PI) / 180, [east, south] = by.light.dir;
@@ -167,6 +167,13 @@ function oneLightAt(hour, shown = true, left = 1) {
   const light = reliefLight(hour, shown, left), night = lampAt(hour, shown), sun = sunColourAt(hour, shown), moon = lightNeutral(tintRgb("light-moon"));
   return { ...light, night, exposure: ONE_LIGHT.exposure[0] + ONE_LIGHT.exposure[1] * light.sin, s: ONE_LIGHT.darkest * light.shadow,
     bright: 1 - (1 - ONE_LIGHT.night) * night, mix: ONE_LIGHT.greyMix * night, tint: sun.map((v, i) => (v + (moon[i] - v) * night) / 255) };
+}
+
+const UNDER_LIGHT = { exposure: 1.1, shade: 0.4, disc: 30, ways: 8, steps: [2, 4, 8, 16] };
+function underLight() {
+  return { dir: [0, 0], elevation: 90, sin: 1, cos: 0, tan: 1e6, shadow: 1, light: 1, sun: 1, rgb: [255, 255, 255],
+    shade: [0, 0, 0], moon: false, lamp: 0, night: 0, exposure: UNDER_LIGHT.exposure, s: UNDER_LIGHT.shade, bright: 1, mix: 0,
+    tint: [1, 1, 1], low: ((90 - UNDER_LIGHT.disc) * Math.PI) / 180 };
 }
 
 const TORCH = { steps: 24, size: 1 };
@@ -483,7 +490,13 @@ function viewMatrix(at, width, height) {
 }
 
 const slotOf = (col, row, kx, ky) => [col % kx, row % ky];
-const tagOf = (instance, col, row) => (instance * 64 + col) * 64 + row + 1;
+const TAG_MOST = 4095, tagNames = new Map();
+function tagNumber(id) {
+  if (/^\d+$/.test(String(id))) return Number(id);
+  if (!tagNames.has(id)) tagNames.set(id, TAG_MOST - tagNames.size);
+  return tagNames.get(id);
+}
+const tagOf = (instance, col, row) => (tagNumber(instance) * 64 + col) * 64 + row + 1;
 
 
 const RELIEF_VERTEX = `#version 300 es
@@ -546,6 +559,8 @@ uniform ivec2 torchCells;
 uniform float torchOn, torchDusk;
 uniform int torchPool;
 uniform vec3 torchCore;
+uniform int skyOn;
+uniform float skyLow;
 uniform int coreOn;
 uniform vec3 coreTint;
 uniform sampler2D thinned;
@@ -744,6 +759,22 @@ float bare(vec2 w) {
   uvec4 kk = uvec4(texelFetch(kf, o, 0).r, texelFetch(kf, o + ivec2(1, 0), 0).r, texelFetch(kf, o + ivec2(0, 1), 0).r, texelFetch(kf, o + ivec2(1, 1), 0).r);
   if (any(equal(kk, uvec4(1u)))) { ground(w, h); return h; }
   return dot(wt, q);
+}
+
+const float SKY_STEPS[${UNDER_LIGHT.steps.length}] = float[](${UNDER_LIGHT.steps.map((t) => t.toFixed(1)).join(", ")});
+float skyHidden(vec2 w, float h0) {
+  float hidden = 0.0;
+  for (int i = 0; i < ${UNDER_LIGHT.ways}; i++) {
+    float a = 6.2831853 * (float(i) + 0.5) / ${UNDER_LIGHT.ways}.0;
+    vec2 way = vec2(cos(a), sin(a));
+    float most = -1.5707963;
+    for (int j = 0; j < ${UNDER_LIGHT.steps.length}; j++) {
+      float h, k, t = SKY_STEPS[j];
+      if (surface(w + way * t, h, k)) most = max(most, atan(h - h0 - bias, t));
+    }
+    hidden += clamp((most - skyLow) / (1.5707963 - skyLow), 0.0, 1.0);
+  }
+  return hidden / ${UNDER_LIGHT.ways}.0;
 }
 
 float coneS(float dh, float t) {
@@ -1029,6 +1060,7 @@ void main() {
     vec2 e = sh.n * 2.0 - 1.0;
     gnorm = normalize(mix(gnorm, vec3(-e.y, -e.x, sqrt(max(1.0 - dot(e, e), 0.01))), stands));
   }
+  if (skyOn == 1) shadowed = skyHidden(w, h0);
   float facing = max(dot(gnorm, vec3(dir * cosE, sinE)), 0.0);
   vec2 ra = stands > 0.0 ? rimAway(w, rise, sh.step) : vec2(0.0);
   float keep = lantern(sp), wet = k0 == 3.0 && !(shaped && sh.rise > 0.0) ? water : 1.0, vT = keep < 1.0 ? torchLit(w, hL, gnorm) : 1.0;
@@ -1146,7 +1178,8 @@ const RELIEF_UNIFORMS = ["size", "hf", "kf", "tags", "hc", "kc", "slots", "inst"
   "gauntlet", "gOn", "gBox", "gW", "gUp", "gTexW", "ypx", "screen",
   "shapes", "unders", "shapeAt", "shapeOn", "sN", "sReach", "sTop", "tanS", "rimA", "rimY", "awayA", "awayY", "sJump", "sBase", "sBand",
   "cloudK", "tintD", "tintA", "tintF", "tintBox", "tintK", "tintMost", "probeOn",
-  "torchL", "torchI", "torchBox", "torchCells", "torchOn", "torchDusk", "torchPool", "torchCore", "coreOn", "coreTint", "thinned", "thinOn"];
+  "torchL", "torchI", "torchBox", "torchCells", "torchOn", "torchDusk", "torchPool", "torchCore", "coreOn", "coreTint", "thinned", "thinOn",
+  "skyOn", "skyLow"];
 const RELIEF_TEXTURES = ["hf", "kf", "tags", "hc", "kc", "gf", "gauntlet", "shapes", "unders", "shapeAt", "tintD", "tintA", "tintF",
   "torchL", "torchI", "thinned"];
 const RELIEF_ARRAYS = ["shapes", "unders"];
@@ -1402,7 +1435,7 @@ class Relief {
     return { box: [file.col, file.row, file.w, file.h], scale: [file.base, file.step], top: file.top };
   }
 
-  paint({ instance, has, tileYards, at, width, height, hour, pointer, lantern: lamp = null, night = true, gauntlet = null, cloudShare = 0, tint = null, probe = null, torches = null, travellers = null, shaded = false, sun = 1, thinned = null, held = false }) {
+  paint({ instance, has, tileYards, at, width, height, hour, pointer, lantern: lamp = null, night = true, gauntlet = null, cloudShare = 0, tint = null, probe = null, torches = null, travellers = null, shaded = false, sun = 1, thinned = null, held = false, under = false }) {
     if (!this.ready() || !this.built() || !(width > 0) || !(height > 0)) return false;
     const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) => at(x, y));
     const keys = reliefTiles(corners, tileYards, RELIEF.ring, has), world = viewMatrix(at, width, height);
@@ -1411,7 +1444,7 @@ class Relief {
     const heldBack = !far && held && keys.some((key) => !this.files.has(`${instance}/${key}`));
     const gl = this.gl, files = this.place(gl, instance, keys, far);
     if (!files) return false;
-    const light = oneLightAt(hour, night, sun), coarse = this.coarseMap(gl, instance);
+    const light = under ? underLight() : oneLightAt(hour, night, sun), coarse = this.coarseMap(gl, instance);
     const high = Math.max(coarse.top, ...files.map((f) => f.top)), top = Number.isFinite(high) ? high : 0;
     const low = files.length ? Math.min(...files.map((f) => f.low)) : top;
     const on = light.lamp > 0 && lamp && lamp.h > 0 && lamp.perYard > 0 ? lamp : null;
@@ -1440,7 +1473,7 @@ class Relief {
     const { placed, grid, box: around, torchCount, reads } = this.placedIn(torches, instance, box, pad, light, area ? area.k : 0, dusk, walk);
     const view = JSON.stringify([instance, keys, files.length, files.filter((f) => f.far).length, world.map((v) => +v.toFixed(5)), width, height, Math.floor(hour * 60),
       this.pointerLit ? [...lantern.map(Math.round), ...(on ? on.tilt.map((v) => +v.toFixed(3)) : [])] : 0,this.coarseIn === this.lit(this.files.get(`${instance}/coarse`)), this.trees,
-      ...(night !== false ? [] : ["no night"]), ...(g ? [g.picture, g.yards, ...g.at.map(Math.round)] : []),
+      ...(night !== false ? [] : ["no night"]), ...(under ? ["under"] : []), ...(g ?[g.picture, g.yards, ...g.at.map(Math.round)] : []),
       ...(shaped ? [this.shapeStamp, this.shapeBase, tallest, this.atlas.shapeSent.join()] : []), ...(cloudShare > 0 ? ["clouds", cloudShare] : []),
       ...(shaded ? ["shaded"] : []), ...(sun < 1 ? ["sun", +sun.toFixed(3)] : []), ...(thinned ? ["thinned", thinned.stamp] : []),
       ...(area ? [area.instance, area.stamp] : []), ...(torchCount ? [torches.stamp, torchCount] : []), ...(grid ? ["lit", +burn.toFixed(3)] : []),
@@ -1469,7 +1502,7 @@ class Relief {
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(u.size, width, height);
     gl.uniform2i(u.slots, this.atlas.kx, this.atlas.ky);
-    gl.uniform1f(u.inst, instance);
+    gl.uniform1f(u.inst, tagNumber(instance));
     gl.uniform1f(u.T, tileYards);
     gl.uniform1f(u.top, top);
     gl.uniform1f(u.jump, RELIEF.roofJump);
@@ -1497,6 +1530,8 @@ class Relief {
     gl.uniform2f(u.lampCos, Math.cos(LAMP_CONE.half * Math.PI / 180), Math.cos((LAMP_CONE.half - LAMP.soft) * Math.PI / 180));
     gl.uniform1i(u.shapeOn, shaped ? 1 : 0);
     gl.uniformMatrix3fv(u.screen, false, new Float32Array(screenMatrix(world)));
+    gl.uniform1i(u.skyOn, under ? 1 : 0);
+    gl.uniform1f(u.skyLow, under ? light.low : 0);
     gl.uniform1i(u.thinOn, thinned ? 1 : 0);
     if (thinned) {
       gl.activeTexture(gl.TEXTURE0 + RELIEF_TEXTURES.indexOf("thinned"));
@@ -2160,10 +2195,10 @@ class Relief {
 }
 
 if (typeof module === "object") {
-  module.exports = { HEIGHTS, KIND, RELIEF, farTile,ONE_LIGHT, ONE_HALF, oneLightAt, oneLightV, oneShadow, oneCloudTake, oneLightLevel, oneLightRgb, AREA_NONE, nightMatrix, oneLightPixel, groundOnly, groundOf, groundLayer, RELIEF_TEXTURES,
+  module.exports = { HEIGHTS, KIND, RELIEF, farTile,ONE_LIGHT, ONE_HALF, oneLightAt, UNDER_LIGHT, underLight, oneLightV, oneShadow, oneCloudTake, oneLightLevel, oneLightRgb, AREA_NONE, nightMatrix, oneLightPixel, groundOnly, groundOf, groundLayer, RELIEF_TEXTURES,
     RELIEF_SMOOTH, RELIEF_ARRAYS,
     TORCH, torchV, torchShadow, screenMatrix, gauntletHides, SHAPE, RANK, renderShape, shapeHeight, shapesRead, shapeSide, shapeBands, shapeBlend, shapeRead, shapeWeights, shapeWord, shapeSteps, shapeCone, shapeHides, shapeShadowAt, shadedFar, PLACED, PLACED_FAR, placedSize, placedFarthest, PLACED_NONE, glFloat, placedOn, placedFalloff, PATCH, WALK_LIT, walkedOn, placedPatches, patchBox, clipBox,
     placedLift, placedGrid, CORE, coreRadius, coreBright, coreSteady, coreRgb,
     decodeHeights, withoutTrees, heightAt, kindAt, coarseHeight, gridAround, edgeSurface, aboveShare, lean, reliefNormal, tilePoint, reliefTiles, reliefWanted, reliefLight, marchPlan, coneShare, reliefShadow,
-    lanternKeep, viewMatrix, slotOf, tagOf, RELIEF_VERTEX, RELIEF_FRAGMENT, RELIEF_GL, RELIEF_UNIFORMS, PROBE_MS, PROGRAM_POLL_MS, programQueue, buildPrograms, Relief };
+    lanternKeep, viewMatrix, slotOf, tagNumber, tagOf, RELIEF_VERTEX, RELIEF_FRAGMENT, RELIEF_GL, RELIEF_UNIFORMS, PROBE_MS, PROGRAM_POLL_MS, programQueue, buildPrograms, Relief };
 }

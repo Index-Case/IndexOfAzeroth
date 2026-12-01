@@ -100,6 +100,7 @@ local WORDS = {
   ["both.kept.carry.replan.levels"] = "This plans {epic} afresh from where you stand and keeps the quest levels it was started with.",
   ["both.kept.fresh.tip"] = "This plans {epic} from zero, from where you stand and what the game says now, with the settings you have ticked now. Nothing from the plan before is used.",
   ["both.kept.fresh.aside"] = "This plans {epic} from zero, from where you stand and what the game says now, with the settings you have ticked now. Nothing from the plan before is used, and {running} stops.",
+  ["both.later.outgrown"] = "you need {opener} first, and by the time this plan got you to the quest you would be level {level}, where it would be in a colour you didn't tick",
   ["both.no-route.cut"] = "The Index found no whole way on foot to this step. The arrow points straight at it.",
   ["both.no-route.map"] = "The Index knows no flight, boat or doorway to the map this step is on, so it can't lead you there.",
   ["both.no-route.failed"] = "The Index couldn't work out the way to this step. The arrow points straight at it until the next plan.",

@@ -113,6 +113,13 @@ def marked(words):
     return esc(words).replace(spelltext.SUM_OPEN, '<span class="tip-sum">').replace(spelltext.SUM_CLOSE, "</span>")
 
 
+def sums_html(sums):
+    def branch(b):
+        return {"html": marked(b["text"]), "sums": sums_html(b["sums"])}
+    return [{**s, "choice": [{"when": c["when"], **branch(c)} for c in s["choice"]], "else": branch(s["else"])}
+            if "choice" in s else s for s in sums]
+
+
 def money(copper):
     rest = copper
     out = []
@@ -349,13 +356,14 @@ class Builder:
             need.append(f"Requires {esc(t.holidays.get(int(r['RequiredHoliday']), ''))}")
         tail = ["<br>".join(need) + ("<br>" if need else "") + "<!--rr-->"]
         equip = self.stat_equip_lines(stats, gaps)
-        uses, more, told = self.effect_lines(iid, r, cls, sub)
+        sums = []
+        uses, more, told = self.effect_lines(iid, r, cls, sub, sums)
         gaps += more
         effects = [f'<span class="q2">Equip: {e}</span>' for e in equip] + uses
         tail.append("<br>".join(effects))
         tail.append(f"<!--itemEffects:{1 if effects else 0}-->")
         if int(r["ItemSet"] or 0):
-            block, more = self.set_block(int(r["ItemSet"]), iid)
+            block, more = self.set_block(int(r["ItemSet"]), iid, sums)
             gaps += more
             tail.append(block)
         extra = []
@@ -379,7 +387,10 @@ class Builder:
             tail.append(f'<div class="whtt-sellprice">Sell Price: {money(sell)}</div>')
         tail.append("</td></tr></table>")
         icon = t.icons.get(int(base.get("IconFileDataID") or 0))
-        return {"name": name, "quality": quality, "icon": icon, "tooltip": "".join(head + tail), "gaps": sorted(set(gaps))}
+        tip = {"name": name, "quality": quality, "icon": icon, "tooltip": "".join(head + tail), "gaps": sorted(set(gaps))}
+        if sums:
+            tip["sums"] = sums_html(sums)
+        return tip
 
     def unique(self, r):
         out = []
@@ -464,11 +475,11 @@ class Builder:
         h = round(s / 3600, 1)
         return f"{spelltext.fmt(h)} Hour Cooldown" if h == 1 else f"{spelltext.fmt(h)} Hours Cooldown"
 
-    def effect_lines(self, iid, r, cls, sub):
+    def effect_lines(self, iid, r, cls, sub, sums):
         out, gaps, told = [], [], False
         for e in self.t.effects.get(iid, ()):
             trigger, sid = int(e["TriggerType"]), int(e["SpellID"])
-            words, more = self.t.filler.fill(sid)
+            words, more = self.t.filler.fill(sid, sums=sums)
             gaps += [f"spell {c}" for c in more]
             if not words.strip():
                 teaches = any(int(x["TriggerType"]) == 6 for x in self.t.effects.get(iid, ()))
@@ -483,7 +494,7 @@ class Builder:
                 sc = self.t.spells.cooldowns.get(sid)
                 ms = int(num(sc["RecoveryTime"])) if sc else 0
             cool = self.cooldown_words(ms)
-            line = f'<span class="q2">{prefix}<a href="/forever/spell={sid}" class="q2">{esc(words)}</a>'
+            line = f'<span class="q2">{prefix}<a href="/forever/spell={sid}" class="q2">{marked(words)}</a>'
             if cool and trigger == 0:
                 line += f" ({cool})"
             line += "</span>"
@@ -555,7 +566,7 @@ class Builder:
         tip = {"name": name, "icon": icon, "tooltip": "".join(head) + body, "quality": -1,
                "gaps": sorted({f"spell {g}" for g in gaps})}
         if sums:
-            tip["sums"] = sums
+            tip["sums"] = sums_html(sums)
         if sp.ranked(sid) and not gaps:
             tip["ranks"] = [self.rank_text(sid, r) for r in range(1, sp.ranks[sid] + 1)]
         return tip
@@ -563,7 +574,7 @@ class Builder:
     def rank_text(self, sid, rank):
         sums = []
         words, _ = self.t.filler.fill(sid, rank=rank, sums=sums)
-        return {"html": marked(words), "sums": sums}
+        return {"html": marked(words), "sums": sums_html(sums)}
 
     def spell_cost(self, sid):
         out, combo = None, ""
@@ -642,7 +653,7 @@ class Builder:
             else f"{spelltext.fmt(round(s / 3600, 1))} hour"
         return f"{words} cooldown"
 
-    def set_block(self, set_id, iid):
+    def set_block(self, set_id, iid, sums):
         s = self.t.sets.get(set_id)
         if not s:
             return "", ["item set"]
@@ -658,10 +669,10 @@ class Builder:
                f'(0/{len(names)})</span><div class="q0 indent">{"<br />".join(names)}</div>']
         bonuses = []
         for threshold, sid in sorted(self.t.set_spells.get(set_id, ())):
-            words, more = self.t.filler.fill(sid)
+            words, more = self.t.filler.fill(sid, sums=sums)
             words += self.proc_note(sid)
             gaps += [f"spell {c}" for c in more]
-            bonuses.append(f'<span>({threshold}) Set : <a href="/forever/spell={sid}">{esc(words)}</a></span>')
+            bonuses.append(f'<span>({threshold}) Set : <a href="/forever/spell={sid}">{marked(words)}</a></span>')
         if bonuses:
             out.append(f'<br /><span class="q0">{"<br />".join(bonuses)}</span>')
         return "".join(out), gaps

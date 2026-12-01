@@ -1,5 +1,6 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 import bisect
+import itertools
 import math
 import os
 import re
@@ -15,13 +16,13 @@ from epic import Epic, asks_offer, can_take, closed_by, fight_level, if_offered,
     unavailable, first as first_needs, group_work, objective_places, own_run as own_run_why, placed, spell_unmet, \
     quest_sentence, needs
 from epicwatch import names
-from layers import gray_level
+from layers import level_tier, trivial_range
 import mapzones
 import plansteps
 import stepwords
 from facts import MAX_LEVEL, RUN_SPEED as RUN, xp_table
 from spelltext import duration
-from words import say as word_said
+from words import say
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data", "quests.json")
@@ -30,7 +31,9 @@ LOOT_KILLS = 1.5
 POLISH_PASSES = 20
 POLISH_LEAST = 10.0
 PASS_MOVES = 40
+UNIT_MOST = 7
 BAND_ABOVE = 5
+QUESTS_SCALE = True
 OBJECTIVE_FAR = 300.0
 TURNIN_FAR = 100.0
 ELSEWHERE = 250.0
@@ -202,8 +205,8 @@ def quest_xp(q, level, cap=MAX_LEVEL):
     return full if d <= 5 else math.ceil(full * {6: 0.8, 7: 0.6, 8: 0.4, 9: 0.2}.get(d, 0.1))
 
 
-def grey(q, level):
-    return (q.get("level") or level) <= gray_level(level)
+def colour(q, level, said=None):
+    return level_tier((q.get("level") or level) - level, trivial_range(level, said), QUESTS_SCALE)
 
 
 def epic_zone(key):
@@ -308,6 +311,7 @@ def visit_reasons(steps, zone, towns=None, early=None, book_=None):
 class QuestPlan(Epic):
     far_held = False
     holdings = None
+    held_in = frozenset()
 
     def __init__(self, key, name, wanted, book_, to_world, level, xp, side, race, class_id, skills, done, log, anchor,
                  parked=(), faces=None, follow=False, kill_xp=None, mob_level=None, bags=(), dungeon_of=None,
@@ -315,7 +319,7 @@ class QuestPlan(Epic):
                  counts=None, rested=0, inside=(), cap=MAX_LEVEL, offered=(), with_gets=None, extra=(), stops=(),
                  raids=False, found_in=None, runs=(), spells=None, log_most=None, closed=None, kept=(),
                  heights_of=None, ways=None, levels=None, seconds=None, mob_rank=None, guards_near=None, zone_side=None,
-                 towns=None, holdings=None):
+                 towns=None, holdings=None, dungeons_out=(), colours=None, trivial=None):
         book_ = book_.for_side(side, class_id)
         super().__init__({"key": key, "name": name, "quests": list(extra)}, book_.quests, to_world, level, side, class_id,
                          done, log, anchor, None, parked, faces, spawns_of=spawns_of, danger_of=danger_of,
@@ -337,6 +341,11 @@ class QuestPlan(Epic):
         self.raids, self.found_in = raids, found_in
         self.log_most = log_most or LOG_MOST
         self.closed = dict(closed or {})
+        self.dungeons_out = set(dungeons_out)
+        self.colours, self.trivial = (set(colours) if colours else None), trivial
+        self.ties = {}
+        self.outgrown = {}
+        self.outgrew = False
         self.shut_epic = next((k for k in runs if k in self.closed), None)
         self.runs = set(runs) - set(self.closed)
         self.game_objectives = objectives or {}
@@ -358,6 +367,7 @@ class QuestPlan(Epic):
         self.looked, self.gives = {}, set()
         self.deferred = []
         self.zones_of = {}
+        self.ways_of = {}
 
     def gap(self, a, b, held=None):
         if self.travel and a and b and a[0] == b[0]:
@@ -411,7 +421,8 @@ class QuestPlan(Epic):
     def allowed(self, q, needed=False, have=()):
         return open_to(q, self.side, self.race, self.class_id, self.skills, in_log=q["id"] in self.log, cap=self.cap,
                        raids=self.raids, needed=needed, spells=self.spells) or \
-            unavailable(q, self.done, self.log, self.level, self.by_id, have) or self.shut(q)
+            unavailable(q, self.done, self.log, self.level, self.by_id, have) or self.shut(q) or \
+            (self.outgrown.get(q["id"]) or (None,))[0]
 
     def spare(self, q):
         f = self.by_id.get(breadcrumb_to(q))
@@ -446,6 +457,8 @@ class QuestPlan(Epic):
         run = self.dungeon_of(q) if self.dungeon_of else None
         if run and run[0] in self.closed:
             return f"the quest is done inside {run[1]}, which isn't open yet"
+        if run and run[0] in self.dungeons_out:
+            return f"the quest is done inside {run[1]}, which you left out of this epic"
         if self.shut_epic:
             return f"the quest is for {self.closed[self.shut_epic]}, which isn't open yet"
         return None
@@ -465,18 +478,21 @@ class QuestPlan(Epic):
     def joins(self, q):
         return bool(self.met_inside(q))
 
-    def nested_of(self, q):
+    def run_first(self, q):
         run = self.dungeon_of(q) if self.dungeon_of else None
         return run if run and run[0] not in self.runs and q["id"] in self.leads else None
 
-    def nested_runs(self):
+    def nested_of(self, q):
+        return self.run_first(q) if self.runs else None
+
+    def runs_asked(self):
         plan, _ = self.closure()
         out = {}
         for q in plan.values():
-            run = self.nested_of(q)
+            run = self.run_first(q)
             if run and run[0] not in out:
                 out[run[0]] = {"key": run[0], "name": run[1], "quest": self.leads[q["id"]], "opener": q["name"]}
-        return list(out.values())
+        return {"nested" if self.runs else "include": list(out.values())}
 
     def start_item(self, q):
         items = [g for g in q.get("start") or () if g.get("item")]
@@ -494,6 +510,7 @@ class QuestPlan(Epic):
     def taken(self):
         plan, later, seen, wanted = {}, [], set(), set(self.wanted)
         self.leads = {}
+        ties = {}
         self.spares = spares = []
         todo = list(self.wanted)
         while todo:
@@ -533,16 +550,22 @@ class QuestPlan(Epic):
                     ahead = cq
                 elif ahead:
                     self.leads.setdefault(cq["id"], ahead["name"])
+                    mine = ties.setdefault(ahead["id"], [])
+                    if cq["id"] not in mine:
+                        mine.insert(0, cq["id"])
             for cq in chain + [q]:
                 plan.setdefault(cq["id"], cq)
+        self.ties = {} if self.colours is None else \
+            {i: before for i, before in ties.items() if not all(self.ticked(self.by_id[b], self.level) for b in before)}
         later = [(q, why) for q, why in later if q["id"] not in plan]
         listed, self.chained, known = {q["id"] for q, _ in later}, set(), {}
+        gone = {b for _, before in self.outgrown.values() for b in before}
         for q, why in list(later):
             if NOT_YOURS.match(why):
                 continue
             for cq in self.lead_up(q, known=known):
                 if cq["id"] in plan or cq["id"] in listed or cq["id"] in self.done or cq["id"] in self.log or \
-                        taken_instead(cq, self.done, self.log, plan) is not None:
+                        cq["id"] in gone or taken_instead(cq, self.done, self.log, plan) is not None:
                     continue
                 listed.add(cq["id"])
                 self.chained.add(cq["id"])
@@ -730,6 +753,11 @@ class QuestPlan(Epic):
                 if not self.in_zone(n.get("step")) and not stuck(n) and not waited_on(n) \
                         and not carries_on(self.book, (n["quest"],), later(n)):
                     n["far"] = True
+        for q in plan:
+            work = [n for n in nodes.get(q, ()) if n["kind"] == "objective"]
+            if not all(n.get("far") for n in work):
+                for n in work:
+                    n.pop("far", None)
 
     def far_fallback(self, pending, plan, nodes):
         if self.zone is None:
@@ -745,6 +773,8 @@ class QuestPlan(Epic):
             if n.get("quest") in ids and n["kind"] in FAR_KINDS and not n.get("inside") and not n.get("far"):
                 n["far"], n["early"], marked = True, "trip", True
                 todo += after.get(id(n), ())
+                if n["kind"] == "objective":
+                    todo += [m for m in nodes.get(n["quest"], ()) if m["kind"] == "objective"]
         return marked
 
     @staticmethod
@@ -800,6 +830,7 @@ class QuestPlan(Epic):
         for n in todo:
             self.hold_to(n, top)
         for trip in self.trips(todo):
+            trip = [m for u in self.units(trip) for m in self.shortest_way(u)[0]]
             if self.far_nip(route, trip, line):
                 continue
             zones = {self.zone_of(n) for n in trip} - {None}
@@ -851,24 +882,26 @@ class QuestPlan(Epic):
             out[at[r]].append(s)
         return out
 
-    def place_one(self, route, n, ok=None):
-        w = self.window_of(route, n)
+    def place_one(self, route, unit, ok=None):
+        w = self.unit_window(route, unit)
         if not w:
             return None
         ok = ok or (lambda i: True)
-        return self.best_giver(route, n, w[0], w[1], ok) if n["kind"] == "pickup" \
-            else self.best_place(route, n["spot"], w[0], w[1], ok, node=n)
+        if unit[0]["kind"] == "pickup":
+            i = self.best_giver(route, unit[0], w[0], w[1], ok)
+            return None if i is None else (i, unit)
+        return self.unit_place(route, unit, w[0], w[1], ok)
 
     def far_at_end(self, route, trip):
         trial, givers = list(route), [(n, n["spot"], n["step"]) for n in trip if n["kind"] == "pickup"]
         for n in trip:
             n["away"] = True
         self.far_held, kept = True, set(self.faults(route))
-        for n in trip:
-            i = self.place_one(trial, n)
-            if i is None:
+        for u in self.units(trip):
+            got = self.place_one(trial, u)
+            if got is None:
                 break
-            trial.insert(i, n)
+            trial[got[0]:got[0]] = got[1]
         else:
             if set(self.faults(trial)) <= kept and self.in_order(trial):
                 route[:] = trial
@@ -903,11 +936,11 @@ class QuestPlan(Epic):
         def left(n):
             k = next(i for i, m in enumerate(trial) if m is n)
             return next((m["spot"] for m in reversed(trial[:k]) if m.get("spot") and self.in_zone(m.get("step"))), None)
-        for n in trip:
-            i = self.place_one(trial, n)
-            if i is None:
+        for u in self.units(trip):
+            got = self.place_one(trial, u)
+            if got is None:
                 break
-            trial.insert(i, n)
+            trial[got[0]:got[0]] = got[1]
         else:
             if all(planunits.apart(left(n), n.get("spot")) <= line for n in trip) and set(self.faults(trial)) <= kept \
                     and self.in_order(trial):
@@ -953,11 +986,11 @@ class QuestPlan(Epic):
         trial = [n for n in route if not any(n is m for m in moving)]
         for n in moving:
             n.pop("away")
-        for n in moving:
-            i = self.place_one(trial, n)
-            if i is None:
+        for u in self.units(moving):
+            got = self.place_one(trial, u)
+            if got is None:
                 break
-            trial.insert(i, n)
+            trial[got[0]:got[0]] = got[1]
         else:
             if set(self.faults(trial)) <= kept and self.in_order(trial):
                 route[:] = trial
@@ -973,17 +1006,18 @@ class QuestPlan(Epic):
 
     def far_anywhere(self, route, trip):
         out = []
-        for n in trip:
+        for u in self.units(trip):
+            n = u[0]
             if any(q["id"] == n.get("quest") for q in out):
                 continue
             kept = set(self.faults(route))
-            i = self.place_one(route, n, lambda k: set(self.faults(route[:k] + [n] + route[k:])) <= kept)
-            if i is None:
+            got = self.place_one(route, u, lambda k: set(self.faults(route[:k] + u + route[k:])) <= kept)
+            if got is None:
                 self.unfit(route, n["quest"])
                 self.misfit(self.by_id[n["quest"]], ("order",))
                 out.append(self.by_id[n["quest"]])
                 continue
-            route.insert(i, n)
+            route[got[0]:got[0]] = got[1]
         return out
 
     @staticmethod
@@ -1062,6 +1096,11 @@ class QuestPlan(Epic):
         if opens_at(q) > 1 and not self.log.get(q["id"]) and not any(n["kind"] in ("objective", "dungeon") for n in nodes):
             nodes[-1]["min"] = opens_at(q)
         gets = [n for n in nodes if n["kind"] == "objective" and n["step"].get("get")]
+        work = [n for n in nodes if n["kind"] == "objective"]
+        top = max([n.get("min") or 0 for n in work], default=0)
+        for n in work:
+            if top:
+                n["min"] = top
         for n in nodes:
             n["quest"] = q["id"]
             n["spot"] = spot_of(n.get("step")) if n["kind"] != "dungeon" else inside[2]
@@ -1212,6 +1251,12 @@ class QuestPlan(Epic):
         self.hold_to(n, levels[at])
         return at
 
+    def ticked(self, q, level):
+        return self.colours is None or colour(q, level, self.trivial if level == self.level else None) in self.colours
+
+    def open_at(self, q, level):
+        return level <= (q.get("maxLevel") or self.cap) and (q["id"] not in self.held_in or self.ticked(q, level))
+
     @staticmethod
     def hold_to(n, level):
         if n.get("works"):
@@ -1228,14 +1273,29 @@ class QuestPlan(Epic):
 
     def skill_said(self, q):
         short = self.skill_short(q)
-        return short and word_said("both.step-why.skill", {"skill": self.book.skills.get(short[0]), "rank": short[1]})
+        return short and say("both.step-why.skill", {"skill": self.book.skills.get(short[0]), "rank": short[1]})
 
 
-    def cost(self, route, i, spot, node=None):
+    def cost(self, route, i, spot, node=None, unit=None):
+        placed = [m for m in unit or () if m.get("spot")]
+        if len(placed) > 1:
+            inner = sum(self.gap(a["spot"], b["spot"]) for a, b in zip(placed, placed[1:]))
+            return plansteps.added(route, i, placed[0]["spot"], self.anchor, node_spot, self.gap, self.held_of(route),
+                                   self.unit_then([unit]), out=placed[-1]["spot"]) + inner
         if spot is None:
             return 0.0
         return plansteps.added(route, i, spot, self.anchor, node_spot, self.gap, self.held_of(route),
                                self.then_of(node, spot))
+
+    def unit_then(self, ways):
+        if not self.holdings:
+            return None
+
+        def then(h, k):
+            for m in ways[k]:
+                h = self.after_node(h, m)
+            return h
+        return then
 
     def timed(self, qid):
         return bool((self.by_id.get(qid) or {}).get("limit"))
@@ -1254,13 +1314,95 @@ class QuestPlan(Epic):
         return out
 
     def best_place(self, route, spot, lo, hi, ok=None, node=None, placing=None):
-        inside = self.timed_inside(route, node)
-        allowed = lambda i, _=0: not ((ok and not ok(i)) or i in inside)
+        allowed = self.allowed_at(route, node, ok, node if node is not None else placing)
         if spot is None:
             return next((i for i in range(lo, hi + 1) if allowed(i)), None)
         best = plansteps.cheapest(route, [spot], lo, hi, self.anchor, node_spot, self.gap, allowed, self.held_of(route),
                                   self.then_of(placing if placing is not None else node, spot))
         return best[1] if best else None
+
+    def allowed_at(self, route, node, ok=None, step=None):
+        inside = self.timed_inside(route, node)
+        step = node if step is None else step
+        together = plansteps.work_places(route, step) if step is not None else (lambda i: True)
+        return lambda i, _=0: not ((ok and not ok(i)) or i in inside) and together(i)
+
+
+    @staticmethod
+    def unit(route, n):
+        if n.get("kind") != "objective" or n.get("quest") is None:
+            return [n]
+        return [m for m in route if m.get("kind") == "objective" and m.get("quest") == n["quest"]]
+
+    @staticmethod
+    def units(nodes):
+        out, at = [], {}
+        for n in nodes:
+            q = n.get("quest") if n.get("kind") == "objective" else None
+            if q is not None and q in at:
+                out[at[q]].append(n)
+                continue
+            if q is not None:
+                at[q] = len(out)
+            out.append([n])
+        return out
+
+    def shortest_way(self, unit):
+        if len(unit) < 2:
+            return [list(unit)]
+        key = tuple((id(m), m.get("spot")) for m in unit)
+        if key in self.ways_of:
+            return self.ways_of[key]
+        needs = {id(m): {id(g) for g in m.get("gets", ()) if any(g is u for u in unit)} for m in unit}
+
+        def fits(order):
+            seen = set()
+            for m in order:
+                if not needs[id(m)] <= seen:
+                    return False
+                seen.add(id(m))
+            return True
+
+        def walk(order):
+            pts = [m["spot"] for m in order if m.get("spot")]
+            return sum(self.gap(a, b) for a, b in zip(pts, pts[1:]))
+        if len(unit) <= UNIT_MOST:
+            best = min((list(p) for p in itertools.permutations(unit) if fits(p)), key=walk)
+        else:
+            best, left = [unit[0]], list(unit[1:])
+            while left:
+                free = [m for m in left if needs[id(m)] <= {id(b) for b in best}] or left
+                at = next((m["spot"] for m in reversed(best) if m.get("spot")), None)
+                best.append(min(free, key=lambda m: self.gap(at, m["spot"]) if at and m.get("spot") else 0.0))
+                left.remove(best[-1])
+        back = best[::-1]
+        self.ways_of[key] = [best] + ([back] if fits(back) else [])
+        return self.ways_of[key]
+
+    def unit_window(self, route, unit, hold_late=False, passing=False):
+        lo, hi = 0, len(route)
+        for m in unit:
+            w = self.window_of(route, m, hold_late, passing)
+            if not w:
+                return None
+            lo, hi = max(lo, w[0]), min(hi, w[1])
+        return (lo, hi) if lo <= hi else None
+
+    def unit_place(self, route, unit, lo, hi, ok=None):
+        if len(unit) == 1:
+            i = self.best_place(route, unit[0].get("spot"), lo, hi, ok, node=unit[0])
+            return None if i is None else (i, list(unit))
+        ways = self.shortest_way(unit)
+        allowed = self.allowed_at(route, unit[0], ok)
+        placed = [[m for m in w if m.get("spot")] for w in ways]
+        if not placed[0]:
+            i = next((i for i in range(lo, hi + 1) if allowed(i)), None)
+            return None if i is None else (i, ways[0])
+        inner = [sum(self.gap(a["spot"], b["spot"]) for a, b in zip(w, w[1:])) for w in placed]
+        best = plansteps.cheapest(route, [w[0]["spot"] for w in placed], lo, hi, self.anchor, node_spot, self.gap, allowed,
+                                  self.held_of(route), self.unit_then(ways), outs=[w[-1]["spot"] for w in placed],
+                                  inner=inner)
+        return None if best is None else (best[1], ways[best[2]])
 
     def best_giver(self, route, pick, lo, hi, ok):
         if not pick.get("givers"):
@@ -1312,7 +1454,7 @@ class QuestPlan(Epic):
                     held, levels = self.handed_in(route, run), self.levels(route)
                 phi = min(phi, held)
             phi = min(phi, end())
-            roomy, leveled = self.room_from(route), lambda i: need <= levels[i] <= top
+            roomy, leveled = self.room_from(route), lambda i: need <= levels[i] and self.open_at(q, levels[i])
             i = self.best_giver(route, pick, max(lo, plo), phi, lambda i: leveled(i) and roomy[i])
             if i is None and run:
                 i = self.grind_to(route, q, pick, max(lo, plo), phi)
@@ -1325,22 +1467,26 @@ class QuestPlan(Epic):
         tlo, thi = self.bounds(route, (q["id"], "T"))
         after_gets = lambda n, frm: max([frm] + [k + 1 for k, m in enumerate(route) if any(m is g for g in n.get("gets", ()))])
         for_run = [g for n in nodes if n["kind"] == "dungeon" for g in n.get("gets", ())] if run else []
+        work = [n for n in nodes if n["kind"] == "objective"]
+        for n in work:
+            if n.get("far") and not self.put_off(route, q, n):
+                return False
+        work = [n for n in work if not n.get("far")]
+        if work:
+            held = self.handed_in(route, run) if any(n is g for n in work for g in for_run) else len(route)
+            ready = self.suited(route, work[0], at, min(end(), thi, held))
+            for n in work[1:]:
+                self.hold_to(n, work[0].get("min") or 0)
+            got = self.unit_place(route, work, ready, min(stop(ready), thi, held))
+            if got is None:
+                self.unfit(route, q["id"])
+                return self.misfit(q, ("order",))
+            i, work = got
+            route[i:i] = work
+            last = last + len(work) if i < last else i + len(work)
+            thi += len(work) if i <= thi else 0
         for n in nodes:
-            if n["kind"] == "objective" and n.get("far"):
-                if not self.put_off(route, q, n):
-                    return False
-            elif n["kind"] == "objective":
-                held = self.handed_in(route, run) if any(n is g for g in for_run) else len(route)
-                ready = self.suited(route, n, at, min(end(), thi, held))
-                low = max(after_gets(n, at), ready)
-                i = self.best_place(route, n["spot"], low, min(stop(ready), thi, held), node=n)
-                if i is None:
-                    self.unfit(route, q["id"])
-                    return self.misfit(q, ("order",))
-                route.insert(i, n)
-                last = last + 1 if i < last else i + 1
-                thi += 1 if i <= thi else 0
-            elif n["kind"] == "dungeon":
+            if n["kind"] == "dungeon":
                 if run:
                     i = next(k for k, m in enumerate(route) if m is run)
                     later = self.suited(route, n, i, self.handed_in(route, run)) > i
@@ -1518,8 +1664,10 @@ class QuestPlan(Epic):
         need = max(game_level(pick) if pick else 0, min(waits_for(run), levels[-1]) if self.soft else waits_for(run))
         for n in run:
             self.hold_to(n, need)
+        work = next((n for n in run if n["kind"] == "objective"), None)
+        together = plansteps.work_places(route, work) if work else (lambda i: True)
         if not pick:
-            i = self.reach(route, need, 0)
+            i = next((i for i in range(self.reach(route, need, 0), len(route) + 1) if together(i)), len(route) + 1)
             if i > len(route):
                 return self.misfit(q, ("late", need))
             route[i:i] = run
@@ -1530,7 +1678,7 @@ class QuestPlan(Epic):
         steps, places = [pick] + run, []
         held = self.held_of(route)
         for i in range(lo, len(route) + 1):
-            if not need <= levels[i] <= top or i in inside or load[i] >= room:
+            if not (need <= levels[i] and self.open_at(q, levels[i])) or i in inside or load[i] >= room or not together(i):
                 continue
             walk, at = 0.0, prev[i]
             h0 = h = plansteps.held_at(held, i)
@@ -1622,8 +1770,7 @@ class QuestPlan(Epic):
     def faults(self, route):
         levels = self.levels(route)
         for i, n in enumerate(route):
-            if not (waits(n) <= levels[i] and (n["kind"] != "pickup" or levels[i] <= (self.by_id[n["quest"]].get("maxLevel")
-                                                                                      or self.cap))
+            if not (waits(n) <= levels[i] and (n["kind"] != "pickup" or self.open_at(self.by_id[n["quest"]], levels[i]))
                     and not (n.get("far") and n["kind"] == "turnin" and self.greyed(self.by_id[n["quest"]], levels[i]))):
                 yield id(n)
         if max(self.log_load(route)) > self.log_room():
@@ -1633,6 +1780,8 @@ class QuestPlan(Epic):
         for a, b in self.links:
             if a in at and b in at and not at[a] < at[b]:
                 yield (a, b)
+        for q in sorted(plansteps.split_work(route)):
+            yield ("split", q)
 
     def polish(self, route, feel=False):
         runs = planunits.runs_at([n.get("spot") for n in route])
@@ -1659,6 +1808,27 @@ class QuestPlan(Epic):
 
     def moved(self, route, k, runs, feel=False):
         n = route[k]
+        unit = self.unit(route, n)
+        if len(unit) > 1:
+            if n is not unit[0]:
+                return None
+            rest = [m for m in route if not any(m is u for u in unit)]
+            w = self.unit_window(rest, unit, hold_late=feel)
+            got = self.unit_place(rest, unit, w[0], w[1]) if w else None
+            if got is None:
+                return None
+            trial = rest[:got[0]] + got[1] + rest[got[0]:]
+            if all(a is b for a, b in zip(trial, route)):
+                return None
+            least = POLISH_LEAST
+            if got[0] > k:
+                near = planunits.reach("visit", runs[min(k, len(runs) - 1)] if runs else None)
+                if planunits.apart(plansteps.around(rest, k, self.anchor, node_spot)[0], n["spot"]) <= near:
+                    least = max(least, near)
+            walk = lambda r: planunits.walk_of([m.get("spot") for m in r], self.gap, self.anchor, self.held_of(r))
+            if walk(trial) > walk(route) - least:
+                return None
+            return trial if self.feasible(trial) else None
         w = self.window(route, k, hold_late=feel)
         if not w:
             return None
@@ -1682,21 +1852,28 @@ class QuestPlan(Epic):
         n = route[k]
         if n.get("kind") != "objective" or n.get("late") or n.get("inside") or self.timed(n["quest"]):
             return None
-        rest = route[:k] + route[k + 1:]
-        w = self.window_of(rest, n, hold_late=feel)
+        unit = self.unit(route, n)
+        if n is not unit[0]:
+            return None
+        rest = [m for m in route if not any(m is u for u in unit)]
+        w = self.unit_window(rest, unit, hold_late=feel)
         lo = self.reach(rest, waits(n), 0)
         if not w or lo >= w[0]:
             return None
-        here = self.cost(rest, k, n["spot"], n)
-        best = plansteps.cheapest(rest, [n["spot"]], lo, w[0] - 1, self.anchor, node_spot, self.gap,
-                                  held=self.held_of(rest), then=self.then_of(n, n["spot"]))
+        here = self.cost(rest, k, n["spot"], n, unit)
+        if len(unit) > 1:
+            got = self.unit_place(rest, unit, lo, w[0] - 1)
+            best = got and (self.cost(rest, got[0], None, unit=got[1]), got[0])
+        else:
+            best = plansteps.cheapest(rest, [n["spot"]], lo, w[0] - 1, self.anchor, node_spot, self.gap,
+                                      held=self.held_of(rest), then=self.then_of(n, n["spot"]))
         if not best or best[0] > here - POLISH_LEAST:
             return None
         p = best[1]
         if (id(n), p and id(rest[p - 1])) in tried:
             return None
         tried.add((id(n), p and id(rest[p - 1])))
-        moving, todo = set(), self.needed(rest, n, p)
+        moving, todo = set(), [x for m in unit for x in self.needed(rest, m, p)]
         while todo:
             m = todo.pop()
             if id(m) in moving:
@@ -1708,15 +1885,20 @@ class QuestPlan(Epic):
             todo += self.needed(rest, m, p)
         left = next((m for m in reversed(rest[:p]) if id(m) not in moving), None)
         trial = [m for m in rest if id(m) not in moving]
-        for m in [m for m in rest if id(m) in moving] + [n]:
+        for m in [m for m in rest if id(m) in moving]:
             span = self.window_of(trial, m, hold_late=feel)
             if not span:
                 return None
-            hi = span[1] if m is n else min(span[1], next((j for j, y in enumerate(trial) if y is left), 0))
+            hi = min(span[1], next((j for j, y in enumerate(trial) if y is left), 0))
             i = self.best_place(trial, m["spot"], self.reach(trial, waits(m), span[0]), hi, node=m)
             if i is None:
                 return None
             trial.insert(i, m)
+        span = self.unit_window(trial, unit, hold_late=feel)
+        got = self.unit_place(trial, unit, self.reach(trial, waits(n), span[0]), span[1]) if span else None
+        if got is None:
+            return None
+        trial[got[0]:got[0]] = got[1]
         if not self.feasible(trial) or not self.in_order(trial):
             return None
         walk = lambda r: planunits.walk_of([m.get("spot") for m in r], self.gap, self.anchor, self.held_of(r))
@@ -1764,13 +1946,24 @@ class QuestPlan(Epic):
                 if not close(n) and not (ready[j] == k and planunits.behind(back, lambda q: node_reach(n, q))):
                     j += 1
                     continue
-                chunk = self.with_place(route, [j], n["spot"], k + 1, ready)
-                moving = [route[x] for x in chunk]
-                rest = route[:j] + route[chunk[-1] + 1:]
-                w = self.window_of(rest, n, hold_late=feel)
-                lo, hi = (max(w[0], k + 1), min(w[1], end + 1)) if w else (1, 0)
-                i = self.best_place(rest, n["spot"], lo, hi, placing=n) if lo <= hi else None
-                trial = rest[:i] + moving + rest[i:] if i is not None else None
+                unit = self.unit(route, n)
+                if any(m is u for m in route[:end + 1] for u in unit):
+                    unit = [n]
+                if len(unit) > 1:
+                    rest = [m for m in route if not any(m is u for u in unit)]
+                    w = self.unit_window(rest, unit, hold_late=feel)
+                    lo, hi = (max(w[0], k + 1), min(w[1], end + 1)) if w else (1, 0)
+                    got = self.unit_place(rest, unit, lo, hi) if lo <= hi else None
+                    moving = got[1] if got else unit
+                    trial = rest[:got[0]] + moving + rest[got[0]:] if got else None
+                else:
+                    chunk = self.with_place(route, [j], n["spot"], k + 1, ready)
+                    moving = [route[x] for x in chunk]
+                    rest = route[:j] + route[chunk[-1] + 1:]
+                    w = self.window_of(rest, n, hold_late=feel)
+                    lo, hi = (max(w[0], k + 1), min(w[1], end + 1)) if w else (1, 0)
+                    i = self.best_place(rest, n["spot"], lo, hi, placing=n) if lo <= hi else None
+                    trial = rest[:i] + moving + rest[i:] if i is not None else None
                 cheap = trial is not None and walk(trial) <= walked + slack
                 if trial is None or not (cheap or feel) or not self.feasible(trial) \
                         or (len(moving) > 1 and not self.in_order(trial)):
@@ -1794,7 +1987,7 @@ class QuestPlan(Epic):
                 walked, ready = walk(route), self.ready_of(route)
                 if undo is None:
                     end += len(moving)
-                    j += len(moving)
+                    j = end + 2 if len(unit) > 1 else j + len(moving)
                     continue
                 k = next(x for x, m in enumerate(route) if m is was) if was is not None else -1
                 last = max(x for x, m in enumerate(route) if any(m is y for y in moving))
@@ -2047,7 +2240,7 @@ class QuestPlan(Epic):
             if q["id"] in self.late:
                 for n in nodes[q["id"]]:
                     n["late"] = True
-        self.deferred, self.far_held = [], False
+        self.deferred, self.far_held, self.held_in = [], False, frozenset()
         self.mark_far(plan, nodes)
         after = self.after_timed(plan)
         quests = [q for q in everything if q["id"] not in after]
@@ -2057,6 +2250,8 @@ class QuestPlan(Epic):
         dropped = self.place_far(route)
         placed -= {q["id"] for q in dropped}
         waiting += dropped
+        if self.outgrown_in(route):
+            return route, waiting
         self.pruned = self.prune(route, {k: q for k, q in plan.items() if k not in after}, waiting)
         for s in self.stops:
             n = {"kind": "stop", "step": {"quest": None, **s}, "quest": None, "spot": spot_of(s)}
@@ -2083,7 +2278,8 @@ class QuestPlan(Epic):
         runs = planunits.runs_at([n.get("spot") for n in route])
         run = planunits.runs_at([a] + [n.get("spot") for n in route])[0]
         here = self.visit_of(route, -1, runs)[0] if a else -1
-        doing = [n for k, n in enumerate(route) if k <= here and n["kind"] == "objective" and n.get("quest") in self.log
+        doing = [n for k, n in enumerate(route) if (k <= here or len(self.unit(route, n)) > 1) and n["kind"] == "objective"
+                 and n.get("quest") in self.log
                  and not self.log[n["quest"]] and n.get("spot") and plansteps.here(n["step"], a, run)
                  and self.begun(n) and not any(n is r for r in running)]
         doing = [n for n in doing if all(any(g is d for d in doing) for g in n.get("gets", ()))]
@@ -2091,6 +2287,7 @@ class QuestPlan(Epic):
         rest = [n for n in route if n["kind"] == "objective" and n.get("quest") in hand and not any(n is d for d in doing)]
         rest = [n for n in rest if all(any(g is d for d in doing + rest) for g in n.get("gets", ()))]
         doing += rest
+        doing = [n for q in dict.fromkeys(n["quest"] for n in doing) for n in doing if n["quest"] == q]
         first = {id(n) for n in running + doing}
         for n in running + doing:
             self.hold_to(n, self.level)
@@ -2098,7 +2295,33 @@ class QuestPlan(Epic):
         if first:
             self.pass_givers(route, floor=len(first))
         planreport.report(ordered=route)
+        self.outgrown_in(route)
         return route, waiting
+
+    def ordered(self, plan, later):
+        route, waiting = self.order(plan)
+        while self.outgrew:
+            plan, later = self.closure()
+            route, waiting = self.order(plan)
+        return plan, later, route, waiting
+
+    def outgrown_in(self, route):
+        judged, levels = {}, None
+        for k, n in enumerate(route):
+            if n["kind"] == "pickup" and n.get("quest") in self.ties:
+                levels = levels or self.levels(route)
+                judged[n["quest"]] = (self.ticked(self.by_id[n["quest"]], levels[k]), levels[k])
+        self.held_in = frozenset(i for i, (yes, _) in judged.items() if yes)
+        kept = {b for i in self.held_in for b in self.ties[i]}
+        new = {}
+        for i, (yes, level) in judged.items():
+            out = [b for b in self.ties[i] if b not in kept]
+            if not yes and not all(self.ticked(self.by_id[b], self.level) for b in out):
+                new[i] = (level, out)
+        for i, (level, out) in new.items():
+            self.outgrown[i] = (say("both.later.outgrown", {"opener": self.by_id[out[0]]["name"], "level": level}), out)
+        self.outgrew = bool(new)
+        return self.outgrew
 
     def after_timed(self, plan):
         out = {i for i in plan if self.timed(i) and i not in self.log}
@@ -2125,6 +2348,26 @@ class QuestPlan(Epic):
                 if s:
                     n["step"], n["spot"] = s, spot_of(s)
             near = n.get("spot") or near
+        self.shortest_ways(route)
+
+    def shortest_ways(self, route):
+        walk = lambda r: planunits.walk_of([m.get("spot") for m in r], self.gap, self.anchor, self.held_of(r))
+        for unit in self.units([n for n in route if n["kind"] == "objective"]):
+            if len(unit) < 2:
+                continue
+            slots = [k for k, n in enumerate(route) if any(n is u for u in unit)]
+            best = None
+            for way in self.shortest_way(unit):
+                trial = list(route)
+                for k, m in zip(slots, way):
+                    trial[k] = m
+                if self.feasible(trial):
+                    got = walk(trial)
+                    if best is None or got < best[0] - plansteps.TIE:
+                        best = (got, trial)
+            if best:
+                route[:] = best[1]
+        return route
 
     @staticmethod
     def target_of(q, step):
@@ -2306,7 +2549,7 @@ class QuestPlan(Epic):
                 step.update(giverAt=[step["inst"], *step["at"][:2]], inst=marked["inst"], at=list(marked["at"]))
             n = {"kind": "pickup", "step": step, "quest": q["id"], "spot": spot_of(step), **({"maybe": True} if maybe else {})}
             levels, roomy = self.levels(route), self.room_from(route)
-            fits = lambda i: offered_at(q) <= levels[i] <= (q.get("maxLevel") or self.cap) and roomy[i]
+            fits = lambda i: offered_at(q) <= levels[i] and self.open_at(q, levels[i]) and roomy[i]
             lo = max([k + 1 for k, m in enumerate(route) if plansteps.own_with(m.get("step") or {}, step)]
                      + [turned[c["id"]] + 1 for c in chain], default=0)
             i = self.best_place(route, n["spot"], lo, len(route), fits, placing=n)
@@ -2320,13 +2563,12 @@ class QuestPlan(Epic):
         planreport.report("offers")
         plan, later = self.closure()
         planreport.report(finds=planreport.offer_finds(plan.values(), self.log))
-        route, waiting = self.order(plan)
+        plan, later, route, waiting = self.ordered(plan, later)
         crumbs = self.crumbs_passed(route, plan)
         if crumbs:
             self.passed |= set(crumbs)
             self.wanted += crumbs
-            plan, later = self.closure()
-            route, waiting = self.order(plan)
+            plan, later, route, waiting = self.ordered(*self.closure())
         top = self.levels(route)[-1] if route else self.level
         waited = self.waiting_why(waiting, plan, top, ahead=sum(n["kind"] != "grind" for n in route))
         later += waited
@@ -2365,6 +2607,9 @@ class QuestPlan(Epic):
                     n["step"]["nested"] = {"quest": stepwords.names(list(dict.fromkeys(self.leads[i] for i in ids))),
                                            "opener": stepwords.names(names), **({"before": own} if own else {})}
             n["step"]["lv"] = reckoned[k]
+            n["step"].pop("suits", None)
+            if n["kind"] == "objective" and n.get("min"):
+                n["step"]["suits"] = n["min"]
             n["step"].pop("leadsTo", None)
             if n["step"].get("quest") in self.leads:
                 n["step"]["leadsTo"] = self.leads[n["step"]["quest"]]

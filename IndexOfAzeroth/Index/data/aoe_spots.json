@@ -3,656 +3,1382 @@
     "3": {
       "name": "Flesh Eater",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "92": {
       "name": "Rock Elemental",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "202": {
       "name": "Skeletal Horror",
       "caster": false,
       "control": [
         "Terrify (fear)"
-      ]
+      ],
+      "ranged": []
     },
     "206": {
       "name": "Nightbane Vile Fang",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "210": {
       "name": "Bone Chewer",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "397": {
+      "name": "Morganth",
+      "ranged": []
+    },
+    "429": {
+      "name": "Shadowhide Darkweaver",
+      "ranged": []
+    },
+    "431": {
+      "name": "Shadowhide Slayer",
+      "ranged": []
     },
     "432": {
       "name": "Shadowhide Brute",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "433": {
       "name": "Shadowhide Gnoll",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "434": {
       "name": "Rabid Shadowhide Gnoll",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "437": {
       "name": "Blackrock Renegade",
       "caster": false,
       "control": [
         "Shield Slam (stun)"
+      ],
+      "ranged": [
+        "Shoot"
       ]
+    },
+    "440": {
+      "name": "Blackrock Grunt",
+      "ranged": []
     },
     "485": {
       "name": "Blackrock Outrunner",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Net"
+      ]
+    },
+    "503": {
+      "name": "Lord Malathrom",
+      "ranged": []
+    },
+    "521": {
+      "name": "Lupos",
+      "ranged": []
     },
     "531": {
       "name": "Skeletal Fiend",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "534": {
+      "name": "Nefaru",
+      "ranged": []
+    },
+    "568": {
+      "name": "Shadowhide Warrior",
+      "ranged": []
     },
     "570": {
       "name": "Brain Eater",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "579": {
+      "name": "Shadowhide Assassin",
+      "ranged": []
     },
     "604": {
       "name": "Plague Spreader",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "685": {
       "name": "Stranglethorn Raptor",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "689": {
       "name": "Crystal Spine Basilisk",
       "caster": false,
       "control": [
         "Crystal Gaze (stun)"
-      ]
+      ],
+      "ranged": []
+    },
+    "743": {
+      "name": "Wyrmkin Dreamwalker",
+      "ranged": []
     },
     "747": {
       "name": "Marsh Murloc",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "750": {
       "name": "Marsh Inkspewer",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "751": {
+      "name": "Marsh Flesheater",
+      "ranged": []
+    },
+    "766": {
+      "name": "Tangled Horror",
+      "ranged": []
     },
     "768": {
       "name": "Shadow Panther",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "769": {
       "name": "Deathstrike Tarantula",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "819": {
+      "name": "Servant of Ilgalar",
+      "ranged": []
     },
     "855": {
       "name": "Young Stranglethorn Raptor",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "862": {
+      "name": "Stonard Explorer",
+      "ranged": []
+    },
+    "863": {
+      "name": "Stonard Hunter",
+      "ranged": []
+    },
+    "868": {
+      "name": "Stonard Shaman",
+      "ranged": []
+    },
+    "920": {
+      "name": "Nightbane Tainted One",
+      "ranged": []
+    },
+    "922": {
+      "name": "Silt Crawler",
+      "ranged": []
+    },
+    "947": {
+      "name": "Rohh the Silent",
+      "ranged": []
     },
     "948": {
       "name": "Rotted One",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "949": {
+      "name": "Carrion Recluse",
+      "ranged": []
     },
     "1007": {
       "name": "Mosshide Gnoll",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1008": {
       "name": "Mosshide Mongrel",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "1009": {
+      "name": "Mosshide Mistweaver",
+      "ranged": []
+    },
+    "1015": {
+      "name": "Highland Raptor",
+      "ranged": []
+    },
+    "1025": {
+      "name": "Bluegill Puddlejumper",
+      "ranged": []
+    },
+    "1027": {
+      "name": "Bluegill Warrior",
+      "ranged": []
+    },
+    "1028": {
+      "name": "Bluegill Muckdweller",
+      "ranged": []
+    },
+    "1029": {
+      "name": "Bluegill Oracle",
+      "ranged": []
+    },
+    "1030": {
+      "name": "Black Slime",
+      "ranged": []
     },
     "1031": {
       "name": "Crimson Ooze",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1032": {
       "name": "Black Ooze",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1033": {
       "name": "Monstrous Ooze",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1034": {
       "name": "Dragonmaw Raider",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Net"
+      ]
+    },
+    "1035": {
+      "name": "Dragonmaw Swamprunner",
+      "ranged": []
+    },
+    "1037": {
+      "name": "Dragonmaw Battlemaster",
+      "ranged": []
+    },
+    "1039": {
+      "name": "Fen Dweller",
+      "ranged": []
+    },
+    "1057": {
+      "name": "Dragonmaw Bonewarder",
+      "ranged": []
+    },
+    "1082": {
+      "name": "Sawtooth Crocolisk",
+      "ranged": []
+    },
+    "1088": {
+      "name": "Monstrous Crawler",
+      "ranged": []
     },
     "1157": {
       "name": "Cursed Sailor",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1158": {
       "name": "Cursed Marine",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1159": {
       "name": "First Mate Snellig",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1160": {
       "name": "Captain Halyndor",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "1417": {
+      "name": "Young Wetlands Crocolisk",
+      "ranged": []
     },
     "1783": {
       "name": "Skeletal Flayer",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1785": {
       "name": "Skeletal Terror",
       "caster": false,
       "control": [
         "Fear (fear)"
-      ]
+      ],
+      "ranged": []
     },
     "1791": {
       "name": "Slavering Ghoul",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "1817": {
+      "name": "Diseased Wolf",
+      "ranged": []
+    },
+    "1821": {
+      "name": "Carrion Lurker",
+      "ranged": []
+    },
+    "1831": {
+      "name": "Scarlet Hunter",
+      "ranged": [
+        "Shoot"
+      ]
+    },
+    "1832": {
+      "name": "Scarlet Magus",
+      "ranged": []
     },
     "1833": {
       "name": "Scarlet Knight",
       "caster": false,
       "control": [
         "Shield Slam (stun)"
-      ]
+      ],
+      "ranged": []
+    },
+    "1834": {
+      "name": "Scarlet Paladin",
+      "ranged": []
+    },
+    "1835": {
+      "name": "Scarlet Invoker",
+      "ranged": []
+    },
+    "1843": {
+      "name": "Foreman Jerris",
+      "ranged": []
+    },
+    "1844": {
+      "name": "Foreman Marcrid",
+      "ranged": []
+    },
+    "1845": {
+      "name": "High Protector Tarsen",
+      "ranged": []
+    },
+    "1847": {
+      "name": "Foulmane",
+      "ranged": []
     },
     "1883": {
       "name": "Scarlet Worker",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "1884": {
       "name": "Scarlet Lumberjack",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "1885": {
+      "name": "Scarlet Smith",
+      "ranged": []
+    },
+    "2089": {
+      "name": "Giant Wetlands Crocolisk",
+      "ranged": []
     },
     "2240": {
       "name": "Syndicate Footpad",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2241": {
       "name": "Syndicate Thief",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2248": {
       "name": "Cave Yeti",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2249": {
       "name": "Ferocious Yeti",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2266": {
       "name": "Hillsbrad Farmer",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2267": {
       "name": "Hillsbrad Peasant",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2268": {
+      "name": "Hillsbrad Footman",
+      "ranged": []
     },
     "2269": {
       "name": "Hillsbrad Miner",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2270": {
+      "name": "Hillsbrad Sentry",
+      "ranged": []
     },
     "2271": {
       "name": "Dalaran Shield Guard",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2272": {
+      "name": "Dalaran Theurgist",
+      "ranged": []
+    },
+    "2305": {
+      "name": "Foreman Bonds",
+      "ranged": []
     },
     "2319": {
       "name": "Syndicate Wizard",
       "caster": true,
       "control": [
         "Polymorph (polymorph)"
-      ]
+      ],
+      "ranged": []
     },
     "2349": {
       "name": "Giant Moss Creeper",
       "caster": true,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2354": {
+      "name": "Vicious Gray Bear",
+      "ranged": []
     },
     "2356": {
       "name": "Elder Gray Bear",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2360": {
       "name": "Hillsbrad Farmhand",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2374": {
       "name": "Torn Fin Muckdweller",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2375": {
       "name": "Torn Fin Coastrunner",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Throw"
+      ]
+    },
+    "2384": {
+      "name": "Starving Mountain Lion",
+      "ranged": []
+    },
+    "2387": {
+      "name": "Hillsbrad Councilman",
+      "ranged": []
     },
     "2403": {
       "name": "Farmer Getz",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2407": {
       "name": "Hulking Mountain Lion",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2411": {
+      "name": "Ricter",
+      "ranged": []
+    },
+    "2412": {
+      "name": "Alina",
+      "ranged": []
+    },
+    "2413": {
+      "name": "Dermot",
+      "ranged": []
+    },
+    "2414": {
+      "name": "Kegan Darkmar",
+      "ranged": []
     },
     "2440": {
       "name": "Drunken Footpad",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2449": {
+      "name": "Citizen Wilkes",
+      "ranged": []
     },
     "2451": {
       "name": "Farmer Kalaba",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2503": {
       "name": "Hillsbrad Foreman",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2559": {
+      "name": "Highland Strider",
+      "ranged": []
+    },
+    "2560": {
+      "name": "Highland Thrasher",
+      "ranged": []
+    },
+    "2563": {
+      "name": "Plains Creeper",
+      "ranged": []
     },
     "2581": {
       "name": "Dabyrie Militia",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2582": {
       "name": "Dabyrie Laborer",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2586": {
       "name": "Syndicate Highwayman",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2587": {
       "name": "Syndicate Pathstalker",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Shoot"
+      ]
     },
     "2589": {
       "name": "Syndicate Mercenary",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2600": {
+      "name": "Singer",
+      "ranged": []
     },
     "2618": {
       "name": "Hammerfall Peon",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2619": {
       "name": "Hammerfall Grunt",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2655": {
       "name": "Green Sludge",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "2656": {
       "name": "Jade Ooze",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2659": {
+      "name": "Razorbeak Skylord",
+      "ranged": []
+    },
+    "2733": {
+      "name": "Apothecary Jorell",
+      "ranged": []
     },
     "2791": {
       "name": "Enraged Rock Elemental",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "2926": {
+      "name": "Silvermane Stalker",
+      "ranged": []
+    },
+    "2929": {
+      "name": "Savage Owlbeast",
+      "ranged": []
+    },
+    "3235": {
+      "name": "Greater Barrens Kodo",
+      "ranged": []
     },
     "3374": {
       "name": "Bael'dun Excavator",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "3375": {
       "name": "Bael'dun Foreman",
       "caster": true,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "3376": {
+      "name": "Bael'dun Soldier",
+      "ranged": []
+    },
+    "3377": {
+      "name": "Bael'dun Rifleman",
+      "ranged": [
+        "Shoot"
+      ]
+    },
+    "3378": {
+      "name": "Bael'dun Officer",
+      "ranged": []
+    },
+    "3392": {
+      "name": "Prospector Khazgorm",
+      "ranged": []
+    },
+    "3989": {
+      "name": "Venture Co. Logger",
+      "ranged": [
+        "Throw"
+      ]
+    },
+    "3991": {
+      "name": "Venture Co. Deforester",
+      "ranged": []
     },
     "3999": {
       "name": "Windshear Digger",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "4003": {
+      "name": "Windshear Geomancer",
+      "ranged": []
     },
     "4004": {
       "name": "Windshear Overlord",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4093": {
       "name": "Galak Wrangler",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Net",
+        "Shoot"
+      ]
     },
     "4094": {
       "name": "Galak Scout",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Shoot"
+      ]
+    },
+    "4095": {
+      "name": "Galak Mauler",
+      "ranged": []
+    },
+    "4096": {
+      "name": "Galak Windchaser",
+      "ranged": []
+    },
+    "4097": {
+      "name": "Galak Stormer",
+      "ranged": []
+    },
+    "4099": {
+      "name": "Galak Marauder",
+      "ranged": []
+    },
+    "4341": {
+      "name": "Drywallow Crocolisk",
+      "ranged": []
+    },
+    "4346": {
+      "name": "Noxious Flayer",
+      "ranged": []
     },
     "4351": {
       "name": "Bloodfen Raptor",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4352": {
       "name": "Bloodfen Screecher",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4356": {
       "name": "Bloodfen Razormaw",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4357": {
       "name": "Bloodfen Lashtail",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4359": {
       "name": "Mirefin Murloc",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4362": {
       "name": "Mirefin Coastrunner",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4376": {
       "name": "Darkmist Spider",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4378": {
       "name": "Darkmist Recluse",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4379": {
       "name": "Darkmist Silkspinner",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "4380": {
+      "name": "Darkmist Widow",
+      "ranged": []
+    },
+    "4386": {
+      "name": "Withervine Bark Ripper",
+      "ranged": []
+    },
+    "4397": {
+      "name": "Mudrock Spikeshell",
+      "ranged": []
+    },
+    "4414": {
+      "name": "Darkfang Venomspitter",
+      "ranged": []
     },
     "4474": {
       "name": "Rotting Cadaver",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4475": {
       "name": "Blighted Zombie",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "4479": {
       "name": "Fardel Dabyrie",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "4480": {
+      "name": "Kenata Dabyrie",
+      "ranged": []
+    },
+    "4481": {
+      "name": "Marcel Dabyrie",
+      "ranged": []
     },
     "5249": {
       "name": "Woodpaw Mongrel",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "5251": {
       "name": "Woodpaw Trapper",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Net",
+        "Shoot"
+      ]
     },
     "5253": {
       "name": "Woodpaw Brute",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "5254": {
+      "name": "Woodpaw Mystic",
+      "ranged": []
+    },
+    "5255": {
+      "name": "Woodpaw Reaver",
+      "ranged": []
+    },
+    "5258": {
+      "name": "Woodpaw Alpha",
+      "ranged": []
+    },
+    "5268": {
+      "name": "Ironfur Bear",
+      "ranged": []
+    },
+    "5286": {
+      "name": "Longtooth Runner",
+      "ranged": []
+    },
+    "5422": {
+      "name": "Scorpid Hunter",
+      "ranged": []
+    },
+    "5425": {
+      "name": "Starving Blisterpaw",
+      "ranged": []
     },
     "5616": {
       "name": "Wastewander Thief",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "5617": {
+      "name": "Wastewander Shadow Mage",
+      "ranged": []
     },
     "5618": {
       "name": "Wastewander Bandit",
       "caster": false,
       "control": [
         "Gouge (knockout, stun)"
-      ]
+      ],
+      "ranged": []
     },
     "5996": {
       "name": "Nethergarde Miner",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "5997": {
       "name": "Nethergarde Engineer",
       "caster": true,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Shoot"
+      ]
     },
     "5998": {
       "name": "Nethergarde Foreman",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "6071": {
       "name": "Legion Hound",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "6072": {
+      "name": "Diathorus the Seeker",
+      "ranged": []
     },
     "6073": {
       "name": "Searing Infernal",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "6115": {
       "name": "Felguard",
       "caster": false,
       "control": [
         "Knockdown (stun)"
-      ]
+      ],
+      "ranged": []
+    },
+    "6170": {
+      "name": "Gutspill",
+      "ranged": []
     },
     "6513": {
       "name": "Un'Goro Stomper",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "6514": {
       "name": "Un'Goro Gorilla",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "6516": {
       "name": "Un'Goro Thunderer",
       "caster": true,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "6585": {
+      "name": "Uhk'loc",
+      "ranged": []
+    },
+    "6668": {
+      "name": "Lord Cyrik Blackforge",
+      "ranged": []
     },
     "7086": {
       "name": "Cursed Ooze",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "7092": {
       "name": "Tainted Ooze",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "7097": {
       "name": "Ironbeak Owl",
       "caster": false,
       "control": [
         "Swoop (stun)"
-      ]
+      ],
+      "ranged": []
+    },
+    "7099": {
+      "name": "Ironbeak Hunter",
+      "ranged": []
+    },
+    "7105": {
+      "name": "Jadefire Satyr",
+      "ranged": []
+    },
+    "7106": {
+      "name": "Jadefire Rogue",
+      "ranged": []
+    },
+    "7109": {
+      "name": "Jadefire Felsworn",
+      "ranged": []
+    },
+    "7112": {
+      "name": "Jaedenar Cultist",
+      "ranged": []
+    },
+    "7113": {
+      "name": "Jaedenar Guardian",
+      "ranged": []
+    },
+    "7115": {
+      "name": "Jaedenar Adept",
+      "ranged": []
+    },
+    "7118": {
+      "name": "Jaedenar Darkweaver",
+      "ranged": []
+    },
+    "7120": {
+      "name": "Jaedenar Warlock",
+      "ranged": []
+    },
+    "7125": {
+      "name": "Jaedenar Hound",
+      "ranged": []
+    },
+    "7126": {
+      "name": "Jaedenar Hunter",
+      "ranged": []
     },
     "7855": {
       "name": "Southsea Pirate",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "7856": {
       "name": "Southsea Freebooter",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": [
+        "Shoot"
+      ]
     },
     "7857": {
       "name": "Southsea Dock Worker",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "7858": {
       "name": "Southsea Swashbuckler",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "7883": {
+      "name": "Andre Firebeard",
+      "ranged": []
+    },
+    "8203": {
+      "name": "Kregg Keelhaul",
+      "ranged": []
+    },
+    "8212": {
+      "name": "The Reak",
+      "ranged": []
     },
     "8529": {
       "name": "Scourge Champion",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "8532": {
       "name": "Diseased Flayer",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "8539": {
       "name": "Eyeless Watcher",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "8542": {
       "name": "Death Singer",
       "caster": false,
       "control": [
         "Terrifying Screech (fear)"
-      ]
+      ],
+      "ranged": []
+    },
+    "8545": {
+      "name": "Abomination",
+      "ranged": []
+    },
+    "8546": {
+      "name": "Dark Adept",
+      "ranged": []
+    },
+    "8550": {
+      "name": "Shadowmage",
+      "ranged": []
+    },
+    "8558": {
+      "name": "Crypt Slayer",
+      "ranged": []
+    },
+    "8600": {
+      "name": "Plaguebat",
+      "ranged": []
+    },
+    "8956": {
+      "name": "Angerclaw Bear",
+      "ranged": []
+    },
+    "8958": {
+      "name": "Angerclaw Mauler",
+      "ranged": []
     },
     "8959": {
       "name": "Felpaw Wolf",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "8960": {
+      "name": "Felpaw Scavenger",
+      "ranged": []
+    },
+    "9622": {
+      "name": "U'cha",
+      "ranged": []
+    },
+    "9862": {
+      "name": "Jaedenar Legionnaire",
+      "ranged": []
+    },
+    "10605": {
+      "name": "Scarlet Medic",
+      "ranged": []
+    },
+    "10759": {
+      "name": "Grimtotem Stomper",
+      "ranged": []
+    },
+    "10816": {
+      "name": "Wandering Skeleton",
+      "ranged": []
     },
     "11290": {
       "name": "Mossflayer Zombie",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "11291": {
       "name": "Unliving Mossflayer",
       "caster": false,
       "control": [
         "Knockdown (stun)"
-      ]
+      ],
+      "ranged": []
     },
     "11697": {
       "name": "Mannoroc Lasher",
       "caster": true,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "11740": {
+      "name": "Dredge Striker",
+      "ranged": []
     },
     "11744": {
       "name": "Dust Stormer",
       "caster": true,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "11746": {
       "name": "Desert Rumbler",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
+    },
+    "12124": {
+      "name": "Great Shark",
+      "ranged": []
     },
     "12250": {
       "name": "Zaeldarr the Outcast",
       "caster": false,
       "control": [
         "Knockdown (stun)"
-      ]
+      ],
+      "ranged": []
+    },
+    "14224": {
+      "name": "7:XT",
+      "ranged": []
+    },
+    "14230": {
+      "name": "Burgle Eye",
+      "ranged": []
+    },
+    "14232": {
+      "name": "Dart",
+      "ranged": []
+    },
+    "14281": {
+      "name": "Jimmy the Bleeder",
+      "ranged": []
+    },
+    "14424": {
+      "name": "Mirelow",
+      "ranged": []
     },
     "15685": {
       "name": "Southsea Kidnapper",
       "caster": false,
-      "control": []
+      "control": [],
+      "ranged": []
     },
     "244525": {
       "name": "Hyjal Bear",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
     },
     "249228": {
       "name": "Fleshflay Ravener",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
     },
     "249237": {
       "name": "Eternal Sentry",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
     },
     "249247": {
       "name": "Forgotten Soldier",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
+    },
+    "249490": {
+      "name": "Wildbreath Chimaerok",
+      "ranged": null
+    },
+    "253272": {
+      "name": "Magram Necromancer",
+      "ranged": null
+    },
+    "253394": {
+      "name": "Corpsefeeder",
+      "ranged": null
     },
     "255174": {
       "name": "Blind Screecher",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
     },
     "255207": {
       "name": "Prowler",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
+    },
+    "255850": {
+      "name": "Bolder'ok Brute",
+      "ranged": null
     },
     "256749": {
       "name": "Rog'mar Trainee",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
     },
     "257926": {
       "name": "Farholde Scout",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
+    },
+    "258573": {
+      "name": "Mudfin Oracle",
+      "ranged": null
+    },
+    "258574": {
+      "name": "Mudfin Warrior",
+      "ranged": null
+    },
+    "258588": {
+      "name": "Jumbo Crawfish",
+      "ranged": null
+    },
+    "259046": {
+      "name": "Freshwater Crocolisk",
+      "ranged": null
+    },
+    "259056": {
+      "name": "Komuk",
+      "ranged": null
+    },
+    "263380": {
+      "name": "Ghostmaw",
+      "ranged": null
     },
     "263681": {
       "name": "Bear",
       "caster": null,
-      "control": []
+      "control": [],
+      "ranged": null
+    },
+    "270667": {
+      "name": "Farholde Priest",
+      "ranged": null
     }
   },
   "spots": [
@@ -1115,6 +1841,7 @@
       "specWhy": "The beach is open, so you have room to kite.",
       "why": "Melee murlocs stand with no caster near, close to Tarren Mill and Southshore.",
       "dangers": [
+        "The Torn Fin Coastrunners throw from range, so they stay out of your AoE.",
         "Torn Fin Oracles and Tidehunters, casters, hold the coast further east.",
         "Scargil, a rare, spawns about 60 yards away.",
         "Murlocs call their friends, so a pull can grow."
@@ -1272,6 +1999,7 @@
       "why": "Two melee packs at level 30 to 33 stand away from the elites inside the manor.",
       "dangers": [
         "The Syndicate Prowlers, Conjurors and Magi inside the manor are elite.",
+        "The Syndicate Pathstalkers shoot from range, so they stay out of your AoE.",
         "Singer, a rare caster, stands about 55 yards from the south camp.",
         "The Syndicate flee at low health."
       ],
@@ -1736,7 +2464,7 @@
       "why": "Camps of melee gnolls stand next to Camp Mojache, quieter than Tanaris.",
       "dangers": [
         "Woodpaw Mystics, casters, with Reavers and Alphas hold the southern camps.",
-        "The Woodpaw Trappers throw a Net that roots you in place.",
+        "The Woodpaw Trappers shoot from range and throw a Net that roots you in place.",
         "The gnolls flee at low health."
       ],
       "pull": "packs",

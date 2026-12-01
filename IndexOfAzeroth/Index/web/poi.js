@@ -95,7 +95,11 @@ function syncSides() {
 }
 on("update", syncSides);
 const kindShown = (cat) => !poi.hide.on && poi.on.has(cat);
-const sideShown = (p) => !SIDED_KINDS.has(p.cat) || !p.side || poi.sides.has(p.side);
+function sidesTicked(sides) {
+  const of = [sides || []].flat();
+  return !of.length || SIDES.every((s) => of.includes(s)) || of.some((s) => poi.sides.has(s));
+}
+const sideShown = (p) => !SIDED_KINDS.has(p.cat) || sidesTicked(p.side);
 const poisWanted = () => poi.on.size > 0;
 
 const NEUTRAL_FLIGHT = "inv_misc_map02";
@@ -121,20 +125,30 @@ function poiIcon(cat, p = null) {
 const poiMenu = $("poi-menu"), poiButton = $("btn-poi");
 poi.hide = drawerHide("poi", $("poi-list"), () => buildPoiMenu());
 
+const sideBoxes = () => SIDES.map((side) => {
+  const name = side === "Horde" ? word("page.places.horde") : word("page.places.alliance");
+  return html`<label class="poi-side" title="${word("page.places.side.tip", { side: name })}"><input type="checkbox"
+    data-side="${side}"${poi.sides.has(side) ? " checked" : ""}><img src="${crestSrc(side.toLowerCase())}" alt="${name}"></label>`;
+});
+function sideBoxChanged(e) {
+  const box = e.target;
+  if (!box.dataset.side) return;
+  e.stopPropagation();
+  if (box.checked) poi.sides.add(box.dataset.side); else poi.sides.delete(box.dataset.side);
+  refreshTravel();
+  redraw();
+}
+for (const m of [poiMenu, $("layer-menu")]) m.addEventListener("change", sideBoxChanged, true);
+
 function buildPoiMenu() {
   if (app.dungeon) return buildDungeonMenu($("poi-list"));
   const className = app.status?.className, asked = poiAsks();
   if (poi.open.has("more:weapons")) askSkills();
   const note = poisWanted() && app.state?.map && asked.key !== poi.key
     ? html`<p class="menu-note">${askNote(asked.urls, { what: "the places", again: () => { refreshPois(); buildPoiMenu(); } })}</p>` : "";
-  const sideBox = (side) => {
-    const name = side === "Horde" ? word("page.places.horde") : word("page.places.alliance");
-    return html`<label class="poi-side" title="${word("page.places.side.tip", { side: name })}"><input type="checkbox"
-      data-side="${side}"${poi.sides.has(side) ? " checked" : ""}><img src="${crestSrc(side.toLowerCase())}" alt="${name}"></label>`;
-  };
   $("poi-list").innerHTML = html`<div class="poi-all"><button data-all="1">${word("page.drawers.all")}</button><button data-all="0">${word("page.drawers.none")}</button>${poi.hide.key()}
     <label class="poi-focus" title="When this box is ticked, the zone in the middle of the map shows its places. When the box is unticked, every zone on the map in view shows the picked places, even zoomed out to a continent or the world"><input type="checkbox" data-focused="1"${poi.focused ? " checked" : ""}> Focused</label>${
-    SIDES.map(sideBox)}</div>${note}${
+    sideBoxes()}</div>${note}${
     POI_GROUPS.map(([group, cats]) => {
       const on = cats.filter(([k]) => poi.on.has(k)).length, open = poi.open.has(group);
       const rows = open ? cats.map(([key, label, , note]) => [
@@ -232,11 +246,6 @@ function toggleOpen(g) {
 }
 function poiMenuChanged(e) {
   const box = e.target;
-  if (box.dataset.side) {
-    if (box.checked) poi.sides.add(box.dataset.side); else poi.sides.delete(box.dataset.side);
-    refreshTravel();
-    return redraw();
-  }
   if (box.dataset.pick) {
     const key = box.dataset.pick, value = box.value ? +box.value : null;
     poi.pick[key] = key === "class" && value === app.status?.classId ? null : value;

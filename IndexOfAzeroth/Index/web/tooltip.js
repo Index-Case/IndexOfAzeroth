@@ -13,10 +13,10 @@ function cleanTip(html) {
       if (child.nodeType !== Node.ELEMENT_NODE) continue;
       if (!TIP_TAGS.has(child.tagName)) {
         if (child.tagName === "A") {
-          const span = doc.createElement("span");
-          span.className = child.className;
-          span.textContent = child.textContent;
+          const span = Object.assign(doc.createElement("span"), { className: child.className });
+          span.append(...child.childNodes);
           child.replaceWith(span);
+          walk(span);
         } else child.remove();
         continue;
       }
@@ -35,7 +35,7 @@ const TIP_AGAIN_MS = 60000;
 const keptTip = (cache, id) => (cache[id]?.missing && Date.now() - cache[id].at > TIP_AGAIN_MS ? undefined : cache[id]);
 const tipAnswer = (t, html) => (t.missing || t.none
   ? { missing: !!t.missing, none: !!t.none, name: t.name, quality: t.quality, at: Date.now() }
-  : { html: html(t.tooltip || ""), domain: t.domain });
+  : { html: html(t.tooltip || ""), domain: t.domain, sums: t.sums || [] });
 const tipWord = (t) => (t.none ? word("page.tooltip.none") : word("page.tooltip.missing"));
 
 function loadTip(id) {
@@ -54,7 +54,7 @@ function loadSpellTip(id) {
   const asked = getJson(`/api/spelltip/${id}`, { share: true, accept: [404] });
   if (!asked) return Promise.resolve(null);
   return asked.then((t) => (spellTips[id] = { ...tipAnswer(t, (html) => cleanTip(html.replace(DRAWN_LEVEL, ""))),
-    sums: t.sums || [], ranks: (t.ranks || []).map((r) => ({ html: cleanTip(r.html), sums: r.sums || [] })) }), () => null);
+    ranks:(t.ranks || []).map((r) => ({ html: cleanTip(r.html), sums: r.sums || [] })) }), () => null);
 }
 
 const TIP_DESC = /<div class="q tip-desc">([\s\S]*?)<\/div>/;
@@ -73,11 +73,15 @@ const STAT_NUMS = { AP: "attackPower", apm: "attackPower", RAP: "rangedAttackPow
 const SCHOOL_NUMS = { SPFI: "fireDamage", spfi: "fireDamage", SPFR: "frostDamage", SPS: "shadowDamage",
   sps: "shadowDamage", SPA: "arcaneDamage" };
 function tipStats() {
-  const n = app.status?.nums || {}, out = {};
+  const n = app.status?.nums || {}, out = {}, d = player.data, plan = d?.talentPlan;
   if (app.state?.level) out.PL = out.pl = app.state.level;
   for (const [code, key] of Object.entries(STAT_NUMS)) if (n[key] != null) out[code] = n[key];
   if (n.meleeCrit != null) out.mcrit = n.meleeCrit / 100;
   if (n.spellDamage != null) for (const [code, key] of Object.entries(SCHOOL_NUMS)) out[code] = n.spellDamage + (n[key] || 0);
+  if (plan?.known) {
+    out.ranked = true;
+    for (const tree of d.trees || []) for (const t of tree.talents || []) out[`R${t.id}`] = plan.ranks?.[String(t.node)] || 0;
+  }
   return out;
 }
 const TIP_SUM = /<span class="tip-sum">([^<]*)<\/span>/g;
@@ -85,22 +89,42 @@ function withSums(html, sums) {
   if (!sums?.length) return html;
   const stats = tipStats();
   let i = 0, short = false;
-  const out = html.replace(TIP_SUM, () => {
-    const sum = sums[i++], v = sum ? sumValue(sum.expr, stats) : null;
+  const out = html.replace(TIP_SUM, (held) => {
+    const sum = sums[i++];
+    if (sum?.choice) return choiceHtml(sum, stats) ?? held;
+    const v = sum ? sumValue(sum.expr, stats) : null;
+    if (v == null && sum?.keep) return held;
     if (v == null) { short = true; return `<span class="tip-sum tip-unknown">${word("page.tooltip.sum.unknown")}</span>`; }
     return `<span class="tip-sum">${sum.decimals != null ? Math.abs(v).toFixed(sum.decimals) : Math.abs(roundHalf(v))}</span>`;
   });
   return short ? `${out}<div class="tip-unknown">${word("page.tooltip.sum.unknown.why")}</div>` : out;
 }
+function choiceHtml(sum, stats) {
+  for (const c of sum.choice) {
+    const has = sumValue(c.when, stats);
+    if (has == null) return null;
+    if (has) return withSums(c.html, c.sums);
+  }
+  return withSums(sum.else.html, sum.else.sums);
+}
 const roundHalf = (v) => Math.sign(v) * Math.floor(Math.abs(v) + 0.5);
+const SUM_FUNCS = { cond: (c, a, b) => (c ? a : b), gte: (a, b) => +(a >= b), gt: (a, b) => +(a > b), lte: (a, b) => +(a <= b),
+  lt: (a, b) => +(a < b), eq: (a, b) => +(a === b), max: Math.max, min: Math.min, floor: Math.floor, ceil: Math.ceil,
+  abs: Math.abs, round: roundHalf, clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), pick: (n, ...xs) => xs[n] ?? NaN };
 function sumValue(expr, stats) {
-  const tokens = expr.match(/\d+(?:\.\d+)?|[A-Za-z]+|[-+*/()]/g) || [];
+  const tokens = expr.match(/\d+(?:\.\d+)?|[A-Za-z]\w*|[-+*/(),]/g) || [];
   let i = 0;
   const atom = () => {
     const t = tokens[i++];
     if (t === "(") { const v = sum(); return tokens[i++] === ")" ? v : NaN; }
     if (t === "-") return -atom();
-    if (/^[A-Za-z]/.test(t || "")) return t in stats ? stats[t] : NaN;
+    if (/^[A-Za-z]/.test(t || "") && tokens[i] === "(" && Object.hasOwn(SUM_FUNCS, t)) {
+      i++;
+      const args = [];
+      if (tokens[i] !== ")") do args.push(sum()); while (tokens[i] === "," && ++i);
+      return tokens[i++] === ")" && !args.some(Number.isNaN) ? SUM_FUNCS[t](...args) : NaN;
+    }
+    if (/^[A-Za-z]/.test(t || "")) return Object.hasOwn(stats, t) ? stats[t] : /^R\d+$/.test(t) && stats.ranked ? 0 : NaN;
     return Number(t);
   };
   const product = () => {
@@ -178,15 +202,16 @@ function annotate(html, mine, theirs) {
   }
   return html;
 }
+const itemTipHtml = (t) => withSums(t.html, t.sums);
 function compareHtml(id, t) {
   const against = wornAgainst(id);
   const mine = statsOf(id);
   const panes = against.map((w) => {
     const wt = tipCache[w];
-    return wt?.html ? `<div class="tip-pane"><div class="tip-equipped">${word("page.tooltip.equipped")}</div>${annotate(wt.html, statsOf(w), mine)}</div>` : "";
+    return wt?.html ? `<div class="tip-pane"><div class="tip-equipped">${word("page.tooltip.equipped")}</div>${annotate(itemTipHtml(wt), statsOf(w), mine)}</div>` : "";
   }).join("");
   const theirs = against.length ? statsOf(against[0]) : {};
-  return `<div class="tip-compare">${panes}<div class="tip-pane">${annotate(t.html, mine, theirs)}</div></div>`;
+  return `<div class="tip-compare">${panes}<div class="tip-pane">${annotate(itemTipHtml(t), mine, theirs)}</div></div>`;
 }
 
 let tipFor = null, tipEvent = null, comparing = false, tipCtrl = false;
@@ -204,7 +229,7 @@ function showTip(id, e) {
   const names = against.map((w) => esc(statCache[w]?.n || word("page.tooltip.compare.worn"))).join(` ${word("page.tooltip.compare.and")} `);
   const hint = ready && !comparing ? `<div class="tip-hint">${word("page.tooltip.compare", { names })}</div>` : "";
   const bare = () => `${t.name ? `<b class="q${t.quality ?? 1}">${esc(t.name)}</b>` : ""}<div class="tip-note">${tipWord(t)}</div>`;
-  itemTip.innerHTML = (!t.html ? bare() : comparing ? compareHtml(id, t) : t.html + note + hint) + tipAh(id);
+  itemTip.innerHTML = (!t.html ? bare() : comparing ? compareHtml(id, t) : itemTipHtml(t) + note + hint) + tipAh(id);
   itemTip.classList.toggle("comparing", comparing);
   itemTip.hidden = false;
   if (e) placeTip(e);

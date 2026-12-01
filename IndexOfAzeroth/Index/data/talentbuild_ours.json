@@ -1,10 +1,10 @@
 {
  "builds": [
   {"class": "Mage", "kind": "aoe", "order": [
-   ["Improved Frostbolt", 5], ["Permafrost", 3], ["Improved Frost Nova", 2], ["Improved Blizzard", 3], ["Ice Lance", 1],
-   ["Precision", 2], ["Shatter", 3], ["Ice Block", 1], ["Fingers of Frost", 2], ["Frost Channeling", 3],
-   ["Cold Snap", 1], ["Ice Shards", 4], ["Ice Barrier", 1], ["Ice Shards", 1], ["Improved Cone of Cold", 3],
-   ["Arctic Reach", 2], ["Winter's Chill", 5],
+   ["Improved Frostbolt", 5], ["Permafrost", 3], ["Improved Frost Nova", 2], ["Improved Blizzard", 3], ["Precision", 1],
+   ["Ice Lance", 1], ["Ice Block", 1], ["Shatter", 3], ["Precision", 1], ["Fingers of Frost", 2],
+   ["Frost Channeling", 3], ["Cold Snap", 1], ["Ice Shards", 4], ["Ice Barrier", 1], ["Ice Shards", 1],
+   ["Improved Cone of Cold", 3], ["Arctic Reach", 2], ["Winter's Chill", 5],
    ["Arcane Resilience", 3], ["Wand Specialization", 2], ["Arcane Concentration", 4]]}
  ]
 }

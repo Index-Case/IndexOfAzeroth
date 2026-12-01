@@ -1,7 +1,28 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: reasons, level, lo, hi, span
+# placeholders: reasons, n, level, lo, hi, span
 
 reasons = It {reasons}
+reason.takes = takes in {n} quests
+reason.takes.one = takes in 1 quest
+reason.takes.tip = The new plan takes in these quests:
+reason.again = goes back to {n} quests
+reason.again.one = goes back to 1 quest
+reason.again.tip = The new plan goes back to these quests:
+reason.drops = leaves out {n} quests
+reason.drops.one = leaves out 1 quest
+reason.drops.tip = The new plan leaves out these quests:
+reason.adds = adds {n} chores
+reason.adds.one = adds 1 chore
+reason.adds.tip = The new plan adds these chores:
+reason.hid = leaves out {n} chores you hid
+reason.hid.one = leaves out 1 chore you hid
+reason.hid.tip = The new plan leaves out these chores you hid:
+reason.picks = picks up {n} quests on your way
+reason.picks.one = picks up 1 quest on your way
+reason.picks.tip = The new plan picks up these quests on your way:
+reason.keeps = keeps {n} quests where you put them back in the game
+reason.keeps.one = keeps 1 quest where you put it back in the game
+reason.keeps.tip = The new plan keeps these quests where you put them back in the game:
 level = Level {level}
 level.range = Level {lo}-{hi}
 level.none = Level not known
