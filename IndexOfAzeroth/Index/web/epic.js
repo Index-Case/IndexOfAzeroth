@@ -17,6 +17,7 @@ function epicTitle(t) {
   if (kind === "prof") return name ? word("page.epic.title.prof", { name }) : word("page.epic.title.prof.none");
   if (kind === "camp") return word("page.epic.title.camp");
   if (kind === "craft") return word("page.craft.title", { item: name });
+  if (kind === "speed") return t.name || word("page.quests.speed");
   return quest(name);
 }
 const isCraft = (key) => (key || "").startsWith("craft:");
@@ -36,7 +37,7 @@ function startEpic(d) {
                  also: { label: word("page.craft.side.replace"), on: () => beginEpic(d, label) },
                  no: word("page.craft.side.no"), onYes: () => startSide(d, label) });
   }
-  if (run && run.key !== d.key) {
+  if (run && run.key !== d.key && !d.replan) {
     return ask({ title: word("page.epic.one.title"), text: word("page.epic.one.text", { running: run.name, epic: label }),
                  yes: word("page.epic.one.yes"), no: word("page.epic.one.no"), onYes: () => nestedFirst(d, label) });
   }
@@ -423,7 +424,8 @@ const PLAN_ICON = { P: "pickup", T: "turnin", O: "objective", D: "dungeon" };
 const PLAN_OBJECTIVE = { kill: "objective", loot: "loot", grab: "grab", use: "use", talk: "talk", heal: "heal", event: "event",
                          explore: "explore", escort: "escort", buy: "vendor", pickpocket: "pickpocket" };
 const PLAN_ERRAND = { train: "train", repair: "bank", sell: "bank", restock: "vendor", bind: "inn", flightpath: "flight",
-                      learn: "train", supplies: "vendor", craft: "train", camp: "camp", wall: "warning" };
+                      learn: "train", supplies: "vendor", craft: "train", camp: "camp", wall: "warning",
+                      drop: "incomplete" };
 const planIcon = (name, words = "") => `<img class="ui-icon" src="/ui/${name}.png" alt="${esc(words)}">`;
 function stepItemIcon(s) {
   if (s.k !== "O" || !s.it || (s.ic !== "grab" && s.ic !== "loot")) return null;
@@ -478,7 +480,12 @@ const logObjectives = (id) => (app.questlog?.entries || []).find((e) => e.id ===
 function shownObjectives(s) {
   if (!s || s.k === "P") return [];
   if (s.objs?.length) return s.objs.map((o, k) => ({ id: s.key, k, o }));
-  return (s.ids || []).flatMap((id) => logObjectives(id).map((o, k) => ({ id, k, o }))).slice(0, OBJECTIVES_MOST);
+  return (s.ids || []).flatMap((id) => logObjectives(id).map((o, k) => ({ id, k, o })))
+    .filter(({ id, o }) => !(s.k === "D" && carriedBy(s, id, o))).slice(0, OBJECTIVES_MOST);
+}
+function carriedBy(s, id, o) {
+  const text = (o?.text || "").toLowerCase();
+  return (s.cy || []).find((c) => c.q === id && c.n && text.includes(c.n.toLowerCase())) || null;
 }
 function stepObjective(x, objs) {
   if (!x.target || x.get || !objs?.length) return -1;
@@ -603,12 +610,13 @@ function planPlace(step, ps, out, p, steps = planSteps()) {
   const flat = (pts) => JSON.stringify((pts || []).map((q) => [q[0], q[1]]));
   const loop = ps.loop?.length ? loopLeft(flat(ps.loop) === flat(step.loop) ? step.loop : ps.loop, out) : null;
   return { ...step, inst: ps.inst, at: ps.at, loop, ways: entryWays(ps), reds: entryReds(ps), marks: entryMarks(ps),
-    planStep: p, ground: ps.ground || null };
+    falls: entryFalls(ps), planStep: p, ground: ps.ground || null };
 }
+const entryFalls = (x) => ({ way: x.jf || null, alt: x.ajf || null, dw: x.djf || null });
 const entryWays = (x) => ({ way: x.way || null, alt: x.alt || null, ez: x.ez || null,
-  hw: x.hearth?.w?.length ? [x.hearth.at, ...x.hearth.w] : null });
+  hw: x.hearth?.w?.length ? [x.hearth.at, ...x.hearth.w] : null, dw: x.dw || null });
 const entryReds = (x) => ({ way: x.way ? x.red?.lg?.[0] || null : null, alt: x.red?.alt || null, ez: x.red?.ez || null,
-  hw: x.red?.hw || null });
+  hw: x.red?.hw || null, dw: x.red?.dw || null });
 const entryMarks = (x) => ({ way: { cov: x.cov || null, sd: x.sd || null }, alt: { cov: x.acov || null, sd: x.asd || null } });
 function gameWayName(ways, p) {
   if (!ways) return null;
@@ -657,7 +665,9 @@ function grindWords(steps, states, cur, live = null) {
   const step = steps[g.at], then = step.text ? ` ${word("page.epic.then", { step: step.text })}` : "";
   if (g.skill) return `${fillWords(WALL.skill, g.skill) || ""}${then}`;
   const when = g.before === 0 ? word("page.epic.grind.now") : wordCount("page.epic.grind.after", g.before);
-  return `${word("page.epic.grind", { level: g.level, when })}${then}`;
+  const camp = step.gc?.name && step.gc.zone ? step.gc : null;
+  return `${camp ? word("page.epic.grind.at", { level: g.level, when, name: camp.name, place: camp.zone })
+    : word("page.epic.grind", { level: g.level, when })}${then}`;
 }
 const grindLine = (words) => (words ? `<div class="guide-line plan-grind">${esc(words)}</div>` : "");
 
@@ -672,11 +682,40 @@ const LATER_OFFERS = {
   ...Object.fromEntries(["mining", "herbalism", "fishing", "skinning"].map((l) => [l, [[l, word("page.epic.later.layer"),
     word("page.epic.later.layer.tip", { layer: l, key: l === "skinning" ? word("page.layers.key.skin") : word("page.layers.key.gather") })]]])),
 };
+const LATER_BACK = (e) => (e.back ? ` <button class="key small" data-later-back="${esc(e.back)}" title="${esc(word("page.epic.later.back.tip"))}">${
+  esc(word("page.epic.later.back"))}</button>` : "");
 function laterHtml(list) {
   if (!list?.length) return "";
   const rows = list.map((e) => `<div class="guide-line">${esc(e.text)}${(LATER_OFFERS[e.offer] || []).map(([what, words, tip]) =>
-    ` <button class="key small" data-epic-offer="${what}" title="${esc(tip)}">${words}</button>`).join("")}${emit("laterLine", e).join("")}</div>`);
+    ` <button class="key small" data-epic-offer="${what}" title="${esc(tip)}">${words}</button>`).join("")}${LATER_BACK(e)}${
+    emit("laterLine", e).join("")}</div>`);
   return foldHtml("epic:later", word("page.epic.later"), rows);
+}
+function takeBack(key) {
+  const t = app.tracks.epic;
+  if (!t || !key) return;
+  startEpic({ key, name: t.name, label: t.label, replan: true, keepParked: replanParked(t).map((q) => q.id) });
+}
+const speedUpTo = (p) => p.speed.upTo || p.speed.to;
+function speedEtaHtml(p) {
+  if (!p?.speed?.eta || (app.state?.level || 0) >= speedUpTo(p)) return "";
+  return `<div class="guide-line">${esc(word("both.speed.eta", { time: roughSpan(p.speed.eta), to: speedUpTo(p) }))}</div>`;
+}
+function speedGrindHtml(p) {
+  const g = p?.speed?.grind;
+  if (!g || (app.state?.level || 0) >= speedUpTo(p)) return "";
+  const camp = g.name ? ` ${word("both.speed.grind.camp", { name: g.name, zone: g.zone || mapName(g.map), mobs: andList(g.mobs || []), rate: num(g.perHour) })}` : "";
+  return `<div class="guide-line plan-grind">${esc(word("both.speed.grind", { xp: num(g.xp), to: speedUpTo(p) }) + camp)}${
+    g.map != null ? ` <button class="key small" data-speed-grind="${g.map}" title="${esc(word("page.epic.speed.grind.tip", { place: g.zone || mapName(g.map) }))}">${
+      word("page.layers.key.grind")}</button>` : ""}</div>`;
+}
+function speedNextHtml(p) {
+  if (!p?.speed?.to || (app.state?.level || 0) < p.speed.to) return "";
+  refreshSpeed();
+  const o = questsUi.speed?.speed, names = (o?.gains || []).map((g) => g.name);
+  const next = o ? (names.length ? word("page.epic.speed.next", { level: o.to, names: andList(names) }) : word("page.epic.speed.next.plain", { level: o.to })) : "";
+  return `<div class="guide-line"><b>${esc(word("page.epic.speed.reached", { level: p.speed.to }))}</b>${next ? ` ${esc(next)}` : ""}</div>${
+    o ? `<div class="guide-line">${speedKey()}</div>` : ""}`;
 }
 const foldsOpen = new Set(keptOr("cc.folds", []));
 const LIST_TIP = word("page.epic.fold.list.tip");
@@ -702,7 +741,7 @@ function laterOffer(what) {
 }
 function plusFoldHtml(key, cls, restAttrs, label, rest, tip = word("page.epic.fold.note.tip")) {
   const open = foldsOpen.has(key);
-  return `<div class="${[cls, "fold", "plus-fold", open && "open"].filter(Boolean).join(" ")}" data-fold="${key}"><button class="fold-plus" data-fold-key="${key}" aria-expanded="${
+  return `<div class="${[cls, "fold", "plus-fold", open && "open"].filter(Boolean).join(" ")}" data-fold="${esc(key)}"><button class="fold-plus" data-fold-key="${esc(key)}" aria-expanded="${
     open}" title="${tip}">${label}</button><div class="fold-more"${restAttrs}>${rest}</div></div>`;
 }
 function missingLine(list) {
@@ -1213,6 +1252,10 @@ function tunedHtml(s) {
   const line = byMobs ? word("both.tuned.mobs", fill) : word("both.tuned.quest", fill);
   return `<div class="guide-line plan-tuned" style="color:${questColor(tuned, me)}">${esc(line)}</div>`;
 }
+function deadHtml(s) {
+  const npc = s?.dd && (s.npc || s.target);
+  return npc ? `<div class="guide-line plan-dead">${esc(word("both.dead.npc", { npc }))}</div>` : "";
+}
 function whyHtml(s, state, cur, live, plan, said, ahead, leading, ride = null) {
   const line = (text, thread = "") => `${thread}<div class="guide-line plan-reason">${esc(text)}</div>`;
   const noRoute = noRouteWords(s, state);
@@ -1231,10 +1274,12 @@ function doorHtml(s, steps, states, live) {
   const given = new Set(s.wi || []), log = new Set((app.quests?.log || []).map((q) => q.id)), dungeon = s.name;
   const ids = (s.ids || []).filter((id) => !given.has(id) || log.has(id));
   const later = (s.ids || []).length - ids.length;
-  const inside = later ? " " + wordCount("page.epic.doorcheck.inside", later) : "";
-  if (!ids.length) return later ? `<div class="guide-line plan-door">${esc(inside.trim())}</div>` : "";
+  const carry = doorCarry(s, log);
+  const inside = (later ? " " + wordCount("page.epic.doorcheck.inside", later) : "") + (carry ? " " + carry.text : "");
+  const short = carry?.short ? " short" : "";
+  if (!ids.length) return inside ? `<div class="guide-line plan-door${short}">${esc(inside.trim())}</div>` : "";
   const missing = ids.filter((id) => !log.has(id));
-  if (!missing.length) return `<div class="guide-line plan-door">${esc((wordCount("page.epic.doorcheck.ready", ids.length, { dungeon }) || "") + inside)}</div>`;
+  if (!missing.length) return `<div class="guide-line plan-door${short}">${esc((wordCount("page.epic.doorcheck.ready", ids.length, { dungeon }) || "") + inside)}</div>`;
   const named = (id) => steps.find((x) => x.ids?.[0] === id && x.name)?.name || questEntry(id)?.title || word("page.epic.doorcheck.unnamed");
   const parked = parkedIds(live);
   const why = missing.map((id) => {
@@ -1245,6 +1290,22 @@ function doorHtml(s, steps, states, live) {
   });
   return `<div class="guide-line plan-door short">${esc([word("page.epic.doorcheck.short", { n: ids.length - missing.length, of: ids.length, dungeon }),
     ...why].filter(Boolean).join(" ") + inside)}</div>`;
+}
+function doorCarry(s, log) {
+  const bags = typeof alts !== "undefined" ? alts.data?.chars?.[app.character]?.bags?.items : null;
+  const have = [], gets = [];
+  for (const c of s.cy || []) {
+    if (!c.n || !log.has(c.q)) continue;
+    const named = logObjectives(c.q).find((o) => (o.text || "").toLowerCase().includes(c.n.toLowerCase()));
+    const held = named ? Boolean(named.finished) : c.i && bags ? (bags[c.i] || 0) > 0 : null;
+    if (held === null) continue;
+    if (held) have.push(c.n);
+    else gets.push(c.w && c.b ? word("page.epic.doorcheck.getnpc", { item: c.n, npc: c.b, place: c.w })
+      : c.w ? word("page.epic.doorcheck.get", { item: c.n, place: c.w }) : word("page.epic.doorcheck.lacking", { item: c.n }));
+  }
+  if (!have.length && !gets.length) return null;
+  return { text: [...(have.length ? [word("page.epic.doorcheck.have", { items: andList(have) })] : []), ...gets].join(" "),
+           short: gets.length > 0 };
 }
 function useItemHtml() {
   const n = app.status?.nums || {}, id = n.epicItem;
@@ -1408,7 +1469,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
     .join(" | "))].filter(Boolean).join(" | ");
   return `${head}<div class="guide-name plan-caption"><span class="plan-caption-name">${esc(p.name || t.name)}</span><span class="plan-count">${
     word("page.epic.count", { n: done, of: all })}</span>${before ? `<span>${esc(wordCount("page.epic.before", before))}</span>` : ""}${
-    level ? `<span>${level}</span>` : ""}${tag}</div>${epicWorking(t)}
+    level ? `<span>${level}</span>` : ""}${tag}</div>${reachesLine(p)}${epicWorking(t)}
     ${live?.cardHidden ? `<div class="guide-line muted">${word("page.epic.card.hidden")}</div>` : ""}
     ${newer ? newerPlanHtml(newer) : ""}
     ${inspect ? "" : directorLeftHtml()}
@@ -1425,6 +1486,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
       ${whoWhere ? `<div class="guide-line">${whoWhere}</div>` : ""}</div>
       ${s.k === "D" && !same ? doorHtml(s, steps, states, live) : whyHtml(s, state, cur, live, plan, said, Boolean(handing), leading, leading ? rideShown(t) : null)}
       ${tunedHtml(s)}
+      ${deadHtml(s)}
       ${cost ? `<div class="guide-line plan-money">${cost}</div>` : ""}
       ${cur && s.at && !bossWhere ? way : ""}
       ${s.mv ? `<div class="guide-line plan-moves">${esc(s.mv)}</div>` : ""}
@@ -1443,6 +1505,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
     ${over ? "" : `${grindLine(grindWords(steps, states, cur, live))}
     ${missingLine(p.missing)}
     ${errandNotesLine(p.notes, p.hidden)}`}
+    ${speedEtaHtml(p)}${speedGrindHtml(p)}${speedNextHtml(p)}
     ${laterHtml(p.later)}
     ${materialsHtml(t)}
     ${live ? parkedHtml(plan) : ""}
@@ -1475,7 +1538,7 @@ function askShared(t) {
   const mode = trackMode(t);
   const asked = postJson("/api/shared/epic", { key: t.key, anchor: t.anchor, indoors: t.anchor ? t.anchorIndoors ?? null : null,
     mode, questLevels: t.questLevels || [], questColours: t.questColours || [], dungeonsOut: t.dungeonsOut || [],
-    parked: t.keepParked || [],
+    parked: t.keepParked || [], built: t.data?.built ?? null,
     click: t.startedAt, again: !!t.startSent }, { key: "shared-epic" });
   if (!asked) return;
   t.startSent = true;
@@ -1564,6 +1627,26 @@ function unbuiltLine(t) {
   const pct = app.navfill?.pct;
   const fill = { n: num(n), pct: pct != null ? Math.min(99.9, Math.floor(pct * 10) / 10) : null };
   return `<div class="guide-line muted plan-unbuilt">${pct != null ? wordCount("page.epic.unbuilt.mapped", n, fill) : wordCount("page.epic.unbuilt", n, fill)}</div>`;
+}
+function reachesLine(p) {
+  const r = p?.reaches, now = app.shared?.epic;
+  if (!r || !(r.to < r.end) || now?.key !== p.key || !now.reaches) return "";
+  return `<div class="guide-line plan-reaches">${esc(word("both.stretch.reaches", { to: r.to }))}</div>`;
+}
+function restOfPlan() {
+  const t = app.tracks?.epic, p = app.plan, st = p?.stretching;
+  return t && st && st.key === t.key && p.key === t.key && planIsMine(p) && st.to < st.end ? st : null;
+}
+function renderPlanRest() {
+  const box = $("plan-rest"), st = restOfPlan();
+  if (!box) return;
+  box.hidden = !st;
+  if (!st) return setHtml(box, "");
+  const at = st.at ?? st.to + 1, from = Math.min(app.state?.level || st.to, st.to), notches = [];
+  for (let l = from + 1; l <= st.end; l++) notches.push(`<i class="${l <= st.to ? "on" : l === at ? "now" : ""}"></i>`);
+  const line = word("both.stretch.rest", { at, end: st.end });
+  setHtml(box, `<div class="plan-rest-line">${esc(line)}</div><div class="plan-rest-bar" role="progressbar" aria-label="${esc(line)}" aria-valuemin="${
+    from}" aria-valuemax="${st.end}" aria-valuenow="${st.to}">${notches.join("")}</div>`);
 }
 function waysLine(t) {
   const p = app.plan;

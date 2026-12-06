@@ -144,11 +144,12 @@ function pollProspecting(p) {
     if (p.was && app.tracks.loop !== p.was) return endProspect(p);
     seedWays(p, c.ways ? { inst: app.maps[c.map]?.instance ?? p.inst, stops: c.stops, ways: c.ways }
       : p.tested.find((r) => sameLoop({ what: "gather", name, stops: r.stops }, "gather", name, c.stops)));
-    if (p.was && sameLoop(p.was, "gather", name, c.stops)) keepLoop(p.was, sub);
+    const sweep = { reach: c.reach || null, swept: c.swept || null };
+    if (p.was && sameLoop(p.was, "gather", name, c.stops)) keepLoop(Object.assign(p.was, sweep), sub);
     else {
       startLoopTrack("gather", name, sub, c.stops, app.maps[c.map]?.instance ?? p.inst,
                      { layer: p.layer, types: p.types, glass: glassLand(), zone: c.map || p.map, daredevil: p.daredevil,
-                       zones: p.searched, all: p.all }, !!p.was);
+                       zones: p.searched, all: p.all, ...sweep }, !!p.was);
     }
     endProspect(p);
   }, (e) => {

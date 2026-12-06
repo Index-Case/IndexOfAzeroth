@@ -44,10 +44,10 @@ REACH = {
     "visit": Start(100.0 / 500, "RUN hop at a typical stretch (questplan.NOW_NEAR 40 before step 7): a later step this near "
                                 "where you stand is done in this visit when it's open and it walks little more, and a walk "
                                 "further than this leaves the place you stand at (passes, the planner's visits)"),
-    "corridor": Start(30.0 / 500, "a new number, CC-866: you're on your way to the main step within this of the line from "
-                                  "where your way to it starts (the arbiter's OnWay). 30 yd at a typical stretch, 19 yd in "
-                                  "a packed hub and 52 yd at the longest, so a few yards off the way counts and 100 yards "
-                                  "to the side never does"),
+    "corridor": Start(30.0 / 500, "a new number, CC-866: you stand on a way within this of it, the Index's watcher's "
+                                  "other side of the ground (epicwatch.other_side, CC-1605). 30 yd at a typical stretch, "
+                                  "19 yd in a packed hub and 52 yd at the longest, so a few yards off the way counts and "
+                                  "100 yards to the side never does"),
     "area": Start(100.0 / 500, "CC-802 comment 7: inside a quest's area or within 100 yd of its edge, the same reach as "
                                "the close-by pickups (CC-759). The one measure of near enough to do now (here), for the "
                                "card and the plan alike: it took the place of Card.lua's ALONG_NEAR and questplan's "
@@ -210,7 +210,7 @@ GUIDE = {
                               "The quest data puts "
                               "one giver's spots within 8 yards of each other and two givers of one name on a "
                               "continent 200 yards and more apart (1 Oct 2026)"),
-    "ways": ["way", "alt", "ez", "hw"],
+    "ways": ["way", "alt", "ez", "hw", "dw"],
     "closer_by": Start(0.9, "Tracks.lua's view.CLOSER_BY since 28 Sep 2026: a spot a tenth closer takes the beacon"),
 }
 
@@ -411,6 +411,26 @@ QUIET = {
 }
 
 PLAN = {
+    "stretch_ask": Start(1, "CC-1770, the lead's word: a later stretch's /reload is asked once you are in the last this "
+                            "many visits of the plan the game holds, so several stretches go in with one /reload and none "
+                            "asks alone"),
+    "stretch_room": Start(5, "CC-1770, a new number, taste: the slots free in your quest log a stretch starts with at "
+                             "least where it has that many quests to pick up, the quests held for later stretches "
+                             "nearest it handed in with it where needed (stretches.roomed: a stretch with a full log "
+                             "planned no quest on the bench)"),
+    "give_way": Start(0.02, "CC-1770, the strip link and the page come first: the rest of a "
+                            "long plan pauses this many seconds at each tick of the planner's once it has worked as long "
+                            "on the processor since its last pause, so it holds the interpreter at most half the time and "
+                            "a request or a strip frame waits a few such slices at most (planreport.give_way). Four times "
+                            "the interpreter's 5 ms switch interval, so a pause is never shorter than one handover"),
+    "stretch_close": Start(0.25, "CC-1770, near a level a plan runs to the end of the next: you are close to your next level "
+                                 "when the XP left to it is at most this share of the level's XP, and then the first part "
+                                 "of a long plan runs to the level after it. A quarter of a level at 30 to 40 is about 5 to "
+                                 "10 minutes of play on the plan's clock, shorter than the rest of the plan takes to "
+                                 "plan, so you never run out of plan right after a ding (stretches.shares)"),
+    "stretch_least": Start(6, "CC-1770, the first levels come in one go: the first part of a "
+                              "long plan runs to this level at least, so a new character's first part holds play for "
+                              "longer than the rest takes to plan (stretches.shares)"),
     "slack": Start(20.0 / 500, "questplan.NOW_SLACK 20: the yards a step done now rather than in a later visit may add"),
     "far": Start(250.0 / 500, "planscore FAR_LEAST: a trip away from a place goes at least this far to be a trip away and back"),
     "back_share": Start(0.5, "planscore BACK_SHARE: back where you were is within this share of the farthest the trip went"),
@@ -420,11 +440,109 @@ PLAN = {
                                   "the plan only when that walks at least this much less: twice the giver reach, so a "
                                   "graveyard beside the town with the next hand-ins comes first and a few yards never "
                                   "reshuffle the plan (CC-806: it keeps your order unless changing it saves a lot)"),
+    "hands_off": Start(0.5, "CC-1736, taste: a second you can tab out for (a flight, a boat, its wait, a hearth's cast and "
+                            "loading screen) weighs half a second at the keys, your minutes of flight as free time"),
+    "change": Start(30.0, "CC-1736, taste: seconds at the keys each ride, hearth or teleport adds, the least that makes a way "
+                          "with three changes to save a minute lose to one ride (the chill flow rule, CC-1005)"),
+    "doubt_safe": Start(0.2, "CC-1736, taste: each yard of a walk past the ridden walk (COST ridden) counts this much more "
+                             "where nothing threatens you: things happen on a long way"),
+    "doubt_exposed": Start(0.6, "CC-1736, taste: and this much more on exposed ground, contested or the other side's on a "
+                                "PvP realm, or within reach of mobs that would attack you"),
+    "leave_share": Start(0.15, "CC-1736, taste: each ready step a far trip leaves close by adds this share of the trip's "
+                               "felt cost, never more than the trip itself (68 s saved is no clear reason to leave three)"),
+    "ding_share": Start(0.5, "CC-1736, taste: a far trip that leaves behind the ready work that would bring your next level "
+                             "costs this share of itself more"),
+    "drop_luck": Start(0.8, "CC-1733: a drop quest's kills are those by which this share of runs has every item, so a "
+                            "poor drop rate is never rated as if the drops came at once"),
+    "first_rounds": Start(4, "CC-1733, only the first level needs to be quick: the "
+                             "rounds of the search on the first part's order, each one order more while you wait: moves "
+                             "that share a leg wait for the next round, and a level 35 druid's part one needed three "
+                             "rounds for its three, each a warm order of about half a second"),
+    "wait_round_most": Start(15.0, "CC-1733, the same rule: the seconds the first part's order made again may take for "
+                                   "its search to go another round, a warm order taking about half a second to 2 s and a "
+                                   "cold one up to a minute and a half, so a cold part one is never held up twice"),
+    "rest_rounds": Start(3, "CC-1733, the same rule (\"the rest may take up to an hour in the background\"): the rounds on "
+                            "each later part's order, a round a few minutes of planning at most"),
+    "search_gain": Start(10.0, "CC-1733, Polestar's stopping rule: a move of the search (a quest or a set of them dropped, "
+                               "a quest added) is made only where it brings the plan's level this many seconds sooner"),
+    "escort_walk": Start(2.5, "CC-1733: yards a second an escort's NPC walks you along its path, a creature's walking "
+                              "speed, the game's. The middle of the 68 escort walks' speed factors is 1 (0.8 to 2.8), and "
+                              "an escort walks unless its script runs it"),
+}
+
+FALL = {
+    "health": Start(10.0, "taste, from the time to get health back out of a fight: your spirit brings a whole bar back "
+                          "in about two minutes at mid levels (regen.py's Classic rule: a level 30 warrior's thousand "
+                          "health at 13 a second, a mage's 700 at 6), and it comes back while you walk on, so a fall's "
+                          "health costs a way only where the next fight finds it still missing. A twelfth of the two "
+                          "minutes: a fall to half your health costs 5 seconds, 35 yards of running, where its health "
+                          "had cost 107 yards (4 a yard past 11.6) beside the drop's wmonav.DROP_COST"),
+    "left": Start(0.2, "taste: almost kills you but not quite. A fifth of your maximum health left is 11 yards of height "
+                       "past the measured fall and its 3 yards of margin (nav.FALL_MARGIN) before the jump would kill you "
+                       "from full health, two and a half of the navigation's cells. The drop it allows is 54.9 yards, "
+                       "the half-health rule's 38.3"),
+    "saves": Start(100.0, "taste: a jump that costs most of your health is offered only where it cuts a good stretch, "
+                          "14 seconds of running at 7 yards a second. Measured on the drop trips (work/cc1762d)"),
+}
+
+SOLO = {
+    "elite_share": Start(0.5, "CC-1733, the lead's word of 4 Dec 2026 on the measured counts: elites are the majority. "
+                              "The level 20 to 49 quests of each side lose 13 to 19 percent of their XP with the group "
+                              "marks. 0.75 removes almost the same, and 0.25 adds ordinary camps with a few elites about "
+                              "(the Wild Leather patterns at 0.2 and 0.3, Cuergo's Gold at 0.25)"),
+    "above": Start(3, "CC-1733, the lead's figure of 5 Dec 2026 after a level 35 plan led to level 44 mobs: one level "
+                      "more than the fights the order prefers (layers.FIGHT_ABOVE), where misses and resists start to "
+                      "slow a fight down"),
+}
+
+FIGHT = {
+    "miss": Start(0.05, "CC-1733: your chance to miss a mob of your level with a weapon blow, the game's"),
+    "miss_step": Start(0.001, "CC-1733: the miss chance more for each point of the mob's defense over your weapon skill, "
+                              "up to miss_near points, the game's (8% against a mob 3 levels up)"),
+    "miss_near": Start(10, "CC-1733: the points of defense over your skill that miss_step covers, the game's"),
+    "miss_far": Start(0.004, "CC-1733: the miss chance more for each point past miss_near, the game's"),
+    "dodge": Start(0.05, "CC-1733: a mob of your level's chance to dodge a weapon blow, the game's"),
+    "dodge_step": Start(0.001, "CC-1733: the dodge chance more for each point of defense over your skill, the game's"),
+    "glance": Start(0.10, "CC-1733: the share of your weapon blows that glance against a mob of your level, the game's"),
+    "glance_step": Start(0.02, "CC-1733: the glancing share more for each point of defense over your skill, the game's "
+                               "(40% against a mob 3 levels up)"),
+    "glance_low": Start((1.3, 0.05, 0.01, 0.91), "CC-1733: the low end of a glancing blow's damage, a share of a hit: "
+                                                 "the first figure less the second for each point of defense over your "
+                                                 "skill, held between the last two, the game's. Forever's damage against "
+                                                 "higher levels was said wrong in its beta and no fix was found"),
+    "glance_high": Start((1.2, 0.03, 0.2, 0.99), "CC-1733: the high end of a glancing blow's damage, read as glance_low "
+                                                 "(a glance against a mob 3 levels up does 65% on average)"),
+    "spell_miss": Start(0.04, "CC-1733: your chance that a spell misses a mob of your level, the game's"),
+    "spell_near": Start(2, "CC-1733: the levels of gap whose spell misses rise by spell_near_step, the game's"),
+    "spell_near_step": Start(0.01, "CC-1733: the spell miss chance more for each of the first spell_near levels of gap"),
+    "spell_far_step": Start(0.11, "CC-1733: the spell miss chance more for each level past spell_near (17% against a mob "
+                                  "3 levels up), the game's"),
+    "spell_most": Start(0.99, "CC-1733: a spell's miss chance at most, the game's"),
+}
+
+PACE = {
+    "frame_most": Start(20.0, "CC-1733: seconds between two frames past which the frames stopped (a loading screen, a "
+                              "reload) and the time between fights is not known. Over the day's recording's 15 s "
+                              "between points of a character standing still"),
+    "rest_most": Start(180.0, "CC-1733: seconds standing still between two fights past which it is a break and no rest. "
+                              "Of the fights in camp recorded over 12 days to 5 Dec 2026, 8 kills stood still longer after"),
+    "fight": Start(17.3, "CC-1733: seconds of fighting a kill, the stand-in: measured play by this rule, 428 "
+                         "kills in 364 fights in camp over 12 days to 5 Dec 2026"),
+    "still": Start(12.1, "CC-1733: seconds standing still a kill between fights in one camp (looting, eating, drinking, "
+                         "resting), the stand-in from the same play"),
+    "yards": Start(67.3, "CC-1733: yards walked a kill between fights in one camp, the stand-in from the same play, at "
+                         "6.5 yards a second"),
 }
 
 ALONG = {
     "reach": Start(50.0, "CC-1365: a mob is along the way when one of its spawns lies this near the step's leg "
                          "(shared.along_legs) or where you stand (spawned_near)"),
+}
+
+GATHER = {
+    "smooth_loss": Start(0.25, "CC-1773, the figure of 4 Dec 2026: the smooth loop gives way to the detailed one "
+                               "only where it would lose a lot, a quarter fewer nodes a minute. On three zones measured "
+                               "the smooth loop lost 7 to 15 percent where it lost at all"),
 }
 
 RULES = {"tiers": TIERS, "run": RUN, "reach": REACH, "cost": COST, "along": ALONG, "no_flap": NO_FLAP, "claims": CLAIMS,

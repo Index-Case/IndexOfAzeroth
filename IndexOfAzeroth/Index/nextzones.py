@@ -7,7 +7,8 @@ import levelreport
 import mapzones
 import questplan
 import races
-from planning import class_near, here_now, playing_char, quest_opens, quest_state, who_now
+import speedplan
+from planning import class_near, here_now, playing_char, quest_opens, quest_state, same_char, speed_offer, who_now
 
 AHEAD = int(director_rules.plain()["next"]["ahead"])
 LEADS_MOST = 12
@@ -44,6 +45,20 @@ def next_table(book, zone_levels, maps, level, here, me, done, log, cap, ahead=A
     return {"here": here_name, "zones": zones}
 
 
+def held_epic(hub):
+    sh = getattr(hub, "shared", None)
+    return ((sh.data or {}) if sh else {}).get("epic") or {}
+
+
+def speed_next(hub, char):
+    epic = held_epic(hub)
+    at, _ = speedplan.parse(epic.get("key"))
+    if not at or not same_char(epic.get("char"), char):
+        return None
+    offer = speed_offer(hub, at)
+    return {"at": at, "to": offer["to"], "g": [g["name"] for g in offer["gains"]]} if offer else None
+
+
 class NextZones:
     def __init__(self, hub):
         self.hub = hub
@@ -57,7 +72,7 @@ class NextZones:
         done, log = quest_state(hub)
         return (json.dumps(me, sort_keys=True), int(s["level"]), who["side"], who.get("classId"), who.get("race"),
                 int(s["map"]), tuple(sorted(log)), len(done), id(getattr(hub, "zone_levels", None)),
-                hub.characters.max_level())
+                hub.characters.max_level(), held_epic(hub).get("key"))
 
     def table(self, wanted):
         hub = self.hub
@@ -68,6 +83,7 @@ class NextZones:
         t = next_table(questplan.book(), getattr(hub, "zone_levels", None) or {}, mapzones.MAPS, level, here, me, done, log, cap)
         cq = classtrip.offers(classtrip.chains(), cid, side, me["race"], done, log, level, AHEAD, cap,
                                 class_near(hub, here_now(hub)), quest_opens(hub))
-        if not t and not cq:
+        sp = speed_next(hub, char)
+        if not t and not cq and not sp:
             return None
-        return {"char": char, **(t or {}), **({"cq": cq} if cq else {})}
+        return {"char": char, **(t or {}), **({"cq": cq} if cq else {}), **({"sp": sp} if sp else {})}

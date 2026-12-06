@@ -469,6 +469,7 @@ function apply(snap) {
   step("queue", () => applyQueue());
   app.quests = snap.quests || null;
   app.questlog = snap.questlog || null;
+  app.questXp = snap.questXp || {};
   step("quest log", () => applyQuestLog());
   app.epicLive = snap.epic || null;
   app.director = snap.director || null;
@@ -616,7 +617,7 @@ const pendingLeft = (g) => (g.at || 0) * 1000 + PENDING_FRESH_MS - Date.now();
 const pendingWaits = (g, slot) => !!g && (!g.name || !app.who || charSame(g, app.who)) && pendingLeft(g) > 0
   && !(g.check != null && app.gameDeclined?.[slot] === g.check);
 function gameRunsLine(slot, line, name = line.title) {
-  if (app.gameChecks && line.check != null) return app.gameChecks[slot] === line.check;
+  if (app.gameChecks && line.check != null) return app.gameChecks[slot] === line.check || (line.pasteCheck != null && app.gameChecks[slot] === line.pasteCheck);
   if (slot === "go") return !!app.gameGuide && sameGuideName(app.gameGuide.name, name);
   if (slot === "loop") return !!app.gameLoop && (line.kind == null || app.gameLoop.kind === line.kind) && sameGuideName(app.gameLoop.name, name);
   return false;
@@ -729,7 +730,7 @@ function noteGameClosed(c) {
     const name = app.guide.name;
     stopGuide();
     showToast(`You closed the Navigation Guide to ${name} in game, so the page stopped the guide too`);
-  } else if (c.kind === "loop" && app.tracks?.loop && sameGuideName(app.tracks.loop.name, c.name)) {
+  } else if (c.kind === "loop" && app.tracks?.loop && sameLoopName(app.tracks.loop, c.name)) {
     const name = app.tracks.loop.name;
     const there = stopTrack("loop", true);
     showToast(`You closed ${name} in game, so the page stopped the loop${there ? " and the guide to it" : ""} too`);
@@ -1442,7 +1443,7 @@ function drawRelief(size, scale, alpha, frames = []) {
     relief.drawOn(ctx, W, H, drawn.length ? (light) => cutDrawings(light, drawn, frame) : null, litBeside, box);
     if (lines) lines.drawOn(ctx, W, H, linesBeside, box);
   });
-  layCores = laid(() => relief.coresOn(ctx, W, H, litBeside));
+  layCores = laid((frame) => relief.coresOn(ctx, W, H, litBeside, drawn.length ? (cores) => cutDrawings(cores, drawn, frame) : null));
 }
 function drawUnderRelief(info, size, scale, alpha) {
   const ground = renderOf(info);
@@ -4198,6 +4199,7 @@ function drawWay(line, color, { way = null, screen = null, dots = false } = {}) 
   const here = heightHere();
   if (dots) strokeDots(line, color, here); else strokeWay(line, color, undefined, here);
   drawArrowheads(line, color, DIRECTION_EVERY);
+  drawRisks(line, color);
 }
 function drawCutOff(from, to) {
   ctx.save();
@@ -4387,6 +4389,7 @@ function draw() {
     ctx.globalAlpha = 1;
   }
   ctx.restore();
+  drawMinimapShade(s, size, scale);
   drawCapitalNames(size, scale, capitals);
 
   poi.drawn = [];
@@ -4432,6 +4435,7 @@ function draw() {
   drawLastSeen(s, size, scale, true);
   if (live) emit("livedraw", size, scale);
   emit("mapdraw", size, scale);
+  drawTrackRing(s, size, scale);
   glowEnd();
   mapLight.ownLight(relief.drew, relief.underPointer);
   askGroundTick();

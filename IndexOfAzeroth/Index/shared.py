@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import contextlib
 import math
 import numbers
 import os
@@ -6,11 +7,14 @@ import re
 import threading
 import time
 
-from characters import same_char
+import hashlib
+import json
+from characters import char_key, same_char
 import datafiles
 import words
 import planreport
 from gamedata import WARNING_TODO, quest_item_id
+import nav
 import store
 import storedonly
 from pending import addon_folder, lua_string, write_in_place
@@ -25,8 +29,8 @@ HEADER = "-- Written by the Index of Azeroth server: what the page and the addon
 WAY_MOST = 1200.0
 WAY_LEAST = 8.0
 NO_ROUTE = ("cut", "map", "failed", "unbuilt")
-COVS = (("way", "cov"), ("alt", "acov"), ("ez", "ecov"))
-SIDES = (("way", "sd"), ("alt", "asd"), ("ez", "esd"))
+COVS = (("way", "cov"), ("alt", "acov"), ("ez", "ecov"), ("dw", "dcov"))
+SIDES = (("way", "sd"), ("alt", "asd"), ("ez", "esd"), ("dw", "dsd"))
 CARD = (("name", "questName"), ("npc", "npc"), ("zone", "zone"), ("min", "min"), ("target", "target"), ("count", "count"),
         ("tl", "tuned"),
         ("things", "things"),
@@ -39,9 +43,13 @@ CARD = (("name", "questName"), ("npc", "npc"), ("zone", "zone"), ("min", "min"),
         ("kh", "kh"), ("kn", "kn"),
         ("along", "along"),
         ("grp", "group"),
+        ("sl", "sl"),
+        ("hold", "hold"),
         ("grind", "grind"),
+        ("gc", "grindCamp"),
         ("talk", "talk"),
         ("fr", "friendly"),
+        ("dd", "dead"),
         ("each", "each"),
         ("rs", "respawn"),
         ("maybe", "maybe"),
@@ -67,7 +75,8 @@ WALK_MOST = 60
 MOBS_MOST = 6
 HISTORY = 8
 SIDE_MOST = 2
-PAGE_ONLY = ("materials", "route", "anchorIndoors")
+PAGE_ONLY = ("materials", "route", "anchorIndoors",
+             "ahead", "shares", "stretchEnds")
 SIDE_BRIEF = ("key", "name", "char", "plan", "written", "line", "prof", "anchor", "anchorIndoors", "mode", "closed", "opened",
               "rating", "reasons", "against", "fresh", "start")
 PLANNING_KEEP = 10
@@ -76,7 +85,7 @@ ROUTES_KEPT = 8
 PAGE_DRAWN = (("spn", "spawns"), ("who", "who"), ("pat", "patrols"), ("wk", "walker"), ("aln", "alone"),
               ("red", "red"))
 PAGE_STEP = ("k", "ids", "text", "inst", "at", "name", "npc", "zone", "min", "tl", "target", "count", "mobs", "lv", "bosses",
-             "things", "limit", "what", "cost", "careful", "xp", "sec", "along", "grp", "grind", "req",
+             "things", "limit", "what", "cost", "careful", "xp", "sec", "along", "grp", "grind", "gc", "req",
              "pre", "any",
              "need",
              "key",
@@ -100,6 +109,7 @@ PAGE_STEP = ("k", "ids", "text", "inst", "at", "name", "npc", "zone", "min", "tl
              "pl",
              "loop", "walk", "way", "alt",
              "cov", "acov", "sd", "asd",
+             "jf", "ajf",
              "ground",
              "al", "sp",
              "fq", "rn",
@@ -112,7 +122,12 @@ BOSSES_MOST = 16
 TALK_CODES = ("P", "T", "S")
 WAYS_AHEAD = 400
 PART_HEAD = 262144
+PRICES_PART = 30000
+TAIL_PARTS = ("prices",)
 PLAN_LINE = re.compile(r"^  version = \d+,$", re.M)
+SAVED_DIR = "plans"
+SAVED_BRIEF = ("key", "name", "char", "plan", "written", "line", "prof", "ic", "mode", "anchor", "anchorIndoors",
+               "questLevels", "questColours", "dungeonsOut", "reaches")
 
 
 def ground_height(ground):
@@ -211,6 +226,27 @@ def places_line(places):
     return f"  places = {lua_value(places)}," if places else ""
 
 
+def has_prices(prices):
+    return bool(prices and any((prices.get("houses") or {}).values()))
+
+
+def prices_line(prices):
+    if not has_prices(prices):
+        return ""
+    houses = []
+    for house, items in sorted(prices["houses"].items()):
+        if not items:
+            continue
+        at = sorted({when for _, when in items.values()})
+        place, n = {when: k for k, when in enumerate(at, 1)}, len(at) + 1
+        pairs = [f"[{key}]={copper * n + place[when]}" if key.isdigit() else f"[{lua_string(key)}]={copper * n + place[when]}"
+                 for key, (copper, when) in sorted(items.items())]
+        parts = "".join(f",(function() return {{{','.join(pairs[k:k + PRICES_PART])}}} end)()"
+                        for k in range(0, len(pairs), PRICES_PART))
+        houses.append(f"[{lua_string(house)}]={{n={n},at={lua_value([int(t) for t in at])}{parts}}}")
+    return f"  prices = {{realms = {lua_value(dict(sorted(prices['realms'].items())))}, houses = {{{','.join(houses)}}}}},"
+
+
 def has_rewards(rewards):
     return bool(rewards and (rewards.get("quests") or rewards.get("recipes")))
 
@@ -224,7 +260,7 @@ def rewards_line(rewards):
 
 
 def has_next(nxt):
-    return bool(nxt and (nxt.get("zones") or nxt.get("cq")))
+    return bool(nxt and (nxt.get("zones") or nxt.get("cq") or nxt.get("sp")))
 
 
 def next_line(nxt):
@@ -243,15 +279,17 @@ def epic_lines(name, epic, indent="  "):
 
 
 def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None, rewards=None, nxt=None, towns=None,
-           places=None, roles=None, profs=None, nodes=None, rock=None):
+           places=None, roles=None, profs=None, nodes=None, rock=None, prices=None):
     if not has_rewards(rewards):
         rewards = None
     if not has_next(nxt):
         nxt = None
     if not (towns and towns.get("list")):
         towns = None
+    if not has_prices(prices):
+        prices = None
     if not data and not quiet and not watch and not stars and not legacy and not services and not rewards and not nxt \
-            and not towns and not places and not roles and not profs and not nodes and not rock:
+            and not towns and not places and not roles and not profs and not nodes and not rock and not prices:
         return HEADER + "IndexOfAzerothShared = nil\n"
     lines = [HEADER.rstrip("\n"), "IndexOfAzerothShared = {"]
     if data:
@@ -288,6 +326,8 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
         for side in profs:
             lines += epic_lines("", side, "    ")
         lines.append("  },")
+    if prices:
+        lines.append(prices_line(prices))
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -404,7 +444,7 @@ def expected_route(expect, ends, want, indoors, held, failed=None):
 
 def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, ahead=WAYS_AHEAD, find_danger=None,
                find_covered=None, find_height=None, progress=None, failed=None, find_indoor=None, indoors=None, noted=None,
-               find_sides=None):
+               find_sides=None, find_mend=None):
     unbuilt = set()
     missed = []
 
@@ -428,9 +468,21 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
     def ridden(a, b):
         return bool(rule) and bool(ask(rule, a, b, **indoors_kw(start_word(a, start, indoors))))
 
-    def asked_way(inst, a, b, want=(), easy=False):
-        return ask(find_way, inst, a, b, *((want, True) if easy else (want,) if want else ()),
-                   **indoors_kw(start_word((inst, *a[:2]), start, indoors)))
+    def asked_way(inst, a, b, want=(), easy=False, guarded=False, dared=False):
+        with nav.guarded(guarded), nav.dared(dared):
+            return (offer_asked if dared else ask)(find_way, inst, a, b, *((want, True) if easy else (want,) if want else ()),
+                                                   **indoors_kw(start_word((inst, *a[:2]), start, indoors)))
+
+    def offer_asked(find, *args, **kw):
+        try:
+            return find(*args, **kw)
+        except storedonly.NotBuilt:
+            return None
+        except Exception:
+            if failed:
+                failed()
+        return None
+    mend = []
 
     def asked_route(a, b, want=()):
         return ask(ride_of, a, b, find_route, want, start_word(a, start, indoors))
@@ -439,6 +491,7 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
     base = prev
     afoot = True
     for n, st in enumerate(steps):
+        planreport.give_way()
         if progress:
             progress(n, len(steps), len(unbuilt), out)
         code, ids = EPIC_CODE.get(st.get("kind")), step_ids(st)
@@ -469,6 +522,8 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
             entry["qmobs"] = st["qmobs"]
         if code == "D" and st.get("within"):
             entry["wi"] = st["within"]
+        if code == "D" and st.get("carry"):
+            entry["cy"] = st["carry"]
         skill = quest_skill(ids)
         if skill:
             entry["sk"] = skill
@@ -533,13 +588,14 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
                 entry["route"] = route
             near = not route and prev["inst"] == entry["inst"] and not (missed and ridden(*ends))
         if near and (len(out) or start) and WAY_LEAST <= math.dist(prev["at"][:2], entry["at"][:2]):
-            way = asked_way(entry["inst"], tuple(prev["at"]), tuple(entry["at"] if own_z else entry["at"][:2]), want)
+            way = asked_way(entry["inst"], tuple(prev["at"]), tuple(entry["at"] if own_z else entry["at"][:2]), want,
+                            guarded=True)
             end = way and not way.get("partial") and way["points"] and way["points"][-1]
             if not own_z and end and len(end) > 2 and end[2] is not None and len(entry["at"]) > 2 and code == "O" \
                     and st.get("objective") == "event" and not st.get("mobs") and not st.get("objects") \
                     and find_sides and ask(find_sides, entry["inst"], [end[:3]]) == "u":
                 entry["hg"], own_z = "cave", True
-                way = asked_way(entry["inst"], tuple(prev["at"]), tuple(entry["at"]), want)
+                way = asked_way(entry["inst"], tuple(prev["at"]), tuple(entry["at"]), want, guarded=True)
             elif not own_z and end and len(end) > 2 and end[2] is not None:
                 entry["at"][2:] = [round(float(end[2]), 1)]
                 found_z = True
@@ -547,6 +603,7 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
                 entry["way"] = [[round(float(v), 1) for v in p[:3]] for p in way["points"][:-1]]
                 if not out and start:
                     entry["way"].insert(0, [round(float(v), 1) for v in prev["at"][:2]])
+                fall_marks(entry, "jf", way, 1 if not out and start else 0)
                 if way.get("climbs") or way.get("drops"):
                     easy = asked_way(entry["inst"], tuple(prev["at"]), tuple(entry["at"] if own_z else entry["at"][:2]),
                                      want, True)
@@ -556,6 +613,18 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
                             ez.insert(0, [round(float(v), 1) for v in prev["at"][:2]])
                         if ez != entry["way"]:
                             entry["ez"] = ez
+                if nav.may_offer(way, prev["at"][:2], entry["at"][:2]):
+                    dare = nav.offered(asked_way(entry["inst"], tuple(prev["at"]),
+                                                 tuple(entry["at"] if own_z else entry["at"][:2]), want, dared=True), way)
+                    dw = [[round(float(v), 1) for v in p[:3]] for p in dare["points"][:-1]] \
+                        if dare and len(dare["points"]) > 1 else None
+                    if dw and not out and start:
+                        dw.insert(0, [round(float(v), 1) for v in prev["at"][:2]])
+                    if dw and dw != entry["way"]:
+                        entry["dw"], entry["dsv"] = dw, round(way["length"] - dare["length"])
+                        if not mend:
+                            mend.append((offer_asked(find_mend) or 0) if find_mend else 0)
+                        fall_marks(entry, "djf", dare, 1 if not out and start else 0, mend[0])
         if far and not entry.get("route") and not entry.get("way"):
             why = missed[0] if missed else "cut" if prev["inst"] == entry["inst"] else "map"
             entry["nr"] = why
@@ -571,10 +640,12 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
                                         and math.dist(prev["at"][:2], entry["at"][:2]) < WAY_LEAST)
         if prev is not base and base and prev.get("k") == "S" and walked and base["inst"] == entry["inst"] \
                 and WAY_LEAST <= math.dist(base["at"][:2], entry["at"][:2]):
-            alt = asked_way(entry["inst"], tuple(base["at"]), tuple(entry["at"] if own_z else entry["at"][:2]), want)
+            alt = asked_way(entry["inst"], tuple(base["at"]), tuple(entry["at"] if own_z else entry["at"][:2]), want,
+                            guarded=True)
             if alt and not alt.get("partial") and len(alt["points"]) > 1:
                 entry["alt"] = [[round(float(v), 1) for v in base["at"][:2]]] + \
                     [[round(float(v), 1) for v in p[:3]] for p in alt["points"][:-1]]
+                fall_marks(entry, "ajf", alt, 1)
         if code == "S" and st.get("also"):
             entry["also"] = also_entries(st["also"], asked_way)
         h = entry.get("hearth")
@@ -636,8 +707,9 @@ def step_danger(e, prev, danger_of):
     asked = {"lg": [danger_of(walk) for walk in leg(prev, e, heights=True)]}
     if e.get("alt"):
         asked["alt"] = danger_of(e["alt"] + ends)
-    if e.get("ez") and prev:
-        asked["ez"] = danger_of([prev["at"][:3]] + e["ez"] + ends)
+    for key in ("ez", "dw"):
+        if e.get(key) and prev:
+            asked[key] = danger_of([prev["at"][:3]] + e[key] + ends)
     h = e.get("hearth")
     if h and h.get("w"):
         asked["hw"] = danger_of([h["at"]] + h["w"] + ends)
@@ -681,6 +753,22 @@ def along_legs(out, start=None):
             e.pop("al", None)
 
 
+FALL_KINDS = {"guard": "g", "safe": "s", "hurt": "h", "dare": "d"}
+
+
+def fall_marks(entry, into, way, shift, mend=0):
+    import gamedata
+    facts = gamedata.spell_facts()
+    name = lambda sid: ((facts.get(sid) or {}).get("move") or {}).get("name") or ""
+    falls = [{**f, "spell": mend} if f["kind"] == "dare" else f
+             for f in nav.falls_of(way) if f["top"] + shift >= 0 and f["yards"] is not None]
+    icons = gamedata.spell_icons([name(f["spell"]) for f in falls if f.get("spell")])
+    marks = [[f["top"] + shift + 1, round(f["yards"]), f["health"] or 0, f.get("spell") or 0, FALL_KINDS[f["kind"]],
+              name(f.get("spell")), icons.get(name(f.get("spell")), "")] for f in falls]
+    if marks:
+        entry[into] = marks
+
+
 def also_entries(also, find_way):
     out = []
     for e in also:
@@ -721,19 +809,38 @@ def plan_notes(epic):
               **({"prof": e["wall"]["prof"]} if e["wall"].get("prof") else {})}
              for e in epic.get("campLater") or ()]
     import questplan
+    import speedplan
+    to, back = speedplan.parse(epic.get("key"))
     later += [{"text": f"{q['name']}: {q['why'][:1].upper()}{q['why'][1:]}", "wall": "quest", "quest": q["name"],
-               "why": q["why"]}
+               "why": q["why"],
+               **({"id": q["id"]} if q.get("id") else {}),
+               **({"back": speedplan.key_of(to, (*back, q["id"]))} if to and q.get("id") else {})}
               for q in epic.get("later") or () if q.get("why") and not q.get("missing")
               and not (q.get("skill") and q.get("inLog")) and not questplan.NOT_YOURS.match(q["why"])]
     short = [{"id": q["id"], "name": q["name"], "line": q["skill"][0], "need": q["skill"][1], "skill": q.get("skillName")}
              for q in epic.get("later") or () if q.get("skill") and q.get("inLog")]
     return {"notes": notes or None, "brief": brief if any(brief) else None, "hidden": hidden or None,
-            "missing": missing or None, "later": later or None, "skillShort": short or None, "skips": epic.get("skips") or None}
+            "missing": missing or None, "later": later or None, "skillShort": short or None, "skips": epic.get("skips") or None,
+            "speed": speed_note(epic.get("speed"), epic.get("steps"))}
+
+
+SPEED_GRIND = ("xp", "sec", "name", "mobs", "map", "zone", "perHour", "inst", "at")
+
+
+def speed_note(speed, steps=(), reaches=None):
+    if not (speed and speed.get("to")):
+        return None
+    import speedplan
+    g = speed.get("grind")
+    return {"to": speed["to"], "upTo": (reaches or {}).get("to") or speed["to"],
+            **({"grind": {k: g[k] for k in SPEED_GRIND if g.get(k) is not None}} if g else {}),
+            **({"eta": round(speedplan.to_target(steps, g))} if steps else {})}
 
 
 def epic_notes(record):
     brief = record.get("brief") or ()
-    return {"errandNotes": [{"text": t, **({"brief": brief[k]} if k < len(brief) and brief[k] else {})}
+    return {"speed": record.get("speed"),
+            "errandNotes": [{"text": t, **({"brief": brief[k]} if k < len(brief) and brief[k] else {})}
                             for k, t in enumerate(record.get("notes") or ())]
             + [{"text": t, "hidden": True} for t in record.get("hidden") or ()],
             "campLater": [{"text": e["text"], "wall": {"kind": e["wall"], **({"offer": e["offer"]} if e.get("offer") else {}),
@@ -743,7 +850,7 @@ def epic_notes(record):
 
 CODE_KIND = {code: kind for kind, code in EPIC_CODE.items()}
 PAGE_FROM = CARD + PAGE_DRAWN + (("loop", "loop"), ("bosses", "bosses"), ("qmobs", "qmobs"), ("mi", "mobs"),
-                                 ("wi", "within"))
+                                 ("wi", "within"), ("cy", "carry"))
 
 
 def page_step(e):
@@ -819,6 +926,26 @@ def opening(epic, by):
     return {**kept, "opened": {"at": int(time.time()), "game": by == "page" and bool(epic["closed"].get("game"))}}
 
 
+def saved_id(char, key):
+    return f"{char_key(char)}|{key}"
+
+
+def saved_brief(epic):
+    return {"id": saved_id(epic.get("char"), epic["key"]),
+            **{k: epic[k] for k in SAVED_BRIEF if epic.get(k) is not None}}
+
+
+def same_state(a, b):
+    if not a or not b:
+        return False
+    plain = lambda s: json.loads(json.dumps(s, sort_keys=True))
+    return plain(a) == plain(b)
+
+
+def saved_file(folder, sid):
+    return os.path.join(folder, hashlib.sha1(sid.encode("utf-8")).hexdigest()[:20] + ".json")
+
+
 class Shared:
     def __init__(self, addons_dir, state_path=None):
         self.addons_dir = addons_dir
@@ -830,6 +957,7 @@ class Shared:
         self.asks = 0
         self.progress = None
         self.planning = None
+        self.stretching = {}
         self.routing = {}
         self.failed = None
         self.noted = None
@@ -844,11 +972,14 @@ class Shared:
         self.switched = None
         self.aside = None
         self.profs = []
+        self.saved = {}
+        self.saved_bodies = {}
         self.find_ground = None
         self.find_danger = None
         self.find_covered = None
         self.find_indoor = None
         self.find_sides = None
+        self.find_mend = None
         self.find_height = None
         self.find_place = None
         self.quiet = {}
@@ -863,6 +994,7 @@ class Shared:
         self.places = None
         self.roles = None
         self.rock = None
+        self.prices = None
         self.find_rewards = None
         self.find_ends = None
         self.find_spawns = None
@@ -883,6 +1015,14 @@ class Shared:
         self.aside = saved.get("aside") or None
         self.profs = saved.get("profs") or []
         self.nodes = saved.get("nodes") or {}
+        self.saved = saved.get("saved") or {}
+        held = [(saved.get("data") or {}).get("epic"), (((saved.get("aside") or {}).get("data")) or {}).get("epic"),
+                *self.profs]
+        fresh = [e for e in held if e and e.get("key") and saved_id(e.get("char"), e["key"]) not in self.saved]
+        for epic in fresh:
+            self.keep_saved(epic)
+        if fresh:
+            self.save_state()
         data, path = saved.get("data"), self.path()
         if not data or not path or not os.path.exists(path):
             return
@@ -906,6 +1046,8 @@ class Shared:
         self.data = data
         self.top = max(self.top, int(data["version"]))
         self.keep_history(data)
+        if "plans" in record and data.get("epic"):
+            self.keep_saved(data["epic"])
         self.save_state()
         return True
 
@@ -929,7 +1071,60 @@ class Shared:
         if self.state_path:
             store.save_json(self.state_path, {"data": self.data, "plans": self.plans, "run_start": self.run_start,
                                               "top": self.top, "history": {str(v): p for v, p in self.history.items()},
-                                              "aside": self.aside, "profs": self.profs, "nodes": self.nodes})
+                                              "aside": self.aside, "profs": self.profs, "nodes": self.nodes,
+                                              "saved": self.saved})
+
+    def saved_folder(self):
+        return self.state_path and os.path.join(os.path.dirname(self.state_path), SAVED_DIR)
+
+    def keep_saved(self, epic):
+        brief = saved_brief(epic)
+        folder = self.saved_folder()
+        if folder:
+            store.save_json(saved_file(folder, brief["id"]), epic, indent=None)
+        else:
+            self.saved_bodies[brief["id"]] = epic
+        self.saved = {**self.saved, brief["id"]: brief}
+
+    def saved_plan(self, sid):
+        if sid not in self.saved:
+            return None
+        folder = self.saved_folder()
+        return store.load_json(saved_file(folder, sid), None) if folder else self.saved_bodies.get(sid)
+
+    def saved_running(self, brief):
+        if self.main_of(brief) and not self.main_of(brief).get("closed"):
+            return True
+        return any(s.get("key") == brief.get("key") and same_char(s.get("char"), brief.get("char"))
+                   and not (s.get("closed") or {}).get("game") for s in self.profs)
+
+    def main_of(self, brief):
+        main = (self.data or {}).get("epic") or {}
+        same = main.get("key") == brief.get("key") and same_char(main.get("char"), brief.get("char"))
+        return main if same else None
+
+    def drop_saved(self, key, char):
+        with self.lock:
+            sid = saved_id(char, key)
+            brief = self.saved.get(sid)
+            if not brief or brief.get("key") != key or not same_char(brief.get("char"), char):
+                return None
+            if self.saved_running(brief):
+                return "running"
+            self.saved = {k: v for k, v in self.saved.items() if k != sid}
+            self.stretching = {k: v for k, v in self.stretching.items() if k != sid}
+            folder = self.saved_folder()
+            if folder:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(saved_file(folder, sid))
+            self.saved_bodies.pop(sid, None)
+            profs = [s for s in self.profs if not (s.get("key") == brief["key"] and same_char(s.get("char"), char))]
+            if len(profs) != len(self.profs):
+                self.write_profs(profs)
+            if self.main_of(brief):
+                self.write_locked({**self.data, "epic": None})
+            self.save_state()
+            return "gone"
 
     def set_quiet(self, quiet):
         return self.set_part("quiet", quiet or {}, quiet_line)
@@ -971,6 +1166,9 @@ class Shared:
     def set_next(self, nxt):
         return self.set_part("next", nxt if has_next(nxt) else None, next_line)
 
+    def set_prices(self, prices):
+        return self.set_part("prices", prices if has_prices(prices) else None, prices_line)
+
     def set_part(self, name, value, line_of):
         with self.lock:
             setattr(self, name, value)
@@ -980,7 +1178,7 @@ class Shared:
             head = ""
             if os.path.exists(path):
                 with open(path, encoding="utf-8") as f:
-                    head = f.read(PART_HEAD)
+                    head = f.read() if name in TAIL_PARTS else f.read(PART_HEAD)
             line = line_of(value)
             holds = line + "\n" in head if line else f"\n  {name} = " not in head
             if holds or (self.data is None and PLAN_LINE.search(head)):
@@ -993,7 +1191,8 @@ class Shared:
         if epic.get("steps"):
             dress_steps(epic["steps"], self.find_spawns, legs_start(epic))
         return render(data, self.quiet, self.watch, self.stars, self.legacy, self.services, self.rewards, self.next,
-                      self.towns, self.places, self.roles, self.profs if profs is None else profs, self.nodes, self.rock)
+                      self.towns, self.places, self.roles, self.profs if profs is None else profs, self.nodes, self.rock,
+                      self.prices)
 
     def plan_report(self, key, stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None,
                     rounds=None, tried=None, walked=None, won=None):
@@ -1036,7 +1235,9 @@ class Shared:
             p = None
         if not p or (g and g["key"] != p["key"]):
             return g
-        out = {**(g or {"key": p["key"]}), "stage": p["stage"], "finds": p["finds"]}
+        out = {**(g or {"key": p["key"]}), "stage": planreport.stage_of(p["stage"]), "finds": p["finds"]}
+        if out["stage"] != p["stage"]:
+            out["phase"] = p["stage"]
         if p.get("at"):
             node, k, n = p["at"]
             step = placed_step(node)
@@ -1109,7 +1310,8 @@ class Shared:
         return epic_steps(steps, find_way, find_route, tuple(start) if start else None, self.find_ground,
                           find_danger=self.find_danger, find_covered=self.find_covered, find_height=self.find_height,
                           progress=progress, failed=self.failed, find_indoor=self.find_indoor,
-                          indoors=indoors if start else None, noted=self.noted, find_sides=self.find_sides)
+                          indoors=indoors if start else None, noted=self.noted, find_sides=self.find_sides,
+                          find_mend=self.find_mend)
 
     def write_epic(self, key, steps, find_way, meta=None, find_route=None, since=None, still=None, ask=None):
         since = self.stops.get(key, 0) if since is None else since
@@ -1146,6 +1348,7 @@ class Shared:
                 if self.failed:
                     self.failed()
             steps = self.ways_of(steps, find_way, find_route, meta, progress=going)
+            steps = steps + [dict(s) for s in (meta or {}).get("after") or ()]
             places = None
             try:
                 places = step_places(steps, self.find_place)
@@ -1157,7 +1360,6 @@ class Shared:
                     return False
                 meta = meta or {}
                 start = bool(meta.get("start"))
-                was = (self.data or {}).get("epic") or {}
                 mine, _ = self.epic_of(key, meta.get("char"))
                 if mine and mine.get("closed") and not start:
                     return False
@@ -1185,6 +1387,9 @@ class Shared:
                         "skillShort": meta.get("skillShort") or None,
                         "skips": meta.get("skips") or None,
                         "later": meta.get("later") or None,
+                        "speed": speed_note(meta.get("speed"), steps, meta.get("reaches")),
+                        "reaches": meta.get("reaches") or None, "ahead": meta.get("ahead") or None,
+                        "shares": meta.get("shares") or None, "stretchEnds": meta.get("stretchEnds") or None,
                         "parked": meta.get("parked") or None,
                         "asked": meta.get("asked") or None,
                         "unbuilt": counted["unbuilt"] or None,
@@ -1196,17 +1401,10 @@ class Shared:
                     return self.put_side(finished({**epic, **meta["side"],
                                                    "start": version if start else (mine or {}).get("start")}))
                 before = self.data
-                aside = meta.get("aside")
-                if not start or aside == "keep":
-                    aside = self.aside
-                elif isinstance(aside, dict) and was.get("key") and was.get("key") != key:
-                    aside = {"data": before, "parked": aside.get("parked") or []}
-                else:
-                    aside = None
-                profs = [s for s in self.profs if s.get("key") != key or not same_char(s.get("char"), epic["char"])]
+                aside = self.aside_after(meta.get("aside"), key) if start else self.aside
                 return self.write_locked(
                     {"version": version, "epic": epic}, plans={**self.plans, key: plan},
-                    run_start=version if start else self.run_start, aside=aside, profs=profs,
+                    run_start=version if start else self.run_start, aside=aside, profs=self.profs_without(epic),
                     switched={"from": before, "to": version} if meta.get("switched") and (before or {}).get("epic") else None)
         except CalledOff:
             return False
@@ -1222,6 +1420,86 @@ class Shared:
                     self.working, self.working_start, self.progress = None, False, None
                     if self.planning and self.planning["key"] == key:
                         self.planning = None
+
+    def stretch_home(self, key, char, start):
+        main = (self.data or {}).get("epic") or {}
+        if main.get("key") == key and same_char(main.get("char"), char):
+            return (main, True) if same_state(main.get("ahead"), start) else (None, None)
+        kept = self.saved_plan(saved_id(char, key))
+        return (kept, False) if kept and same_state(kept.get("ahead"), start) else (None, None)
+
+    def extend_epic(self, key, char, start, steps, find_way, find_route=None, reaches=None, ahead=None, later=None,
+                    ends=None, speed=None):
+        with self.lock:
+            epic, _ = self.stretch_home(key, char, start)
+            if not epic:
+                return False
+            have = list(epic.get("steps") or ())
+        last = next(((s["inst"], *s["at"][:3]) for s in reversed(have) if s.get("at") and s.get("inst") is not None),
+                    None)
+        if self.find_rewards:
+            steps = [{**st, "rw": rw} if rw else st for st, rw in zip(steps, self.find_rewards(steps))]
+        new = epic_steps(steps, find_way, find_route, last, self.find_ground, ahead=max(0, WAYS_AHEAD - len(have)),
+                         find_danger=self.find_danger, find_covered=self.find_covered, find_height=self.find_height,
+                         failed=self.failed, find_indoor=self.find_indoor, noted=self.noted, find_sides=self.find_sides,
+                         find_mend=self.find_mend)
+        while True:
+            whole = [dict(s) for s in have] + new
+            places = None
+            try:
+                places = step_places(whole, self.find_place)
+            except Exception:
+                if self.failed:
+                    self.failed()
+            with self.lock:
+                now, main = self.stretch_home(key, char, start)
+                if not now:
+                    return False
+                if list(now.get("steps") or ()) != have:
+                    have = list(now.get("steps") or ())
+                    continue
+                version = self.next_version()
+                plan = int((self.plans.get(key) if main else None) or now.get("plan") or 0) + 1
+                taken, said, held = {i for s in whole for i in s.get("ids") or ()}, set(), []
+                for x in (now.get("later") or []) + list(later or ()):
+                    name = x.get("id") or x.get("text")
+                    if x.get("id") not in taken and name not in said:
+                        said.add(name)
+                        held.append(x)
+                out = {**now, "plan": plan, "written": version, "steps": whole, "places": places,
+                       "qt": (now.get("qt") or []) + [q for q in quest_texts(new) or () if q[0] not in
+                                                      {x[0] for x in now.get("qt") or ()}] or None,
+                       "reaches": reaches, "ahead": ahead, "later": held or None,
+                       "shares": (ahead or {}).get("shares") or now.get("shares"),
+                       "speed": speed_note(speed or now.get("speed"), whole, reaches),
+                       "stretchEnds": {**(now.get("stretchEnds") or {}), **(ends or {})} or None,
+                       "fresh": None, "rating": "minor", "reasons": None, "against": None}
+                if not main:
+                    self.top = max(self.top, version)
+                    self.keep_saved(out)
+                    self.save_state()
+                    return version
+                if not self.write_locked({**(self.data or {}), "version": version, "epic": out},
+                                         plans={**self.plans, key: plan}):
+                    return False
+                return version
+
+    def stretch_said(self, key, char, to=None, end=None, at=None, by=None):
+        sid = saved_id(char, key)
+        with self.lock:
+            rest = {k: v for k, v in self.stretching.items() if k != sid}
+            if to is not None:
+                self.stretching = {**rest, sid: {"key": key, "char": char, "to": to, "end": end, "at": at, "by": by}}
+            elif (self.stretching.get(sid) or {}).get("by") == by:
+                self.stretching = rest
+
+    def ends_in(self, key, char, start):
+        with self.lock:
+            return self.stretch_home(key, char, start)[0] is not None
+
+    def stretching_now(self):
+        epic = (self.data or {}).get("epic") or {}
+        return self.stretching.get(saved_id(epic.get("char"), epic["key"])) if epic.get("key") else None
 
     def start_epic(self, key, steps, find_way, meta=None, find_route=None, still=None):
         start = bool((meta or {}).get("start"))
@@ -1285,6 +1563,7 @@ class Shared:
             return False
         self.plans = {**self.plans, epic["key"]: epic["plan"]}
         self.keep_history({"version": epic["written"], "epic": epic})
+        self.keep_saved(epic)
         self.save_state()
         return True
 
@@ -1339,16 +1618,50 @@ class Shared:
             aside = self.aside
             if not aside:
                 return False
-            now = ((self.data or {}).get("epic") or {}).get("key")
-            if now:
-                self.stops[now] = self.stops.get(now, 0) + 1
-            version = self.next_version()
-            epic = {k: v for k, v in aside["data"]["epic"].items() if k not in ("closed", "opened")}
-            epic.update(written=version, fresh=True, parked=aside.get("parked") or None)
-            return self.write_locked({**aside["data"], "version": version, "epic": epic}, run_start=version, aside=None,
-                                     switched=None, plans={**self.plans, epic["key"]: epic.get("plan") or 1})
+            return self.put_back(aside["data"]["epic"], None, parked=aside.get("parked") or None)
 
-    def game_guide(self, key, running, char=None):
+    def put_back(self, kept, aside, **change):
+        now = ((self.data or {}).get("epic") or {}).get("key")
+        if now:
+            self.stops[now] = self.stops.get(now, 0) + 1
+        version = self.next_version()
+        epic = {k: v for k, v in kept.items() if k not in ("closed", "opened")}
+        epic.update(written=version, fresh=True, **change)
+        return self.write_locked({"version": version, "epic": epic}, run_start=version, aside=aside, switched=None,
+                                 plans={**self.plans, epic["key"]: epic.get("plan") or 1}, profs=self.profs_without(epic))
+
+    def aside_after(self, aside, key):
+        was = (self.data or {}).get("epic") or {}
+        if aside == "keep":
+            return self.aside
+        if isinstance(aside, dict) and was.get("key") and was.get("key") != key:
+            return {"data": self.data, "parked": aside.get("parked") or []}
+        return None
+
+    def profs_without(self, epic):
+        return [s for s in self.profs if s.get("key") != epic["key"] or not same_char(s.get("char"), epic.get("char"))]
+
+    def open_saved(self, key, char, aside=None):
+        sid = saved_id(char, key)
+        brief = self.saved.get(sid)
+        if not brief or brief.get("key") != key or not same_char(brief.get("char"), char):
+            return None
+        mine, at = self.epic_of(key, char)
+        if mine is not None and same_char(mine.get("char"), char):
+            return True if not mine.get("closed") else self.open_epic(key, "page", char)
+        kept = self.saved_plan(sid)
+        if not kept:
+            return None
+        with self.lock:
+            if kept.get("line") is None:
+                return self.put_back(kept, self.aside_after(aside, key))
+            version = self.next_version()
+            epic = {k: v for k, v in kept.items() if k not in ("closed", "opened")}
+            return self.put_side({**epic, "written": version, "start": version, "fresh": True})
+
+    def game_guide(self, key, running, char=None, version=None):
+        if version is not None and self.earlier_run(key, char, version):
+            return False
         if not running:
             return self.close_epic(key, by="game", char=char)
         with self.lock:
@@ -1362,10 +1675,16 @@ class Shared:
                 return False
             return self.put_epic(at, {**epic, "opened": {**opened, "game": False}})
 
+    def earlier_run(self, key, char, version):
+        epic, at = self.epic_of(key, char)
+        began = self.run_start if at is None else (epic or {}).get("start")
+        return bool(epic) and began is not None and int(version) < int(began)
+
     def brief(self):
         d = self.data or {}
         epic = d.get("epic") or {}
         return {"version": d.get("version"), "working": self.working, "key": epic.get("key"), "name": epic.get("name"),
+                "stretching": self.stretching_now(),
                 "plan": epic.get("plan"), "char": epic.get("char"), "anchor": epic.get("anchor"),
                 "anchorIndoors": epic.get("anchorIndoors"), "mode": epic.get("mode"),
                 "questLevels": epic.get("questLevels"), "questColours": epic.get("questColours"),
@@ -1388,6 +1707,7 @@ class Shared:
         last = version and int(version) == (self.data or {}).get("version")
         form = self.history.get(int(version)) if version and not last else None
         return {**with_pages(form or page_form(self.data or {})), "working": self.working, "progress": self.progress_now(),
+                "stretching": self.stretching_now(),
                 "towns": self.towns, "profs": [page_form({"version": s.get("written"), "epic": s})["epic"] for s in self.profs]}
 
     def ensure(self):

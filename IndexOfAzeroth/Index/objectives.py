@@ -65,6 +65,10 @@ class ObjectiveIndex:
         sources = [("npc", i) for i in droppers] + [("object", str(i)) for i in item.get("o", [])]
         return sources or [("npc", str(i)) for i in item.get("v", [])]
 
+    def drop_rate(self, item_id, mob):
+        rate = ((self.items.get(str(item_id)) or {}).get("rate") or {}).get(str(mob))
+        return float(rate) if isinstance(rate, (int, float)) else None
+
     @staticmethod
     def pick_by_name(candidates, names, text):
         text = (text or "").lower()

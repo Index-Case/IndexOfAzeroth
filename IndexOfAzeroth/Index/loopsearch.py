@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from layers import (BACK_SHARE, COVER_YARDS, GATHER_NEAR, GATHER_STOPS, Coverage, RangeOr, gather_rate, gather_score,
-                    gather_share, turn_back, way_cost)
+from layers import (BACK_SHARE, COVER_YARDS, GATHER_NEAR, GATHER_STOPS, SWEEP_DETOUR, SWEEP_LEAVE, Coverage, RangeOr,
+                    gather_rate, gather_score, gather_share, turn_back, way_cost)
 
 WALK_WORKERS = 4
 SEEDS = 12
@@ -153,6 +153,39 @@ def hop_pairs(xy, reach=COVER_YARDS):
     return pairs, {int(g): part[:, 1:] for g, part in zip(groups, np.split(rows, starts[1:]))}
 
 
+def peel_ends(line, p, reach):
+    seg = np.hypot(*(line[1:] - line[:-1]).T) if len(line) > 1 else np.zeros(0)
+    if not len(seg) or seg.sum() <= 0:
+        q = (round(float(line[0][0]), 1), round(float(line[0][1]), 1))
+        return q, q, 0.0
+    a, ab = line[:-1], line[1:] - line[:-1]
+    t = np.clip(((p - a) * ab).sum(1) / np.maximum(seg * seg, 1e-9), 0.0, 1.0)
+    foot = a + t[:, None] * ab
+    k = int(np.argmin(((foot - p) ** 2).sum(1)))
+    acc = np.concatenate([[0.0], np.cumsum(seg)])
+    s0, d = acc[k] + t[k] * seg[k], float(np.hypot(*(foot[k] - p)))
+    x = SWEEP_LEAVE * math.sqrt(max(reach * reach - d * d, 0.0))
+    s_in, s_out = max(0.0, s0 - x), min(float(acc[-1]), s0 + x)
+
+    def at(s):
+        j = min(int(np.searchsorted(acc, s, side="right")) - 1, len(seg) - 1)
+        f = (s - acc[j]) / seg[j] if seg[j] > 0 else 0.0
+        q = line[j] + f * ab[j]
+        return round(float(q[0]), 1), round(float(q[1]), 1)
+    return at(s_in), at(s_out), s_out - s_in
+
+
+def peel_key(q, p, r):
+    return (min(q, r), p, max(q, r))
+
+
+def peel_reckoned(reach):
+    from routes import WALK_MARGIN
+    d = np.linspace(0.0, reach, 101)
+    x = SWEEP_LEAVE * np.sqrt(np.maximum(reach * reach - d * d, 0.0))
+    return float(np.mean(np.maximum(2 * np.hypot(x, d) * WALK_MARGIN - 2 * x, 0.0)))
+
+
 def simplified(points, most):
     keep = list(range(len(points)))
     if len(keep) <= most:
@@ -170,7 +203,7 @@ class Tour:
 
     def __init__(self, field, tour, chains, yards, mask, penalty):
         self.field, self.tour, self.chains, self.yards, self.mask, self.penalty = field, tour, chains, yards, mask, penalty
-        self.key = (field.zone, tuple(tour), tuple(tuple(c) for c in chains))
+        self.key = (field.zone, field.reach, tuple(tour), tuple(tuple(c) for c in chains))
         self.nodes = field.value(mask)
         self.score = field.rate(self.nodes, yards, penalty, field.fought(mask)) if yards < math.inf else -math.inf
         self.missing = [(field.at[a], field.at[b]) for a, b in self.hops() if field.walked.get(field.at[a], field.at[b]) is None]
@@ -181,6 +214,25 @@ class Tour:
     def walk(self):
         self.field.walked.walk_all(self.missing, self.field.stopped)
 
+    def peeled(self):
+        f = self.field
+        if not f.sweep:
+            return {}
+        on, best = 0, {}
+        for a, b in self.hops():
+            if f.walked.get(f.at[a], f.at[b]) is None:
+                continue
+            s = f.swept(a, b)
+            on |= s["on"]
+            for k, got in s["peels"].items():
+                if got[0] < best.get(k, (math.inf,))[0]:
+                    best[k] = got
+        return {k: got for k, got in best.items() if not on >> k & 1 and self.mask >> k & 1}
+
+    def swept(self):
+        got = self.peeled()
+        return sum(y * self.field.cover.weight[k] for k, (y, _) in got.items()), sorted(got)
+
     def walked(self):
         return self.field.as_walked(self.tour, self.chains)
 
@@ -188,7 +240,10 @@ class Tour:
         return [g for c in self.chains for g in c[:-1]] or list(self.tour)
 
     def figures(self):
-        return gather_score(self.field.cover, self.mask, self.yards, self.field.speed, self.field.respawn)
+        f = self.field
+        peeled, off = self.swept()
+        return {**gather_score(f.cover, self.mask, self.yards, f.speed, f.respawn, peeled),
+                "swept": [tuple(round(float(v), 1) for v in f.cover.xy[k]) for k in off]}
 
     def route(self):
         f, line = self.field, self.line()
@@ -214,15 +269,26 @@ class Tour:
 
 class Field:
 
-    def __init__(self, zone, setup, speed, walked, stopped=None, seed=0):
+    def __init__(self, zone, setup, speed, walked, stopped=None, seed=0, reach=0.0, crow=None):
         self.zone, self.setup, self.walked, self.stopped = zone, setup, walked, stopped
         self.speed, self.respawn = max(float(speed), 1.0), float(setup["respawn"])
         self.groups = list(setup["groups"])
         self.at = [(g[0], g[1]) for g in self.groups]
         self.n = len(self.groups)
         self.xy = np.array(self.at, float).reshape(-1, 2)
-        self.cover = Coverage(setup["pts"], setup.get("weights"), setup.get("fights"))
-        self.value, self.fought = self.cover.value, self.cover.fought
+        self.sweep = reach > COVER_YARDS
+        self.reach = float(reach) if self.sweep else COVER_YARDS
+        self.crow = crow
+        weights = setup.get("weights") or [1.0] * len(setup["pts"])
+        peel = [w * peel_reckoned(self.reach) / self.speed for w in weights] if self.sweep else None
+        fights = setup.get("fights")
+        sweepable = [f <= 0 for f in fights] if self.sweep and fights and any(fights) else None
+        self.cover = Coverage(setup["pts"], setup.get("weights"), fights, self.reach, peel, sweepable)
+        self.value, self.fought = self.cover.value, self.cover.spent
+        self.sweeps = {}
+        self.peel_walks = {}
+        self.peel_version = 0
+        self.disagree = {"walked": 0, "crow ok, walk failed": 0}
         self.pairs, self.past = hop_pairs(self.xy)
         self.index = {a: i for i, a in enumerate(self.at)}
         self.rng = random.Random(seed)
@@ -237,11 +303,64 @@ class Field:
     def hop(self, i, j):
         a, b = self.at[i], self.at[j]
         got = self.walked.get(a, b)
+        if got is not None and self.sweep:
+            return got["yards"], self.swept(i, j)["mask"]
         key = (i, j, got is not None)
         if key not in self.edge_masks:
             pts = got and got["points"]
             self.edge_masks[key] = self.cover.near([a] + [tuple(p[:2]) for p in pts]) if pts else self.cover.straight(a, b)
         return (got["yards"] if got else math.hypot(a[0] - b[0], a[1] - b[1])), self.edge_masks[key]
+
+    def swept(self, i, j):
+        got = self.sweeps.get((i, j))
+        if got is not None:
+            return got
+        from routes import WALK_MARGIN
+        a, b = self.at[i], self.at[j]
+        hop = self.walked.get(a, b)
+        line = [a] + [tuple(p[:2]) for p in (hop["points"] or [b])]
+        cover = self.cover
+        on = cover.near(line, COVER_YARDS)
+        band = cover.near(line) & ~on
+        mask, peels = on, {}
+        pts = np.asarray(line, float)
+        while band:
+            low = band & -band
+            band ^= low
+            k = low.bit_length() - 1
+            q, r, along = peel_ends(pts, cover.xy[k], self.reach)
+            p = (round(float(cover.xy[k][0]), 1), round(float(cover.xy[k][1]), 1))
+            straight = math.hypot(p[0] - q[0], p[1] - q[1]) + math.hypot(p[0] - r[0], p[1] - r[1])
+            walked = self.peel_walks.get(peel_key(q, p, r))
+            if walked is not None:
+                both = walked
+            elif self.crow is None or (self.crow(q, p) and self.crow(p, r)):
+                both = straight * WALK_MARGIN
+            else:
+                continue
+            if both <= SWEEP_DETOUR * max(straight, 2 * COVER_YARDS):
+                mask |= low
+                peels[k] = (max(0.0, both - along), (q, p, r))
+        out = self.sweeps[(i, j)] = {"mask": mask, "on": on, "peels": peels}
+        return out
+
+    def walk_peels(self, tour):
+        peels = [got[1] for got in tour.peeled().values() if peel_key(*got[1]) not in self.peel_walks]
+        if not peels:
+            return False
+        self.walked.walk_all([leg for q, p, r in peels for leg in ((q, p), (p, r))], self.stopped)
+        for q, p, r in peels:
+            there, back = self.walked.get(q, p), self.walked.get(p, r)
+            if there is None or back is None:
+                continue
+            both = self.peel_walks[peel_key(q, p, r)] = there["yards"] + back["yards"]
+            straight = math.hypot(p[0] - q[0], p[1] - q[1]) + math.hypot(p[0] - r[0], p[1] - r[1])
+            self.disagree["walked"] += 1
+            if both > SWEEP_DETOUR * max(straight, 2 * COVER_YARDS):
+                self.disagree["crow ok, walk failed"] += 1
+        self.sweeps, self.edge_masks = {}, {}
+        self.peel_version += 1
+        return True
 
     def walked_hops(self):
         index = self.index
@@ -352,7 +471,7 @@ class Field:
     def propose(self):
         if not self.n:
             return None
-        now = self.walked_count()
+        now = (self.walked_count(), self.peel_version)
         if now != self.solved_with:
             self.solved_with = now
             self.network()

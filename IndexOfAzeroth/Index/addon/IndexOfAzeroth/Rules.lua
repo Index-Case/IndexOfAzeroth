@@ -247,7 +247,7 @@ local R = {
     board = 15,
     landed = 150,
     with_giver = 40,
-    ways = { "way", "alt", "ez", "hw" },
+    ways = { "way", "alt", "ez", "hw", "dw" },
     closer_by = 0.9,
   },
   lead = {

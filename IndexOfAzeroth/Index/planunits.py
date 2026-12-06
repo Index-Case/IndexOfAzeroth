@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import itertools
 import math
 
 import numpy as np
@@ -178,6 +179,16 @@ def _along(line, px, py, first):
     return off[near, cols], along, start[-1], ahead
 
 
+def _nearest_on(line, inst, q):
+    seg = line[1:] - line[:-1]
+    len2 = (seg * seg).sum(axis=1)
+    t = np.clip(((q[1] - line[:-1, 0]) * seg[:, 0] + (q[2] - line[:-1, 1]) * seg[:, 1]) / np.where(len2 > 0, len2, 1.0),
+                0.0, 1.0)
+    pts = line[:-1] + t[:, None] * seg
+    k = int(np.argmin(np.hypot(pts[:, 0] - q[1], pts[:, 1] - q[2])))
+    return inst, float(pts[k, 0]), float(pts[k, 1])
+
+
 def _arrays(ps):
     return (np.array([p[0] if p else -1 for p in ps], dtype=np.int64),
             np.array([p[1] if p else np.nan for p in ps], dtype=float),
@@ -237,8 +248,9 @@ def walked_past(spots, ready, givers, runs=None, start=None, gap=None, ridden=No
     a, b, p = (tuple(x[:, None] for x in _arrays(before)), tuple(x[:, None] for x in _arrays(spots)),
                tuple(x[None, :] for x in _arrays([q for _, q in cols])))
     run_at = [runs[k] if runs else None for k in range(n)]
-    reaches = {r: (reach("giver", r), reach("way", r)) for r in set(run_at)}
+    reaches = {r: (reach("giver", r), reach("way", r), reach("pass", r)) for r in set(run_at)}
     giver_at, way_at = [reaches[r][0] for r in run_at], [reaches[r][1] for r in run_at]
+    pass_at = [reaches[r][2] for r in run_at]
     ride_at = [bool(ridden and ridden[k]) for k in range(n)]
     giver, way, ride = np.array(giver_at)[:, None], np.array(way_at)[:, None], np.array(ride_at)[:, None]
     open_at, at_m = np.array([ready[m] for m, _ in cols]), np.array([m for m, _ in cols])
@@ -273,10 +285,28 @@ def walked_past(spots, ready, givers, runs=None, start=None, gap=None, ridden=No
     hit |= left[:, None] & (near_place <= giver) & ((dpb > giver) | other)
     rows = np.arange(n)[:, None]
     hit &= (rows > open_at[None, :]) & (rows < at_m[None, :])
+    walk = getattr(ways, "walk", None) if ways else None
+    ridden_at = director_rules.COST["ridden"].value
+
+    def beside(i, q):
+        if walk is None:
+            return True
+        a_, b_ = before[i], spots[i]
+        line = lines[i] if lines else None
+        offs = [a_]
+        if a_ and b_ and a_[0] == b_[0] and line is not RIDE and not ride_at[i] and (
+                line is not None or apart(a_, b_) < ridden_at):
+            walked = np.asarray(line if line is not None else [a_[1:3], b_[1:3]], float)[:, :2]
+            offs += [_nearest_on(walked, a_[0], q)] + [(a_[0], float(x), float(y)) for x, y in walked[1:-1]]
+        if left[i]:
+            offs += [places[k] for k in vs[visit_at[max(i + lead - 1, 0)]]]
+        offs = [s for s in offs if s and s[0] == q[0] and apart(s, q) <= giver_at[i]]
+        return not offs or any(y is None or y <= pass_at[i] for y in (walk(s, q) for s in offs))
     out = {}
     for c in np.nonzero(hit.any(axis=0))[0]:
         m, q = cols[c]
-        for i in (np.nonzero(hit[:, c])[0] if every else [int(hit[:, c].argmax())]):
+        found = (int(i) for i in np.nonzero(hit[:, c])[0] if beside(int(i), q))
+        for i in (found if every else itertools.islice(found, 1)):
             if every or m not in out or i < out[m][0][0]:
                 s = max(0, visit_of.get(i + lead - 1, i + lead) - lead) if i + lead > 0 else 0
                 out.setdefault(m, [])
@@ -331,6 +361,60 @@ def skips(spots, vs, ready, kinds, runs=None):
     return out
 
 
+def far_runs(spots, kinds):
+    return runs_at([None if k == "errand" else p for p, k in zip(spots, kinds)])
+
+
+def far_reach(a, b, line, run=None):
+    if line is None or a is None or b is None:
+        return None
+    d = apart(a, b)
+    if d < max(line, director_rules.COST["ridden"].value):
+        return None
+    return min(d * plan_value("back_share"), reach("back_most", run))
+
+
+def far_skips(spots, vs, ready, kinds, gap, line, start=None, runs=None, held=None, xp=None):
+    if line is None:
+        return []
+    at = [k for k, p in enumerate(spots) if p]
+    if not at:
+        return []
+    visit_of = {j: v for v, xs in enumerate(vs) for j in xs}
+    inst, north, west = _arrays(spots)
+    out, seen = [], set()
+    open_ = np.array([kinds[m] not in ("errand", "dungeon") for m in range(len(spots))]) & (inst >= 0)
+    share, ding = plan_value("leave_share"), plan_value("ding_share")
+    for prev, i in zip([None] + at, at):
+        here = spots[prev] if prev is not None else start
+        radius = far_reach(here, spots[i], line, runs[prev if prev is not None else i] if runs else None)
+        if radius is None:
+            continue
+        k = visit_of[prev] if prev is not None else -1
+        places = [spots[j] for j in vs[k] if spots[j] and j <= prev] if prev is not None else [start]
+        last = prev if prev is not None else -1
+        could = open_ & (np.arange(len(spots)) >= i) & (np.array(ready) <= last)
+        if seen:
+            could[list(seen)] = False
+        if not could.any():
+            continue
+        with np.errstate(invalid="ignore"):
+            near = np.stack([np.where(inst == p[0], np.hypot(north - p[1], west - p[2]), np.inf) for p in places])
+        nearest, best = near.min(axis=0), near.argmin(axis=0)
+        left = [int(m) for m in np.nonzero(could & (nearest <= radius))[0]]
+        if not left:
+            continue
+        trip = plansteps.leg(gap, here, spots[i], held[i] if held else None)
+        leaving = trip * min(1.0, share * len(left))
+        if xp and sum(xp[1][m] or 0 for m in left) >= xp[0][i]:
+            leaving += trip * ding
+        for n, m in enumerate(left):
+            seen.add(m)
+            out.append((k, m, 2 * plansteps.leg(gap, places[int(best[m])], spots[m], held[i] if held else None),
+                        leaving if n == 0 else 0.0))
+    return out
+
+
 def walk_of(spots, gap, start=None, held=None):
     total, prev = 0.0, start
     for k, p in enumerate(spots):
@@ -342,10 +426,19 @@ def walk_of(spots, gap, start=None, held=None):
     return total
 
 
-def feel(spots, ready, kinds, gap, start=None, runs=None, givers=None, ridden=None, ways=None, kept=None, held=None):
+def feel(spots, ready, kinds, gap, start=None, runs=None, givers=None, ridden=None, ways=None, kept=None, held=None,
+         line=None, homes=None, xp=None, far_ready=None):
+    saved, home = homes(spots, start, held) if homes else (0.0, {})
+    if home:
+        ridden = [bool(ridden and ridden[k]) or k in home for k in range(len(spots))]
     vs = visits(spots, runs)
     found = trips(spots, vs, ready, kinds, gap, runs, held)
     left = skips(spots, vs, ready, kinds, runs)
     cost = sum(reach("visit", runs[vs[k][-1]] if runs else None) for k, _ in left)
+    beside = {m for _, m in left}
+    every = far_skips(spots, vs, ready if far_ready is None else far_ready, kinds, gap, line, start,
+                      far_runs(spots, kinds) if runs is not None else None, held, xp)
+    far = [x for x in every if x[1] not in beside]
     past = walked_past(spots, ready, givers, runs, start, gap, ridden, ways=ways, kept=kept, held=held) if givers else []
-    return walk_of(spots, gap, start, held) + sum(t[3] for t in found) + cost + sum(x[2] for x in past), found, left, vs, past
+    return walk_of(spots, gap, start, held) + sum(t[3] for t in found) + cost + sum(x[2] for x in far) \
+        + sum(x[3] for x in every) + sum(x[2] for x in past) - saved, found, left + [x[:2] for x in far], vs, past

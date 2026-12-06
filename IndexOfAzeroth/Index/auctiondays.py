@@ -1139,9 +1139,10 @@ def series(folder, key, since, pool=None):
 
 class Summaries:
 
-    def __init__(self, spawn, apart=workers.apart):
+    def __init__(self, spawn, apart=workers.apart, done=None):
         self.spawn, self.apart, self.lock, self.going, self.last, self.asked = \
             spawn, apart, threading.Lock(), set(), {}, set()
+        self.done = done
 
     def start(self, house, redo=False):
         if not house or not house.keep:
@@ -1156,9 +1157,10 @@ class Summaries:
             self.going.add(house.key)
 
         def work():
-            again = False
+            again = finished = False
             try:
-                self.last[house.key] = self.apart(summarise, house, what="auction house pass")
+                self.last[house.key] = got = self.apart(summarise, house, what="auction house pass")
+                finished = isinstance(got, dict) and not got.get("stopped")
             except Exception:
                 log_error(f"summarising the auction house {house.key}")
             finally:
@@ -1166,6 +1168,8 @@ class Summaries:
                     self.going.discard(house.key)
                     again = house.key in self.asked
                     self.asked.discard(house.key)
+            if finished and self.done:
+                self.done(house.key)
             if again:
                 self.start(house, redo=True)
         self.spawn(work)

@@ -25,6 +25,7 @@ local LOOKS = {
   art = { g = "grind", xp = "grind", farm = "grind", h = "gather", k = "skin", mining = "mining", herbalism = "herbalism",
           fishing = "fishing", treasure = "treasure" },
   slot = "Interface\\AddOns\\IndexOfAzeroth\\Media\\slot_",
+  names = { g = "grind", h = "gather", k = "skin" },
 }
 local tracks = {}
 local guide = nil
@@ -205,7 +206,7 @@ local naming = {
   verbs = { P = "Pick up", O = "Finish", T = "Turn in", D = "Go into the dungeon for" },
   errand = { train = "train", repair = "repair", sell = "sell", restock = "buy what you're low on",
              bind = "set your hearth", flightpath = "learn the flight path", learn = "learn", supplies = "buy supplies",
-             craft = "craft", camp = "make camp", wall = "what comes next waits" },
+             craft = "craft", camp = "make camp", wall = "what comes next waits", drop = "drop a quest for room" },
 }
 function naming.Chore(step)
   if step.text and step.text ~= "" then return step.text end
@@ -512,9 +513,9 @@ local function Update(tr, dt)
   t.along = along
   local s = tr.kind == "e" and guide and guide.cur and guide.steps[guide.cur]
   local here = s and s.z and s.inst == continent and ns.BeaconHeight and ns.BeaconHeight(s, continent, px, py)
-  local words, turn
-  if here then words, turn = ns.RiseWords(s.z - here, Dist(s.wx, s.wy, px, py))
-  else
+  local words, turn = ns.FallWords(t.path, t.leg, px, py, s and s.easy ~= nil)
+  if not words and here then words, turn = ns.RiseWords(s.z - here, Dist(s.wx, s.wy, px, py))
+  elseif not words then
     t.rising = t.rising or {}
     words, turn = ns.HeightHint(t.path, t.leg, px, py, Dist(t.wx, t.wy, px, py), t.rising)
   end
@@ -631,10 +632,10 @@ function ns.TrackCommand(kind, rest)
     end
     local rk, rtext, rafter = remaining:match("^>([ABZTFHD])(%S+)%s*(.*)$")
     local packed, pafter = remaining:match("^~([%w%-_]+)%s*(.*)$")
-    local way, rise, wafter = remaining:match("^%^([%w%-_]+)!?([%w%-_%*:%.]*)%s*(.*)$")
+    local way, rise, wafter = remaining:match("^%^([%w%-_]+)!?([%w%-_%*:%./]*)%s*(.*)$")
     local sv, si, sharedAfter = remaining:match("^#(%d+):(%d+)%s*(.*)$")
     local takes, tafter = remaining:match("^%+([%w%.]+)%s*(.*)$")
-    local mobList, mafter = remaining:match("^!(%S+)%s+(.*)$")
+    local mobList, mafter = remaining:match("^!(%S+)%s*(.*)$")
     local notes, nafter = remaining:match("^%?(%S*)%s*(.*)$")
     local said, safter2 = remaining:match("^&(%a)%s*(.*)$")
     local justQueued = attachTo
@@ -732,6 +733,7 @@ function ns.TrackCommand(kind, rest)
     end
   end
   local name = strtrim(remaining)
+  if name == "" and kind ~= "e" then name = ns.WordsOf("both.loops")[LOOKS.names[look] or look] or "" end
   if sharedAt then
     if not loopFrom then pts[#pts + 1] = { world = { sharedAt.at[1], sharedAt.at[2], rise = sharedAt.at[3] and 0 or nil } } end
     if name == "" then name = sharedAt.text or "" end
@@ -963,14 +965,41 @@ function rings.Wanted()
   local out = {}
   local g = ns.GuideTarget and ns.GuideTarget()
   local flight = g and g.route and g.route:NextFlight()
-  if flight then out[#out + 1] = { place = flight.text, node = flight.node, color = rings.COLORS.go } end
+  if flight then out[#out + 1] = { place = flight.text, node = flight.node, color = rings.COLORS.go, kind = "go" } end
   for _, kind in ipairs({ "e", "g", "h", "k" }) do
     local e = tracks[kind] and tracks[kind].target
     local ride = e and e.route and e.route:NextRide()
-    if ride and ride.kind == "F" then out[#out + 1] = { place = ride.text, node = ride.node, color = rings.COLORS[kind] } end
+    if ride and ride.kind == "F" then
+      out[#out + 1] = { place = ride.text, node = ride.node, color = rings.COLORS[kind], kind = kind }
+    end
   end
   return out
 end
+
+function rings.Auto()
+  if not ns.Options().general.flights or Plain(Call(UnitOnTaxi, "player")) then return nil end
+  local wanted = rings.Wanted()
+  local first = wanted[1]
+  for k = 2, #wanted do
+    local w = wanted[k]
+    local same
+    if first.node and w.node then same = first.node == w.node else same = (first.place or ""):lower() == (w.place or ""):lower() end
+    if not same then return nil end
+  end
+  return first and wanted or nil
+end
+function ns.AutoFlies(kind)
+  for _, w in ipairs(rings.Auto() or {}) do
+    if w.kind == kind then return true end
+  end
+  return false
+end
+function ns.AutoFlyKinds()
+  local out = {}
+  for _, w in ipairs(rings.Auto() or {}) do out[w.kind] = true end
+  return out
+end
+function ns.AutoFlyHeld() return Plain(Call(IsShiftKeyDown)) and true or false end
 
 function rings.Hide(from)
   for k = from or 1, #rings.lines do rings.lines[k]:Hide() end
@@ -1039,9 +1068,9 @@ function rings.AtFlightMaster()
   if #order == 1 and #slots[order[1]] == #wanted then
     local i = order[1]
     local name = Plain(Call(TaxiNodeName, i)) or "the guide's flight"
-    if IsShiftKeyDown() then
+    if ns.AutoFlyHeld() then
       ns.Print(name .. " is ringed for your guide. You held Shift, so pick the flight yourself.")
-    elseif not ns.Options().general.flights then
+    elseif not rings.Auto() then
       ns.Print(name .. " is ringed for your guide.")
     elseif Plain(Call(TaxiNodeGetType, i)) == "REACHABLE" then
       ns.Print("Flying to " .. name .. " for your guide. Hold Shift at the flight master to pick the flight yourself.")
@@ -1063,7 +1092,7 @@ ns.GUIDE = G
 
 local function NearWay(bends, px, py, side) return ns.Geo.NearLine(bends, px, py, side) end
 local function StepBends(s, px, py)
-  local way = (s.easyPicked and s.easy) or s.bends
+  local way = (s.easyPicked and s.easy) or (s.darePicked and s.dare) or s.bends
   if not (px and (s.alt or (s.hw and #s.hw > 1))) then return way end
   local side = ns.Geo.GroundSide()
   if s.alt and (not way or NearWay(s.alt, px, py, side) < NearWay(way, px, py, side)) then way = s.alt end
@@ -1079,12 +1108,14 @@ function ways.To(s, bends)
   path[#path + 1] = { s.wx, s.wy, rise = s.z and 0 or nil, cov = bends.endCov, over = bends.endOver }
   return path
 end
+ways.BESIDE = { "easy", "dare" }
+ways.PICKED = { easy = "easyPicked", dare = "darePicked" }
 function ways.Open(continent, px, py)
   local s = guide and guide.cur and guide.steps[guide.cur]
-  if not (s and s.easy and s.bends and s.wx and px and continent == s.inst) then return false end
+  if not (s and (s.easy or s.dare) and s.bends and s.wx and px and continent == s.inst) then return false end
   if ns.Ghost() or guide.hearthFor == s or ns.GuideAtLoop() then return false end
   local way = StepBends(s, px, py)
-  return way == s.bends or way == s.easy
+  return way == s.bends or way == s.easy or way == s.dare
 end
 function ways.Length(path)
   local n = 0
@@ -1095,17 +1126,29 @@ function ways.Take()
   local continent, px, py = ns.PlayerWorldPos()
   if not ways.Open(continent, px, py) then return false end
   local s = guide.steps[guide.cur]
-  local quick, easy = ways.To(s, s.bends), ways.To(s, s.easy)
+  local quick = ways.To(s, s.bends)
   local _, leftQuick = ns.FollowPath(quick, 1, px, py)
-  local _, leftEasy = ns.FollowPath(easy, 1, px, py)
   local side = ns.Geo.GroundSide()
-  local kept = ns.Rules.Ways(NearWay(quick, px, py, side), NearWay(easy, px, py, side), leftQuick, leftEasy,
-                             { ways.Length(quick), ways.Length(easy) })
-  if kept == "both" then return false end
-  if kept == "easy" then s.bends = s.easy end
-  s.easy, s.easyPicked = nil, nil
-  if ns.MarkChanged then ns.MarkChanged("status") end
-  return true
+  local went = false
+  for _, name in ipairs(ways.BESIDE) do
+    local other = s[name] and ways.To(s, s[name])
+    if other then
+      local _, leftOther = ns.FollowPath(other, 1, px, py)
+      local kept = ns.Rules.Ways(NearWay(quick, px, py, side), NearWay(other, px, py, side), leftQuick, leftOther,
+                                 { ways.Length(quick), ways.Length(other) })
+      if kept == "easy" then
+        s.bends = s[name]
+        for _, n in ipairs(ways.BESIDE) do s[n], s[ways.PICKED[n]] = nil, nil end
+        went = true
+        break
+      elseif kept == "quick" then
+        s[name], s[ways.PICKED[name]] = nil, nil
+        went = true
+      end
+    end
+  end
+  if went and ns.MarkChanged then ns.MarkChanged("status") end
+  return went
 end
 function ns.GuideEasyOpen() return ways.Open(ns.PlayerWorldPos()) end
 function ns.GuideWay()
@@ -1198,6 +1241,7 @@ local function ErrandDone(s)
   if s.what == "wall" then
     return declared == true or (declared == nil and need.level ~= nil and (Plain(Call(UnitLevel, "player")) or 0) >= need.level)
   end
+  if s.what == "drop" then return tonumber(need.drop) ~= nil and not InLog(tonumber(need.drop)) end
   local nums = st and st.nums or {}
   if s.what == "bind" then
     local here = Plain(Call(GetBindLocation))
@@ -1490,8 +1534,9 @@ end
 local shownOffered = {}
 
 local function Needs(s)
-  local level = (s.kind == "S" or s.kind == "P" and not shownOffered[s.ids[1]]) and s.min
-  if level and level > 0 and (Plain(UnitLevel("player")) or 0) < level then
+  local min = (s.kind == "S" or s.kind == "P" and not shownOffered[s.ids[1]]) and s.min or 0
+  local level = s.kind == "S" and min or math.max(min, s.hold or 0)
+  if level > 0 and (Plain(UnitLevel("player")) or 0) < level then
     return ns.Word("both.step-why.level", { level = level }), { level = level }
   end
   local id = (s.kind == "T" or (s.kind == "O" and not s.get)) and s.ids[1]
@@ -1512,6 +1557,7 @@ end
 local TUNED_ABOVE = { verydifficult = true, impossible = true }
 function ns.GuideTuned(s)
   if not (s.kind == "P" or s.kind == "O" or s.kind == "D") then return nil end
+  if (s.hold or 0) > (Plain(Call(UnitLevel, "player")) or 0) then return nil end
   local id, tuned, scaling = s.ids[1], tonumber(s.tl), false
   local index = id and Plain(Call(C_QuestLog.GetLogIndexForQuestID, id))
   if index then
@@ -1806,10 +1852,12 @@ local function GuideStep(e, i)
               zone = e.zone, min = e.min, req = e.req, target = e.target, count = e.count, mobs = e.mobs, bosses = e.bosses,
               fl = tonumber(e.fl),
               tl = tonumber(e.tl),
+              dd = e.dd and true or nil,
               lv = type(e.lv) == "table" and e.lv or nil,
               things = type(e.things) == "string" and e.things or nil,
               qmobs = e.qmobs, face = e.face, map = e.map, ground = e.ground, limit = e.limit,
               given = type(e.wi) == "table" and e.wi or nil,
+              carry = type(e.cy) == "table" and e.cy or nil,
               careful = type(e.careful) == "string" and e.careful or nil,
               cl = e.cl and true or nil,
               xp = tonumber(e.xp), sec = tonumber(e.sec),
@@ -1836,6 +1884,8 @@ local function GuideStep(e, i)
               cash = tonumber(e.cash), spend = tonumber(e.spend), gain = tonumber(e.gain),
               group = e.grp and true or nil,
               grind = tonumber(e.grind),
+              gc = type(e.gc) == "table" and e.gc or nil,
+              hold = tonumber(e.hold),
               maybe = e.maybe and true or nil,
               rw = type(e.rw) == "table" and e.rw or nil,
               it = tonumber(e.it),
@@ -1859,8 +1909,10 @@ local function GuideStep(e, i)
     s.hw = { { h.at[1], h.at[2] }, kind = "hw" }
     for _, b in ipairs(type(h.w) == "table" and h.w or {}) do s.hw[#s.hw + 1] = { b[1], b[2], rise = (s.z and b[3]) and s.z - b[3] or nil } end
   end
-  local covs, sides = { way = "cov", alt = "acov", ez = "ecov" }, { way = "sd", alt = "asd", ez = "esd" }
-  for key, into in pairs({ way = "bends", alt = "alt", ez = "easy" }) do
+  local covs = { way = "cov", alt = "acov", ez = "ecov", dw = "dcov" }
+  local sides = { way = "sd", alt = "asd", ez = "esd", dw = "dsd" }
+  s.dareSaves = tonumber(e.dsv)
+  for key, into in pairs({ way = "bends", alt = "alt", ez = "easy", dw = "dare" }) do
     if type(e[key]) == "table" then
       s[into] = { kind = key }
       for k, b in ipairs(e[key]) do s[into][k] = { b[1], b[2], rise = (s.z and b[3]) and s.z - b[3] or nil } end
@@ -1868,6 +1920,11 @@ local function GuideStep(e, i)
         if s[into][k] then s[into][k].cov = true elseif k == #s[into] + 1 then s[into].endCov = true end
       end
       ns.Geo.MarkSides(s[into], e[sides[key]])
+      local marks = ({ way = "jf", alt = "ajf", dw = "djf" })[key]
+      for _, f in ipairs(marks and type(e[marks]) == "table" and e[marks] or {}) do
+        local b = type(f) == "table" and s[into][tonumber(f[1])]
+        if b then b.fall = { yards = tonumber(f[2]), health = tonumber(f[3]), spell = tonumber(f[4]), kind = f[5] } end
+      end
     end
   end
   if type(e.also) == "table" then
@@ -2084,10 +2141,12 @@ local function PointGuideArrow(g, tr)
 end
 local function PointArrow() return PointGuideArrow(guide, tracks.e) end
 
-function ns.GuidePickWay(i, easy)
+function ns.GuidePickWay(i, pick)
   local s = guide and guide.steps[i]
-  if not s or not s.easy or (s.easyPicked and true or false) == (easy and true or false) then return false end
-  s.easyPicked = easy and true or nil
+  local name = pick == true and "easy" or pick or nil
+  local was = s and (s.easyPicked and "easy" or s.darePicked and "dare") or nil
+  if not s or (name and not s[name]) or name == was then return false end
+  s.easyPicked, s.darePicked = name == "easy" or nil, name == "dare" or nil
   if ns.MarkChanged then ns.MarkChanged("status") end
   if i == guide.cur then
     guide.arrowOff = nil
@@ -2111,7 +2170,6 @@ local handin = {}
 function handin.Count() return guide and (#guide.steps - (guide.extra and 1 or 0)) or 0 end
 function handin.OnPlan() return guide.planCur or guide.cur end
 handin.NearWay = NearWay
-handin.Bends = StepBends
 handin.InLog = InLog
 function handin.Drop()
   local x, n = guide.extra, #guide.steps
@@ -2507,6 +2565,7 @@ function refusal.StepTo(s, e)
   s.text, s.name = e.text or swap(s.text), e.text or swap(s.name)
   s.npc, s.ni, s.inst, s.wx, s.wy, s.z, s.map, s.zone = e.npc, e.ni, e.inst, e.wx, e.wy, e.z, e.map or s.map, e.zone or s.zone
   s.cost, s.bends, s.alt, s.route, s.easy, s.easyPicked = e.cost or s.cost, e.bends, nil, nil, nil, nil
+  s.dare, s.darePicked, s.dareSaves = nil, nil, nil
   s.xr, s.xn = nil, nil
   s.ground, s.under, s.guess, s.careful, s.cl = nil, nil, nil, nil, nil
 end
@@ -2899,7 +2958,9 @@ function ns.GuideLoad(force)
             hidden = type(epic.hidden) == "table" and epic.hidden or {},
             skillShort = type(epic.skillShort) == "table" and epic.skillShort or {},
             reach = tonumber(epic.reach),
-            later = type(epic.later) == "table" and epic.later or {} }
+            later = type(epic.later) == "table" and epic.later or {},
+            speed = type(epic.speed) == "table" and epic.speed or nil,
+            reaches = type(epic.reaches) == "table" and epic.reaches or nil }
   guide.quests = {}
   for _, s in ipairs(steps) do for _, id in ipairs(s.ids) do guide.quests[id] = true end end
   for _, e in ipairs(guide.ends) do if type(e) == "table" and e.q then guide.quests[e.q] = true end end

@@ -16,6 +16,8 @@ import game
 TRAINERS_FILE, VENDORS_FILE = "ClassTrainers.lua", "Vendors.lua"
 SIDES = {"Alliance": 1, "Horde": 2}
 FAR_WALK = 1e9
+OPEN_LOCK = 33
+GAMEOBJECT_TARGET = 23
 LUA_KEYWORDS = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local", "nil",
                 "not", "or", "repeat", "return", "then", "true", "until", "while"}
 
@@ -41,6 +43,35 @@ def lua(v):
 
 def bits(mask):
     return [k for k in range(mask.bit_length()) if mask >> k & 1]
+
+
+def form_skills(rows=None):
+    from build_class_spells import WEAPON_SKILLS, as_int
+    if rows is None:
+        import client
+        rows = client.rows
+    weapon = {as_int(r["ID"]) for r in rows("SkillLine") if as_int(r.get("CategoryID")) == WEAPON_SKILLS}
+    masks = {}
+    for r in rows("SpellShapeshift"):
+        sid = as_int(r.get("SpellID"))
+        masks[sid] = masks.get(sid, 0) | (as_int(r.get("ShapeshiftMask_0")) & 0xFFFFFFFF) \
+            | (as_int(r.get("ShapeshiftMask_1")) & 0xFFFFFFFF) << 32
+    out = {}
+    for r in rows("SkillLineAbility"):
+        line, mask = as_int(r.get("SkillLine")), masks.get(as_int(r.get("Spell")), 0)
+        if line in weapon and mask:
+            out[line] = out.get(line, 0) | mask
+    return {line: [k + 1 for k in bits(mask)] for line, mask in sorted(out.items())}
+
+
+def gather_casts(rows=None):
+    from build_class_spells import as_int
+    if rows is None:
+        import client
+        rows = client.rows
+    return {sid: True for sid in sorted({as_int(r.get("SpellID")) for r in rows("SpellEffect")
+                                         if as_int(r.get("Effect")) == OPEN_LOCK
+                                         and as_int(r.get("ImplicitTarget_0")) == GAMEOBJECT_TARGET})}
 
 
 def side_mask(sv):
@@ -144,12 +175,13 @@ def write_in_place(path, text):
 
 
 def write(addon, classspells, services, geo, walkers, race_rows=None, trainer_costs=None, notes="classspells.json and world.json",
-          item_name=None):
+          item_name=None, forms=None, gathers=None):
     named = item_name or (lambda i: None)
     trainers = trainer_table(classspells, services, geo, walkers, race_rows, trainer_costs)
     vendors = vendor_table(services, geo, walkers)
     items = restock_items(vendors, named)
-    write_in_place(os.path.join(addon, TRAINERS_FILE), source("ClassTrainers", trainers, notes))
+    write_in_place(os.path.join(addon, TRAINERS_FILE), source("ClassTrainers", trainers, notes, [
+        ("FormSkills", forms or {}), ("GatherCasts", gathers or {})]))
     write_in_place(os.path.join(addon, VENDORS_FILE), source("Vendors", vendors, notes, [
         ("RestockItems", items), ("VendorReagents", vendor_reagents(services, named))]))
     return trainers, vendors
@@ -173,12 +205,23 @@ def write_from_data(addon=None):
     except (OSError, ValueError, KeyError, game.GameNotFound) as e:
         print(f"the client's race table not read: {e}")
         race_rows = None
+    try:
+        forms = form_skills()
+    except (OSError, ValueError, KeyError, game.GameNotFound) as e:
+        print(f"the client's skill lines and forms not read: {e}")
+        forms = {}
+    try:
+        gathers = gather_casts()
+    except (OSError, ValueError, KeyError, game.GameNotFound) as e:
+        print(f"the client's spell effects not read: {e}")
+        gathers = {}
     from gamedata import item_name
     trainers, vendors = write(addon, classspells, world.services, world.geo, world.walking(), race_rows, world.trainer_costs,
-                              item_name=item_name)
+                              item_name=item_name, forms=forms, gathers=gathers)
     spells = sum(len(v) for c in trainers["classes"].values() for v in c["levels"].values())
     print(f"{TRAINERS_FILE}: {len(trainers['classes'])} classes, {spells} spells, {len(trainers['trainers'])} trainers, "
-          f"{len(trainers['races'])} races. {VENDORS_FILE}: {len(vendors)} vendors")
+          f"{len(trainers['races'])} races, {len(forms)} skill lines forms use, {len(gathers)} gathering casts. "
+          f"{VENDORS_FILE}: {len(vendors)} vendors")
     return trainers, vendors
 
 

@@ -15,11 +15,18 @@ function fittedLine(key, make) {
   if (fitted.size > 8) fitted.delete(fitted.keys().next().value);
   return line;
 }
-const pointsKey = (pts) => pts.map((p) => `${p[0]},${p[1]},${p[2] ?? ""}${p[3] ? ",i" : ""}`).join(";");
+const pointsKey = (pts) => pts.map((p) => `${p[0]},${p[1]},${p[2] ?? ""}${p[3] ? ",i" : ""}${p.foot ? ",v" : ""}${
+  p.fall ? `,${p.fall.kind}${p.fall.yards}:${p.fall.health}:${p.fall.spell ?? ""}` : ""}`).join(";");
 const covers = () => (app.status?.nums?.lineFormat || 0) >= COVER_FORMAT;
-function linePoints(way, pts) {
+function linePoints(way, pts, start = null) {
   const inside = covers() ? new Set((way?.indoor || []).map((i) => way.points[i])) : new Set();
-  return pts.map((p) => [p[0], p[1], p[2], inside.has(p) ? 1 : 0]);
+  const falls = lineFalls(way, start);
+  return pts.map((p) => fallCopy(falls, p, [p[0], p[1], p[2], inside.has(p) ? 1 : 0]));
+}
+const lineFalls = (way, start = null) => ((app.status?.nums?.lineFormat || 0) >= FALL_FORMAT ? fallsOn(way, start) : new Map());
+function aheadFrom(way, ahead) {
+  const off = way?.from && ahead.length && ahead[0] === way.points?.[0] && lineFalls(way, way.from).has(way.from);
+  return off ? [way.from, ...ahead] : ahead;
 }
 const endsUnder = (way) => !!way && !way.partial && !!way.points?.length && (way.covered || []).includes(way.points.length - 1);
 const learnsHeight = (g) => goalMark(g) === "@" && (g.wz == null || !!g.wzLearnt)
@@ -55,7 +62,7 @@ function walkCommand(g, guide) {
   if (path && cont && path.points.length > 1) {
     const reach = reachOf(path);
     if (reach?.cutOff) return null;
-    const pts = linePoints(path, remainingPath(walkable(path)));
+    const pts = linePoints(path, aheadFrom(path, remainingPath(walkable(path))), path.from);
     if (!pts.length) return null;
     const notes = carefulPick(wayNotes(path, walkable(path).points.length - pts.length));
     const name = reach ? word("page.commands.close-to", { name: g.name }) : `${goalMark(g)}${g.name}`;
@@ -108,7 +115,7 @@ function legParts(g, legs, from, mode, ends) {
     if (wayShort(way)) return inWords(leg, k, NO_WAY_ON_FOOT);
     if (!way?.points?.length) return inWords(leg, k, NO_WAY_YET);
     const ahead = at ? way.points : remainingPath(way);
-    const pts = linePoints(way, at ? [at, ...ahead] : ahead);
+    const pts = at ? linePoints(way, [at, ...ahead], at) : linePoints(way, aheadFrom(way, ahead), way.from);
     const height = k === last && learnsHeight(g) ? ends.top ?? pts[pts.length - 1][2] ?? null : null;
     return { cont, pts, fixed: at ? 1 : 0, rise: k === last ? { top: ends.top, under: endsUnder(way), height, cover: covers() } : null,
       notes: wayNotes(way, way.points.length - ahead.length) };
@@ -190,6 +197,7 @@ function dropHarmless(parts) {
   let best = null;
   for (const l of parts) {
     for (let i = 1; l.pts && i < l.pts.length - 1; i++) {
+      if (heldBend(l.pts[i])) continue;
       const shift = bendShift(l.pts[i - 1], l.pts[i], l.pts[i + 1]);
       if (shift <= BEND_SHIFT && (!best || shift < best.shift)) best = { l, at: i, shift };
     }
@@ -197,18 +205,13 @@ function dropHarmless(parts) {
   if (best) best.l.pts.splice(best.at, 1);
   return !!best;
 }
-function bendShift(a, b, c) {
-  if (a[2] == null || b[2] == null || c[2] == null) return stretchYards(b, a, c);
-  const d = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], len = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
-  const u = len ? Math.max(0, Math.min(1, ((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1] + (b[2] - a[2]) * d[2]) / len)) : 0;
-  return Math.hypot(b[0] - a[0] - u * d[0], b[1] - a[1] - u * d[1], b[2] - a[2] - u * d[2]);
-}
 const stopsCutWords = (kept, of) => (kept > 1 ? word("page.commands.cut.stops", { kept, of }) : word("page.commands.cut.stop", { of }));
 const routeCutWords = (upTo) => word("page.commands.cut.route", { upto: upTo });
 
 
 const PASTE_HOW = word("page.commands.paste");
-const LINE_FORMAT = 23;
+const LINE_FORMAT = 25;
+const FALL_FORMAT = 25;
 const TRADE_FORMAT = 20;
 const TRADE_CHECK_FORMAT = 21;
 const TRADE_HOURS_FORMAT = 22;
@@ -221,9 +224,10 @@ const PARK_FORMAT = 8;
 const UNPARK_FORMAT = 10;
 function copyText(text, lead = word("page.commands.copied"), leave = true, plan = null) {
   if (!text) return showToast(word("page.commands.nothing"));
-  if (leave) leaveForLogin(text);
+  const left = leave === true ? text : leave;
+  if (left) leaveForLogin(left, "go", null, left === text ? null : text);
   const older = lineTooNew(), cut = goCut?.line === text ? ` ${goCut.said}.` : "";
-  const ready = (copied) => plan && showPlanReady({ reload: leave, ...plan, text, copied });
+  const ready = (copied) => plan && showPlanReady({ reload: !!leave, ...plan, text, copied });
   const done = () => {
     showToast(`${lead}.${cut} ${older ? word("page.commands.older") : PASTE_HOW}${
       shownGuide()?.fromGame ? `. ${word("page.commands.game-guide")}` : ""}`);
@@ -247,11 +251,12 @@ function fallbackCopy(text, done, refused = () => {}) {
   box.remove();
 }
 
-function leaveForLogin(line, kind = "go", title = null) {
+function leaveForLogin(line, kind = "go", title = null, paste = null) {
   if (line && !/^\/ioa (go|r|g|h|k|target) /.test(line)) return;
   const loop = !!line && /^\/ioa (g|h|k) /.test(line);
   const body = line ? { line, guide: (title ?? (loop ? app.tracks?.loop?.name : app.guide?.name)) || "", page: pageId() } : { clear: true, kind };
   if (loop && app.tracks?.loop?.what) body.what = app.tracks.loop.what;
+  if (line && paste) body.paste = paste;
   postJson("/api/pending", body).catch(() => {});
 }
 
@@ -268,7 +273,9 @@ function pageId() {
 const LOOP_TOKENS = { xp: "x", farm: "g", mining: "m", herbalism: "h", fishing: "f", treasure: "t" };
 const loopToken = (t) => (t.kind === "loop" && LOOP_TOKENS[loopLook(t)] ? ` &${LOOP_TOKENS[loopLook(t)]}` : "");
 
-function trackCommand(t) {
+const LOOP_BARE_FORMAT = 24;
+
+function trackCommand(t, { whole = false } = {}) {
   const r = trackRoute(t), me = playerWorld();
   const at = r?.boardAt || (me && [me.n, me.w]);
   const g = trackTarget(t) || (r && me ? { inst: me.inst, n: at[0], w: at[1] } : null);
@@ -278,7 +285,8 @@ function trackCommand(t) {
   const style = trackStyle(t.kind, t);
   let name = t.kind === "epic" ? t.step?.text || t.name : t.name;
   const takes = t.kind === "epic" ? epicTakes(t) : "";
-  let lead = t.path ? remainingPath(walkable(t.path)).map((p) => [p[0], p[1], p[2]]) : [];
+  const leadFalls = lineFalls(t.path, t.path?.from);
+  let lead = t.path ? aheadFrom(t.path, remainingPath(walkable(t.path))).map((p) => fallCopy(leadFalls, p, [p[0], p[1], p[2]])) : [];
   const reach = reachOf(t.path);
   if (reach?.cutOff || (reach && !lead.length)) return null;
   const seen = t.kind === "loop" ? [wayNotes(t.path, t.path ? walkable(t.path).points.length - lead.length : 0)] : null;
@@ -287,7 +295,7 @@ function trackCommand(t) {
   const walks = t.kind === "epic" && (t.step?.kind === "objective" || t.step?.walker) && t.step.inst === g.inst && t.step.patrols?.length && !t.step.loop?.length
     ? t.step.patrols.reduce((a, b) => !me || nearestOn(a, me) <= nearestOn(b, me) ? a : b) : null;
   const loop = circuit ? circuit.pts : walks ? walks.map((p) => [p[0], p[1]]) : [];
-  const around = () => loop.length ? ` @ ${packed(loop)}` : "";
+  const around = () => loop.length ? ` @ ${packed(loop)}${fallToken(loop)}` : "";
   let head = "", queue = [], keys = [];
   if (t.kind === "epic" && epicCode(t.step)) {
     head = `=${epicToken(t.step)} `;
@@ -297,7 +305,8 @@ function trackCommand(t) {
       const st = steps[k], prev = steps[k - 1];
       if (!st.at || st.inst !== g.inst || !epicCode(st)) break;
       const way = prev.at && app.ways.get(wayKey(st.inst, prev.at, st.at, stepWayMode(t, st)));
-      const bends = way && !way.partial ? walkable(way).points.slice(0, -1).map((p) => [p[0], p[1]]) : [];
+      const falls = lineFalls(way);
+      const bends = way && !way.partial ? walkable(way).points.slice(0, -1).map((p) => fallCopy(falls, p, [p[0], p[1]])) : [];
       queue.push({ token: `${epicToken(st)}@${packPoint(...onMap(cont, st.at))}`, key: epicKey(st), bends });
     }
   }
@@ -315,24 +324,34 @@ function trackCommand(t) {
     if (!prev?.at || continentMapOf(leg.map)?.id !== cont.id) continue;
     const lp = app.ways.get(legPathKey(leg, prev.at, r.mode ?? trackWayMode(t)));
     if (wayShort(lp)) break;
-    const pts = [[prev.at[0], prev.at[1], prev.at[2]]];
+    const pts = [[prev.at[0], prev.at[1], prev.at[2]]], falls = lineFalls(lp, prev.at);
+    fallCopy(falls, prev.at, pts[0]);
     seen?.push(wayNotes(lp));
-    for (const p of lp ? walkable(lp).points : []) pts.push([p[0], p[1], p[2]]);
+    for (const p of lp ? walkable(lp).points : []) pts.push(fallCopy(falls, p, [p[0], p[1], p[2]]));
     if (Math.hypot(pts.at(-1)[0] - leg.to[0], pts.at(-1)[1] - leg.to[1]) > 5) pts.push([leg.to[0], leg.to[1], leg.to[2]]);
     if (ride) rides.push(rideToken(ride));
     ride = null;
     rides.push({ pts });
   }
   if (ride) rides.push(rideToken(ride));
+  const loopy = t.kind === "loop";
+  if (loopy) {
+    trimToFit(lead, () => true);
+    for (const x of rides) if (x.pts) trimToFit(x.pts, () => true);
+    if (circuit) trimToFit(circuit.pts, () => true, { from: 0, to: circuit.pts.length - 1, ring: true, kept: (i) => circuit.stops.has(circuit.pts[i]) });
+  }
+  const bends = () => lead.length + (circuit?.pts.length || 0) + rides.reduce((n, x) => n + (x.pts?.length || 0), 0);
+  const kept = bends();
   const packed = (pts) => packWay(cont, pts);
   const dropBend = (pts, keep) => {
     if (pts.length <= keep) return false;
     const drop = leastBend(pts);
+    if (drop < 0 && heldBend(pts[0])) return false;
     if (drop < 0) pts.shift(); else pts.splice(drop, 1);
     return true;
   };
   const endWalk = rides.length ? rides[rides.length - 1].pts : lead, goalZ = t.kind === "epic" ? t.stops?.[0]?.[2] : null;
-  const walk = (pts) => packed(pts) + (pts === endWalk ? riseToken(pts, goalZ) : "");
+  const walk = (pts) => packed(pts) + (pts === endWalk ? riseToken(pts, goalZ) : fallToken(pts));
   const rideText = () => rides.map((x) => ` ${x.token ?? walk(x.pts)}`).join("");
   const shared = sharedStepIndex(t);
   if (shared >= 0) {
@@ -341,7 +360,7 @@ function trackCommand(t) {
     t.lastPacked = app.shared.epic.steps.slice(shared).map((s) => `${sharedCode(s)}|${s.text}`);
     return short().length <= CHAT_MAX ? short() : null;
   }
-  const tail = () => queue.length ? ` ${queue.map((q) => q.token + (q.bends?.length ? ` ${packed(q.bends)}` : "")).join(" ")}` : "";
+  const tail = () => queue.length ? ` ${queue.map((q) => q.token + (q.bends?.length ? ` ${packed(q.bends)}${fallToken(q.bends)}` : "")).join(" ")}` : "";
   const mobs = t.kind === "loop" && t.what !== "gather" ? [...(t.mobs || [])] : [];
   const mobText = () => mobs.length ? ` !${mobs.map(lineWord).join(";")}` : "";
   for (let k = 0; seen && circuit && k < t.stops.length; k++) {
@@ -351,13 +370,16 @@ function trackCommand(t) {
   const forms = carefulForms(seen ? carefulPick(seen.flat()) : []);
   let said = 0;
   const careText = () => carefulToken(forms[said]);
-  const named = () => (reach ? word("page.commands.close-to", { name }) : name);
+  const bare = loopy && (app.status?.nums?.lineFormat || 0) >= LOOP_BARE_FORMAT;
+  const named = () => (bare ? "" : reach ? word("page.commands.close-to", { name }) : name);
   const kindText = loopToken(t);
-  const line = () => loop.length && t.kind !== "epic" ? `/ioa ${style.verb} ${cont.id}${kindText} ${walk(lead)}${rideText()}${around()}${mobText()}${careText()} ${named()}`
+  const line = () => loop.length && t.kind !== "epic" ? `/ioa ${style.verb} ${cont.id}${kindText} ${walk(lead)}${rideText()}${around()}${mobText()}${careText()}${named() && ` ${named()}`}`
     : lead.length > 1 || head || rides.length || loop.length ? `/ioa ${style.verb} ${cont.id}${kindText} ${head}${walk(lead)}${rideText()}${around()}${tail()}${takes}${mobText()} ${named()}`
-    : `/ioa ${style.verb} ${cont.id}${kindText} ${pct(lead[0]).replace(",", " ")} ${named()}`;
+    : `/ioa ${style.verb} ${cont.id}${kindText} ${pct(lead[0]).replace(",", " ")}${named() && ` ${named()}`}`;
+  if (whole) return line();
   const dropWay = (q) => {
     while (line().length > CHAT_MAX && q.bends.length && (q.bends.length > 1 ? dropBend(q.bends, 1) : q.bends.pop())) {   }
+    if (line().length > CHAT_MAX && q.bends.some(heldBend)) q.bends.length = 0;
   };
   while (line().length > CHAT_MAX && queue.length > 6) queue.pop();
   for (let k = queue.length - 1; k >= 1 && line().length > CHAT_MAX; k--) dropWay(queue[k]);
@@ -379,7 +401,9 @@ function trackCommand(t) {
   while (line().length > CHAT_MAX && said < forms.length - 1) said++;
   while (line().length > CHAT_MAX && dropBend(lead, 1)) {   }
   t.lastPacked = [...keys, ...queue.map((q) => q.key)];
-  return line().length <= CHAT_MAX ? line() : null;
+  if (line().length > CHAT_MAX) return null;
+  if (loopy && bends() < kept) goCut = { line: line(), said: word("page.commands.cut.loop") };
+  return line();
 }
 
 const EPIC_CODE = { pickup: "P", objective: "O", turnin: "T", dungeon: "D", errand: "S" };

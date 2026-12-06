@@ -3,13 +3,14 @@
 ## Title: The Index of Azeroth
 ## Notes: Dungeon journal and guide arrow, and the feed for the local web page (a pixel strip in the top left corner).
 ## Author: IndexCase
-## Version: 0.1.19-alpha
+## Version: 0.1.20-alpha
 ## SavedVariables: IndexOfAzerothDB
 ## SavedVariablesPerCharacter: IndexOfAzerothCharDB
 ## IconTexture: Interface\AddOns\IndexOfAzeroth\Media\icon
 Words.lua
 Strip.lua
 Geo.lua
+Media\Style.lua
 UI.lua
 Rules.lua
 QuipLines.lua

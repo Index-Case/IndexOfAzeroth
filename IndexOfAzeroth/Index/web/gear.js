@@ -33,6 +33,7 @@ function loadStatWeights(again) {
     renderJournal();
     renderRolls(true);
     if (app.drawer === "alts") renderDrawer();
+    if (market.view === "upgrades") renderMarketFound();
   }, () => renderJournal());
 }
 const LEVELING_TREE = { 1: 1, 2: 3, 3: 1, 4: 2, 5: 3, 7: 2, 8: 3, 9: 1, 11: 2 };
@@ -56,7 +57,8 @@ function loadGear() {
   if (!gear.data) getJson("/api/gear")?.then((j) => { gear.data = j; renderJournal(); }, () => renderJournal());
 }
 const upsSig = (kind) => JSON.stringify([kind, app.state?.level || 0, app.status?.classId || 0,
-  [1, 2, 3].map((t) => app.status?.nums?.[`tree${t}Points`] || 0), app.equipped || null]);
+  [1, 2, 3].map((t) => app.status?.nums?.[`tree${t}Points`] || 0), app.equipped || null,
+  statWeights.data?.you?.name || "", statWeights.data?.you?.row || []]);
 function loadUps() {
   const kind = jr.kind, sig = upsSig(kind);
   if (gear.ups[kind]?.sig === sig) return;
@@ -91,8 +93,10 @@ function myRole() {
   return (app.group?.members || []).find((m) => m.me)?.role || null;
 }
 function specInfo() {
-  const cls = app.status?.classId, s = specsFor(cls, spec() || LEVELING_TREE[cls], myRole())[0];
-  const you = statWeights.data?.you, w = s && you && you.cls === cls && you.name === s.name ? you.w : specSet(s, app.state?.level).w;
+  const cls = app.status?.classId, you = statWeights.data?.you;
+  if (you?.picked && you.cls === cls) return { name: you.name, w: you.w, leveling: false, set: setOf(app.state?.level), picked: you.played };
+  const s = specsFor(cls, spec() || LEVELING_TREE[cls], myRole())[0];
+  const w = s && you && you.cls === cls && you.name === s.name ? you.w : specSet(s, app.state?.level).w;
   return { name: s?.name || "", w: w || {}, leveling: !spec(), set: setOf(app.state?.level) };
 }
 const SET_60 = 60;
@@ -106,19 +110,25 @@ const PRIO_WORDS = wordsOf("page.stats.long");
 const PER_BUDGET = { ap: 2, rap: 2.5, fap: 2.5, sp: 1.17, heal: 2.2, spfire: 1.4, spfrost: 1.4, sparcane: 1.4, spshadow: 1.4,
   spnature: 1.4, spholy: 1.4, hit: 0.1, spellhit: 0.1, crit: 0.071, spellcrit: 0.071, haste: 0.1, spellhaste: 0.1, expertise: 0.1, dodge: 0.083, parry: 0.05, block: 0.2,
   def: 0.83, blockvalue: 1.5, mp5: 0.4, hp5: 0.33, armor: 10, resist: 0.25, dps: 0.2, ohdps: 0.2, rdps: 0.2, wdps: 0.2 };
-function priorityText() {
-  const { name, w, leveling, set } = specInfo();
+const statRow = (w) => Object.keys(w).filter((k) => !WEAPON_DAMAGE.has(k))
+  .sort((a, b) => perBudget(w, b) - perBudget(w, a) || (a < b ? -1 : a > b ? 1 : 0));
+function prioLine() {
+  const { name, w, leveling, picked } = specInfo(), you = statWeights.data?.you;
   if (!name) return "";
-  const order = Object.entries(w).filter(([k]) => k !== "ohdps").map(([k, v]) => [k, v * (PER_BUDGET[k] ?? 1)])
-    .sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const row = (you?.name === name && you.row) || statRow(w);
+  const who = { who: specLabel(), order: row.slice(0, 6).map((k) => PRIO_WORDS[k] || k).join(" > "), after: SPEC_AFTER, played: picked };
+  return picked ? word("page.gear.verdicts.prio.picked", who) : leveling ? word("page.gear.verdicts.prio.leveling", who) : word("page.gear.verdicts.prio", who);
+}
+function priorityText() {
+  const { name, set } = specInfo(), line = prioLine(), you = statWeights.data?.you;
+  if (!line) return "";
+  const w = (you?.name === name && you.base) || specInfo().w;
   const cls = String(app.status?.classId), pawn = new Map();
   for (const f of statWeights.data.fixes || []) if (f.class === cls && f.spec === name && f.set === set && !pawn.has(f.stat)) pawn.set(f.stat, f.pawn);
   const fixed = [...pawn].filter(([k, was]) => (w[k] ?? 0) !== was)
     .map(([k, was]) => word("page.gear.verdicts.prio.fix", { stat: PRIO_WORDS[k] || k, ours: w[k] ?? 0, pawn: was }));
-  const who = { who: specLabel(), order: order.map(([k]) => PRIO_WORDS[k] || k).join(" > "), after: SPEC_AFTER };
   const source = { source: statWeights.data.source || "Pawn", fixes: fixed.join(", ") };
-  return [leveling ? word("page.gear.verdicts.prio.leveling", who) : word("page.gear.verdicts.prio", who),
-    fixed.length ? word("page.gear.verdicts.prio.source.fixed", source) : word("page.gear.verdicts.prio.source", source)].join(" ");
+  return [line, fixed.length ? word("page.gear.verdicts.prio.source.fixed", source) : word("page.gear.verdicts.prio.source", source)].join(" ");
 }
 
 function gearScore(it, w = weights()) {
@@ -273,7 +283,7 @@ function gearHtml() {
   const prio = statWeights.data ? esc(priorityText()) : askNote("statweights", { what: word("page.gear.upgrades.asked.weights"), again: gearAgain });
   const top = `<div class="j-top"><div><h2>${word("page.gear.upgrades.title")} ${helpButton("nextup")}</h2>
       <p class="muted">${raid ? word("page.gear.upgrades.about.raid") : word("page.gear.upgrades.about.dungeon")}</p>
-      ${prio ? `<p class="g-prio">${prio}</p>` : ""}</div>
+      <div class="g-weigh">${prio ? `<p class="g-prio">${prio}</p>` : ""}${statOrderKeyHtml()}</div></div>
     <div class="j-tabs">${KIND_TABS.filter(([k]) => GEAR_KINDS.includes(k)).map(kindKey).join("")}</div></div>`;
   if (!gear.data) return `${top}<p class="muted">${askNote("/api/gear", { what: word("page.gear.upgrades.asked.gear"), again: gearAgain })}</p>`;
   const ups = gear.ups[jr.kind]?.data;
@@ -287,6 +297,12 @@ function gearHtml() {
   return `${top}${none}${planHtml(ups.runs, number)}<div class="g-list j-single">${rows}</div>`;
 }
 
+const LEVEL_UP_ARROW = `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M6 .5 11.5 6.5H8V11.5H4V6.5H.5Z"/></svg>`;
+function levelUpMark(up, level) {
+  if (!(up > 0)) return "";
+  const tip = up > 1 ? word("page.items.up.need.more", { n: up }) : word("page.items.up.need.one", { level });
+  return `<span class="level-up" title="${esc(tip)}" aria-label="${esc(tip)}">${LEVEL_UP_ARROW}${up > 1 ? `<b>${up}</b>` : ""}</span>`;
+}
 function slotHtml({ slot, items }, rank) {
   const label = GEAR_SLOTS.find(([s]) => s === slot)[1];
   const wornSlot = items[0]?.slot || slot;
@@ -328,7 +344,7 @@ function gearRow(r, runnerUp, whyKey) {
   const stats = oneHit(Object.entries(it.st || {}).filter(([k]) => w[k] && k !== "armor").map(([k, v]) => [k, v, 0]))
     .map(([k, v]) => statWords(k, v)).join(", ");
   const cmp = worn !== undefined ? compareGear({ ...it, st: inSlot(it.st, r.slot) }, worn) : null;
-  const warn = wearAt ? `<span class="fit red">${SKULL} ${word("page.gear.upgrades.worn-from", { level: wearAt })}</span>` : "";
+  const warn = wearAt ? `<span class="fit red">${levelUpMark(r.up, wearAt)} ${word("page.gear.upgrades.worn-from", { level: wearAt })}</span>` : "";
   const open = gear.why.has(whyKey);
   const over = worn && { gain: esc(gainText(it, worn)), item: itemNamed(worn.n, wornId, worn.n) };
   const details = `${esc(it.kind && it.kind !== it.slot ? `${it.slot}, ${it.kind}` : it.slot || "")}, ${word("page.gear.upgrades.item-level", { il: it.il })}${

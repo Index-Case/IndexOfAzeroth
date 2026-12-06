@@ -1,12 +1,27 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, n, total
+# placeholders: name, n, total, yards, health, spell, form, now, left
 
 careful = Careful
 danger = Mobs that would attack you
 danger.reach = This stretch passes within their reach
-tricky.climb = A steep climb that seems like it can be done.
-tricky.drop = A drop that seems like it can be taken.
+risk.jump = Jump off here
+risk.jump.dare = Jump off here if you dare
+risk.cast = Cast {spell}, then jump off here
+risk.shift = Shift into {form}, then jump off here
+risk.hurt = The drop is {yards} yards and costs you about {health}% of your health.
+risk.dare = The drop is {yards} yards and costs you about {health}% of your health, more than half of it.
+risk.now = At your health now, {now}%, the jump leaves you about {left}%.
+risk.now.dead = At your health now, {now}%, the jump would kill you.
+risk.guess = At your health now, about {now}% by the Index's estimate, the jump leaves you about {left}%.
+risk.guess.dead = At your health now, about {now}% by the Index's estimate, the jump would kill you.
+risk.free = The drop is {yards} yards and doesn't hurt you.
+risk.guard = The drop is {yards} yards. {spell} keeps the fall from hurting you.
+risk.safe = The drop is {yards} yards. {spell} softens the fall, so it costs you about {health}% of your health.
+risk.drop.some = This drop may cost you some of your health.
+risk.climb = Climb here
+risk.climb.how = The ground here is steep, but you can make it up.
 easy = {name}, the easy way
+dare = {name}, the jump
 stop = Stop {n}
 stop.of = Stop {n} of {total}
 stop.last = Stop {n} of {total}, the last

@@ -2077,20 +2077,20 @@ class Relief {
       }
     });
     if (clear) clipBox(ctx, box, () => ctx.drawImage(g.canvas, 0, 0, w, h));
-    this.nightOn(ctx, w, h, box);
+    this.nightOn(ctx, w, h, box, cut);
     if (this.timed) this.drawMs = +(this.now() - t0).toFixed(2);
   }
 
-  coresOn(ctx, w, h, beside = []) {
-    this.parted(ctx, 1, beside.length ? (g, k) => { g.rect(-1e6, -1e6, 2e6, 2e6); beside.forEach((b) => b.part(g, k)); } : null, () => this.coresLaid(ctx, w, h));
-    for (const b of beside) this.parted(ctx, 1, b.part, () => b.light.coresLaid(ctx, w, h));
+  coresOn(ctx, w, h, beside = [], cut = null) {
+    this.parted(ctx, 1, beside.length ? (g, k) => { g.rect(-1e6, -1e6, 2e6, 2e6); beside.forEach((b) => b.part(g, k)); } : null, () => this.coresLaid(ctx, w, h, cut));
+    for (const b of beside) this.parted(ctx, 1, b.part, () => b.light.coresLaid(ctx, w, h, cut));
   }
 
-  coresLaid(ctx, w, h) {
+  coresLaid(ctx, w, h, cut = null) {
     if (!this.cored || !this.cores) return;
     const op = ctx.globalCompositeOperation;
     ctx.globalCompositeOperation = "lighter";
-    ctx.drawImage(this.cores, 0, 0, w, h);
+    ctx.drawImage(cut ? cut(this.cores) : this.cores, 0, 0, w, h);
     ctx.globalCompositeOperation = op;
   }
 
@@ -2131,7 +2131,7 @@ class Relief {
     return c;
   }
 
-  nightOn(ctx, w, h, box = null) {
+  nightOn(ctx, w, h, box = null, cut = null) {
     const n = this.night, id = n && n.mix > 0 ? this.nightFilter(n.mix) : null;
     if (!id) return;
     const g = this.copyOf(ctx, "night", `url(#${id})`, box), pool = n.pool, k = g.canvas.width / w;
@@ -2152,7 +2152,7 @@ class Relief {
         g.globalCompositeOperation = "source-over";
       });
     }
-    clipBox(ctx, box, () => ctx.drawImage(g.canvas, 0, 0, w, h));
+    clipBox(ctx, box, () => ctx.drawImage(cut ? cut(g.canvas) : g.canvas, 0, 0, w, h));
   }
 
   copyOf(ctx, name, filter = "none", box = null) {

@@ -22,9 +22,11 @@ function shownLoopLook(t) {
   const own = loopLook(t), g = app.gameLoop, p = app.pendingGuides?.loop;
   if (!g?.look || g.kind !== LOOP_VERB_KIND[own]) return own;
   const mine = p && p.page === pageId() && p.check != null && app.gameChecks?.loop != null;
-  const runs = mine ? app.gameChecks.loop === p.check : sameGuideName(g.name, t.name);
+  const runs = mine ? [p.check, p.pasteCheck].includes(app.gameChecks.loop) : sameLoopName(t, g.name);
   return runs ? g.look : own;
 }
+const loopGameName = (t) => wordsOf("both.loops")[loopLook(t)];
+const sameLoopName = (t, name) => sameGuideName(t?.name, name) || sameGuideName(loopGameName(t), name);
 const LOOP_VERB = { grind: "g", gather: "h", skin: "k" }, LOOP_STYLES = {};
 function trackStyle(kind, t) {
   if (kind === "epic" && isCraft(t?.key)) return TRACK_STYLE.craft;
@@ -48,7 +50,8 @@ function saveTrack(kind) {
                                                                                          questColours: t.questColours, dungeonsOut: t.dungeonsOut }));
     else localStorage.setItem(trackStore(kind), JSON.stringify({ what: t.what, name: t.name, sub: t.sub, inst: t.inst, stops: t.stops, at: t.at, lap: t.lap,
                                                                 layer: t.layer, types: t.types, glass: t.glass, zone: t.zone, daredevil: t.daredevil,
-                                                                zones: t.zones, all: t.all, mobs: t.mobs, ids: t.ids, spots: t.spots }));
+                                                                zones: t.zones, all: t.all, mobs: t.mobs, ids: t.ids, spots: t.spots,
+                                                                reach: t.reach, swept: t.swept }));
   } catch (e) {   }
 }
 
@@ -103,7 +106,7 @@ function stopTrack(kind, quiet) {
   const there = kind === "loop" && endGuideThere(t);
   if (kind === "loop" && t && !quiet) {
     app.endedHere.loop = { name: t.name || trackLabel(kind, t), verb: trackStyle(kind, t).verb,
-                           check: pending && pending.page === pageId() ? pending.check : null };
+                           ...(pending && pending.page === pageId() ? { check: pending.check, pasteCheck: pending.pasteCheck } : { check: null }) };
   }
   const epic = kind === "epic" && !!t;
   if (epic) {
@@ -188,7 +191,10 @@ function loopCircuit(t, from = 0) {
     pts.push(stop);
     stops.add(stop);
     const way = app.ways.get(wayKey(t.inst, a, b, loopMode(t)));
-    if (walkedWay(way)) for (const p of way.points.slice(0, -1)) pts.push([p[0], p[1]]);
+    if (!walkedWay(way)) continue;
+    const falls = lineFalls(way, a);
+    fallCopy(falls, a, stop);
+    for (const p of way.points.slice(0, -1)) pts.push(fallCopy(falls, p, [p[0], p[1]]));
   }
   return { pts, stops };
 }
@@ -198,7 +204,7 @@ function nearestOn(route, me) {
   return best;
 }
 function dropLoopBend(circuit) {
-  const pts = circuit.pts, drop = leastBend(pts, { from: 0, to: pts.length - 1, ring: true, kept: (i) => circuit.stops.has(pts[i]) });
+  const pts = circuit.pts, drop = leastBend(pts, { from: 0, to: pts.length - 1, ring: true, far: true, kept: (i) => circuit.stops.has(pts[i]) });
   if (drop < 0) return false;
   pts.splice(drop, 1);
   return true;
@@ -418,7 +424,7 @@ function copyTrack(t, heldAt = Date.now()) {
   renderTracks();
 }
 function trackCopied(t, cmd, lead, plan = null) {
-  copyText(cmd, lead, true, plan);
+  copyText(cmd, lead, trackCommand(t, { whole: true }) || true, plan);
   t.copiedPacked = t.lastPacked;
   t.copiedInst = playerWorld()?.inst;
   t.copyWhenReady = t.copyPending = t.planReady = false;
@@ -487,9 +493,12 @@ function planWayPath(t, me, g) {
   const pts = [...bends, s.at].map((p) => (p[2] != null ? [p[0], p[1], p[2]] : [p[0], p[1]]));
   const red = s.reds?.[name], marks = s.marks?.[name];
   const indoor = (marks?.cov || []).map((k) => k - 2).filter((i) => i >= 0), sides = marks?.sd ? marks.sd.slice(1) : null;
+  const falls = (s.falls?.[name] || []).map((m) => ({ top: m[0] - 2, end: m[0] - 1, yards: m[1], health: m[2], spell: m[3],
+    kind: PLAN_FALL_KINDS[m[4]] || "hurt", spellName: m[5] || "", icon: m[6] || null }));
   return { points: pts.slice(1), from: pts[0].slice(0, 2), key: `plan|${t.inst}|${JSON.stringify(pts)}`, plan: true, indoor,
-    ...(sides ? { sides } : {}), ...(red ? { danger: red.danger, dangerNotes: red.dangerNotes } : {}) };
+    ...(sides ? { sides } : {}), ...(falls.length ? { falls } : {}), ...(red ? { danger: red.danger, dangerNotes: red.dangerNotes } : {}) };
 }
+const PLAN_FALL_KINDS = { g: "guard", s: "safe", h: "hurt", d: "dare" };
 function stepWay(t) {
   const s = t.step, bends = gameWay(s.ways, s.planStep);
   const way = bends?.length ? bends : t.path ? walkable(t.path).points : [];
@@ -578,6 +587,12 @@ function drawTrack(t, style, s, size, scale) {
       });
       drawLoopRound(line, style.color);
     }
+    t.swept?.forEach((p) => {
+      const at = screen(p);
+      if (!at) return;
+      drawRingMarker(at[0], at[1], { r: 4, fill: tint("black", 0.6), ring: style.color });
+      noteMark(at[0], at[1], { name: t.name, sub: word("page.layers.sweep.spot"), cat: "loopstop", label: word("page.layers.sweep.spot.label") });
+    });
     t.stops.forEach((p, k) => {
       const at = screen(p);
       if (!at) return;
@@ -662,6 +677,10 @@ function drawTrackMark(t, style, at) {
     font: `12px ${MARK_FONT}` });
   noteMark(tx, ty, trackMarkTip(t));
 }
+function sweepZoomHtml(t) {
+  const now = trackRing.tracking;
+  return now?.radius && !now.indoors && now.radius < t.reach ? `<div class="guide-line sweep-zoom">${esc(word("page.layers.sweep.zoomed"))}</div>` : "";
+}
 function loopStopTip(t, k) {
   const of = `Stop ${k + 1} of ${t.stops.length}`;
   return t.kind === "epic" ? { name: t.step?.text || t.name, sub: `${of} round the camp`, cat: "loopstop", label: "The quest epic's camp" }
@@ -741,7 +760,8 @@ function trackPanelHtml(kind, t, legRow) {
       : none ? `<div class="guide-line muted">The Index has no route there from here</div>${routeNotes}`
       : `${legsLine}${routeNotes}${legRow}
         <div class="guide-cmd"><button data-track-guide title="This starts the Navigation Guide to this loop. The guide shows the route there by flight, boat or airship on the map, in its panel and for the in-game arrow">Guide me</button></div>`;
-    return `${head}<div class="guide-name">${esc(t.name)}</div>${workingHtml("loop")}<div class="guide-line">${lineHtml(t.sub || "")}</div>
+    const sweep = t.reach && t.swept?.length ? `<div class="guide-line">${esc(word("page.layers.sweep", { yards: Math.round(t.reach) }))}</div>${sweepZoomHtml(t)}` : "";
+    return `${head}<div class="guide-name">${esc(t.name)}</div>${workingHtml("loop")}<div class="guide-line">${lineHtml(t.sub || "")}</div>${sweep}
       ${guided ? "" : `<div class="guide-line">Stop ${t.at + 1} of ${t.stops.length}, lap ${t.lap || 1}. The loop goes round until you stop it${where ? ` | ${esc(where)}` : ""}</div>
         ${notes}${loopCutOff(t)}`}
       ${loopWaysHtml(t, guided)}${way}`;
@@ -841,6 +861,7 @@ function renderTracks() {
       else if (glass.phase !== "off") glassStop();
     }
   }
+  renderPlanRest();
   drawQuestText();
   frameNow();
   const chip = $("epic-mode"), e = app.tracks.epic;
@@ -918,6 +939,11 @@ function trackPanelClicked(e) {
   if (fold) return toggleFold(fold.dataset.foldKey, fold);
   const offer = e.target.closest("button[data-epic-offer]");
   if (offer) return laterOffer(offer.dataset.epicOffer);
+  const back = e.target.closest("button[data-later-back]");
+  if (back) return takeBack(back.dataset.laterBack);
+  const camp = e.target.closest("button[data-speed-grind]");
+  if (camp) return searchCamp(false, [+camp.dataset.speedGrind]);
+  if (e.target.closest("button[data-speed-epic]")) return startSpeed();
   const unpark = e.target.closest("button[data-epic-unpark]");
   if (unpark) {
     return copyText(unparkLine(unpark.dataset.epicUnpark),

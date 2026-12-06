@@ -5,6 +5,7 @@ import director_rules as rules
 import legacynodes
 from gamedata import WARNING_TODO
 from layers import npc_side, sells, serving
+import plansteps
 from plansteps import FAR, TIE, cheapest, gap, spot, tie_to, timed_runs
 from ticks import need_met
 import stepwords
@@ -238,6 +239,9 @@ def shows_done(step, me):
     level = me.get("level") or 1
     if what == "wall":
         return declared is True or (declared is None and need.get("level") is not None and level >= need["level"])
+    if what == plansteps.DROP:
+        log = me.get("log")
+        return None if log is None else need.get(plansteps.DROP) not in set(log)
     if what == "bind":
         bind, here = need.get("bind"), me.get("bind") or None
         return here is not None and (here in bind if isinstance(bind, list) else bind is not None and here == bind)

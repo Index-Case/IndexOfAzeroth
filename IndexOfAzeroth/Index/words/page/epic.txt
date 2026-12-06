@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, epic, running, step, why, verb, n, of, id, npc, chips, names, level, when, note, layer, key, list, m, h, way, pct, text, quest, boss, dungeon, opener
+# placeholders: name, epic, running, step, why, verb, n, of, id, npc, chips, names, level, when, note, layer, key, list, m, h, way, pct, text, quest, boss, dungeon, opener, items, item, place
 
 closed.dismiss = Dismiss
 closed.dismiss.tip = This takes the closed epic's box off the page. It can be brought back from the Dismissed menu.
@@ -70,6 +70,10 @@ doorcheck.missing = {quest} is not in your log yet.
 doorcheck.inside = {n} more are given inside.
 doorcheck.inside.one = One more is given inside.
 doorcheck.unnamed = One quest
+doorcheck.have = You have {items}.
+doorcheck.get = Get {item} in {place}.
+doorcheck.getnpc = Get {item} from {npc} in {place}.
+doorcheck.lacking = You don't have {item} yet.
 quest.id = quest {id}
 turnin = Turn in {name}
 turnin.npc = Turn in {name} to {npc}
@@ -97,6 +101,7 @@ level.min = Level {level} in about {m} min
 level.hours = Level {level} in about {h} h {m} min
 
 grind = Grind to level {level} {when}
+grind.at = Grind to level {level} at {name} in {place} {when}
 grind.now = now, the next quests open there
 grind.after = after the next {n} steps
 grind.after.one = after the next {n} step
@@ -105,12 +110,19 @@ then = (then {step})
 chains = The next quests in these chains: {names}
 chains.start = Start these quests as an epic
 
+speed.grind.tip = Finds the best camp for the character's level in {place} and a loop round the camp
+speed.reached = You reached level {level}, the end of this plan.
+speed.next = The next plan runs to level {level}, where you gain {names}.
+speed.next.plain = The next plan runs to level {level}.
+
 fold.list.tip = Expands or collapses this list
 fold.note.tip = Expands or collapses the rest of this note
 notes = Left out of the plan
 notes.not = Not planned yet: {note}
 notes.hidden = Hidden by you: {note}
 later = Later
+later.back = Take back
+later.back.tip = Takes this quest back into the plan and plans the epic again from the character's spot
 later.grind.tip = Finds the best camp for the character's level in the area in view and a loop round the camp
 later.zones = Zone epic
 later.zones.tip = Shows every zone with quests for the character. Click a zone to plan all of its quests as one epic

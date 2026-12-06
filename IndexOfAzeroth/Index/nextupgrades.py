@@ -11,6 +11,8 @@ from questplan import WALK_MARGIN
 
 LEVELS_AHEAD = 2
 JOURNAL_AHEAD = MAX_LEVEL
+READY_SHARE = 0.1
+AHEAD_MOST = 3
 PER_SLOT = 10
 OTHER_CONTINENT = 15.0
 FAR_MINUTES = 10.0
@@ -81,11 +83,25 @@ def wearable(it, level, profs, ahead=LEVELS_AHEAD):
     return need <= have + CRAFT_AHEAD
 
 
-def upgrade(it, me, profs, ahead=LEVELS_AHEAD):
+def upgrade(it, me, profs, ahead=LEVELS_AHEAD, ready=None):
     if not it or not it.get("inv") or not wearable(it, me["level"], profs, ahead):
         return None
-    v = upgrades.verdict(it, {**me, "level": max(me["level"] + LEVELS_AHEAD, it.get("rl") or 0)})
+    at = me["level"] + LEVELS_AHEAD if ready is None else ready
+    v = upgrades.verdict(it, {**me, "level": max(at, it.get("rl") or 0)})
     return v if v["up"] and v["u"]["use"] == "yes" and not v["u"].get("lower") and v["cmp"] else None
+
+
+def usable_level(level, xp, need=None, cap=MAX_LEVEL):
+    need = need or xp_table().get(level) or 0
+    return level + 1 if xp is not None and need and level < cap and (need - xp) / need < READY_SHARE else level
+
+
+def clear_margin(worth_of, best):
+    return worth_of >= best + max(upgrades.CLEAR_MIN, best * upgrades.CLEAR_OF)
+
+
+def good_price(got):
+    return all(w["price"] <= w["typical"] for w in got if w["kind"] == "auction" and w.get("price") and w.get("typical"))
 
 
 
@@ -185,7 +201,7 @@ def ways(src, plan, here, gold, level, ahead=LEVELS_AHEAD):
     ah, house = src["auction"], src.get("auctioneer")
     if ah and ah.get("value") and house:
         go("auction", price_minutes(ah["value"], gold), yards_minutes(house.get("yards") or 0), house.get("zone"),
-           auctioneer=house["name"], price=ah["value"])
+           auctioneer=house["name"], price=ah["value"], typical=ah.get("median"))
     for d in src["grind"]:
         p = (d.get("kill") or 0) + (d.get("skin") or 0)
         if p > 0:
@@ -242,9 +258,10 @@ def where_to_run(slots):
 
 def pass_over(look, me, gold, tips, listed=(), table=None, kind=None):
     if me.get("worn") is None:
-        return {"known": False, "slots": [], **({"runs": []} if kind else {})}
+        return {"known": False, "slots": [], **({"runs": []} if kind else {"apart": []})}
     level, profs = me["level"], (look.me.get("state") or {}).get("profs")
-    ahead = JOURNAL_AHEAD if kind else LEVELS_AHEAD
+    ahead = JOURNAL_AHEAD if kind else AHEAD_MOST
+    ready = None if kind else usable_level(level, me.get("xp"), me.get("xpMax"))
     table = gamedata.client_table("items.json", "items")[1] if table is None else table
     life = ahead_for(look, me, tips, table)
     picks = {}
@@ -253,7 +270,7 @@ def pass_over(look, me, gold, tips, listed=(), table=None, kind=None):
         if not row or row[3] or (row[gamedata.ITEM_REQUIRED] if len(row) > gamedata.ITEM_REQUIRED else 0) > level + ahead:
             continue
         it = tips.stats(item)
-        v = upgrade(it, me, profs, ahead)
+        v = upgrade(it, me, profs, ahead, ready)
         if not v:
             continue
         got = [w for w in ways(look.sources(item, runs_only=bool(kind)), look.plan, look.me.get("here"), gold, level, ahead)
@@ -276,23 +293,28 @@ def pass_over(look, me, gold, tips, listed=(), table=None, kind=None):
             {"item": item, "slot": v["slot"], "tag": v["tag"], "kind": v["cmp"]["kind"], "worth": round(w, 4), "minutes": round(minutes, 1),
              "rank": round(rank(w, minutes), 6), "way": best, "from": it["rl"] if later else None, "beyond": beyond,
              "until": until if until < life.cap else None, "wear": round(share, 3), "also": len(got) - 1,
-             "sure": sure_runs})
-    slots = []
+             "sure": sure_runs, "up": later, "apart": ready is not None and level + later > ready, "good": good_price(got)})
+    slots, apart = [], []
     for slot in SLOT_ORDER:
-        rows = sorted(picks.get(slot, ()), key=row_order)[:PER_SLOT]
+        rows = picks.get(slot, ())
+        best = max((r["worth"] for r in rows if not r["apart"]), default=0.0)
+        far = sorted((r for r in rows if r["apart"] and r["good"] and clear_margin(r["worth"], best)), key=row_order)[:PER_SLOT]
+        rows = sorted((r for r in rows if not r["apart"]), key=row_order)[:PER_SLOT]
         if rows:
             slots.append({"slot": slot, "items": rows})
+        if far:
+            apart.append({"slot": slot, "items": far})
     if kind:
         slots.sort(key=lambda s: row_order(s["items"][0]))
-    shown = [r["item"] for s in slots for r in s["items"]]
+    shown = [r["item"] for s in slots + apart for r in s["items"]]
     infos, ah = gamedata.item_infos(shown), ({} if kind else look.auction(shown))
-    for s in slots:
+    for s in slots + apart:
         for r in s["items"]:
             info = infos.get(str(r["item"])) or {}
             r.update(name=info.get("n"), q=info.get("q"), icon=info.get("icon"), ah=ah.get(str(r["item"])),
                      iconStored=market.icon_stored(info["icon"]) if info.get("icon") else False,
                      keys=None if kind else look.keys(r["item"], ah.get(str(r["item"])) or {}))
-    return {"known": True, "slots": slots, **({"runs": where_to_run(slots)} if kind else {})}
+    return {"known": True, "slots": slots, **({"runs": where_to_run(slots)} if kind else {"apart": apart})}
 
 
 def answer(hub, kind=None):

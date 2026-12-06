@@ -269,7 +269,6 @@ function ns.EncodeKills()
   return w.bytes
 end
 
-local GATHER_SPELLS = { ["Mining"] = true, ["Herb Gathering"] = true }
 local GATHER_KEEP = 20 * 60
 local MAX_GATHERS = 30
 local GATHERS_PER_FRAME = 6
@@ -278,8 +277,7 @@ local casting = {}
 local started, gatherOffset = 0, 0
 
 local function Gathering(spell)
-  local name = Call(C_Spell and C_Spell.GetSpellName, spell)
-  return type(name) == "string" and (GATHER_SPELLS[name] or name:find("^Opening") ~= nil)
+  return ns.GatherCasts ~= nil and ns.GatherCasts[spell] == true
 end
 
 ns.On({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }, function(event, _, a, b, c)

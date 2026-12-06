@@ -6,6 +6,7 @@ no-way = (no route worked out yet)
 cut.stops = A chat line holds only the first {kept} of the guide's {of} stops. Copy the guide again at stop {kept} for the rest
 cut.stop = A chat line holds only the first of the guide's {of} stops. Copy the guide again at that stop for the rest
 cut.route = A chat line holds the route only as far as {upto}. Copy the guide again at {upto} for the rest
+cut.loop = The pasted line cuts corners on the far side of the loop. A /reload in game loads the loop with every bend of its way
 copied = Copied
 paste = Paste the line into the game's chat box. Press Enter, Ctrl+V and Enter again
 older = The addon in game is older than this line. Type /reload in game first, then paste the line into the chat box

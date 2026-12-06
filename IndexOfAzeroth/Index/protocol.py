@@ -225,7 +225,8 @@ STATUS_STRINGS = {1: "bind", 2: "repName", 3: "petLoyalty", 4: "ammoName", 5: "d
 STATUS_WARNINGS = {1: "ammo", 2: "petUnhappy", 3: "shards", 4: "mhPoison", 5: "ohPoison", 6: "poisons", 7: "water",
                    8: "ankh", 9: "earthTotem", 10: "fireTotem", 11: "waterTotem", 12: "airTotem", 13: "durability"}
 WARNING_QUIET = 4
-CLASSES = {1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 7: "Shaman", 8: "Mage",
+SKILL_ACTIVE = 1
+CLASSES ={1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 7: "Shaman", 8: "Mage",
            9: "Warlock", 11: "Druid"}
 
 
@@ -751,8 +752,8 @@ CHORE_THINGS = {1: "water", 2: "ammo", 3: "ankh", 4: "camp"}
 def chore_thing(flags):
     return (flags & 3) | (flags & 64) >> 4
 
-DIRECTOR_SLIDES = {1: "drift", 2: "nextzone", 3: "levelup", 4: "classquest"}
-REPLAN_MODES = {1: "here", 2: "zone", 3: "class", 4: "fresh"}
+DIRECTOR_SLIDES = {1: "drift", 2: "nextzone", 3: "levelup", 4: "classquest", 5: "speednext"}
+REPLAN_MODES = {1: "here", 2: "zone", 3: "class", 4: "fresh", 5: "speed", 6: "back"}
 
 
 def parse_director(data):
@@ -1211,6 +1212,9 @@ def parse_status(data):
         if level & WARNING_QUIET:
             w["quiet"] = True
         warnings.append(w)
+    if r.at < len(r.data):
+        for skill in skills:
+            skill["active"] = bool(r.take("<B") & SKILL_ACTIVE)
     return {"classId": class_id, "className": CLASSES.get(class_id, ""), "nums": nums, "strs": strs,
             "skills": skills, "warnings": warnings}
 

@@ -26,10 +26,31 @@ local MARKS = { farm = { art = "Interface\\MoneyFrame\\UI-GoldIcon" },
                 npc = { spell = 1130, art = "Interface\\Icons\\Ability_Hunter_SniperShot" },
                 xp = { words = "XP" } }
 
+local STYLE = ns.STYLE or {}
+local BORDER_W, TILE, KEY_EDGE = 8, 128, 4
+local PAINTED = { 1, 1, 1, 1 }
+local function Backdrop(middle, edge, edgeSize, tile)
+  local inset = edge and edgeSize / 2 or nil
+  return { bgFile = middle or WHITE, tile = tile ~= nil and middle ~= nil, tileSize = tile,
+           edgeFile = edge or WHITE, edgeSize = edge and edgeSize or 1,
+           insets = inset and { left = inset, right = inset, top = inset, bottom = inset } or nil }
+end
+local PLAIN = Backdrop()
+local PANEL = Backdrop(STYLE.background, STYLE.border, BORDER_W, TILE)
+local function IsPanel(bg, edge) return bg == C.bg and edge == C.edge end
+
+local function Tint(f, bg, edge, alpha)
+  local panel, a = IsPanel(bg, edge), alpha or 1
+  local b = panel and STYLE.background and PAINTED or bg
+  local e = panel and STYLE.border and PAINTED or edge
+  f:SetBackdropColor(b[1], b[2], b[3], (b[4] or 1) * a)
+  f:SetBackdropBorderColor(e[1], e[2], e[3], (e[4] or 1) * a)
+end
+
 local function Skin(f, bg, edge)
-  f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-  f:SetBackdropColor(unpack(bg or C.panel))
-  f:SetBackdropBorderColor(unpack(edge or C.dim))
+  bg, edge = bg or C.panel, edge or C.dim
+  f:SetBackdrop(IsPanel(bg, edge) and PANEL or PLAIN)
+  Tint(f, bg, edge)
   return f
 end
 
@@ -64,21 +85,35 @@ local function Cursor()
 end
 
 local FLAT_PAD = 8
+local KEY_LOOKS = { normal = { bg = C.row, edge = C.edge }, hover = { bg = { 0.18, 0.18, 0.19, 1 }, edge = C.edge },
+                    selected = { bg = C.rowOn, edge = C.cyan } }
+for state, look in pairs(KEY_LOOKS) do
+  local middle, edge = STYLE["button_" .. state], STYLE["button_" .. state .. "_edge"]
+  look.backdrop = (middle or edge) and Backdrop(middle, edge, KEY_EDGE) or PLAIN
+  look.bgPainted, look.edgePainted = middle ~= nil, edge ~= nil
+end
+local function KeyLook(b, state)
+  local look = KEY_LOOKS[state]
+  if b.keyBackdrop ~= look.backdrop then
+    b.keyBackdrop = look.backdrop
+    b:SetBackdrop(look.backdrop)
+  end
+  b:SetBackdropColor(unpack(look.bgPainted and PAINTED or look.bg))
+  b:SetBackdropBorderColor(unpack(look.edgePainted and PAINTED or look.edge))
+end
 local function FlatButton(parent, label, width, onClick)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(width or 100, 24)
-  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
   b.label = Text(b, "GameFontNormal", C.gold, "CENTER")
   b.label:SetPoint("CENTER")
   b.label:SetText(label)
   function b:SetSelected(on)
     self.selected = on
-    self:SetBackdropColor(unpack(on and C.rowOn or C.row))
-    self:SetBackdropBorderColor(unpack(on and C.cyan or C.edge))
+    KeyLook(self, on and "selected" or "normal")
     self.label:SetTextColor(unpack(on and C.ivory or self.textColour or C.gold))
   end
   b:SetSelected(false)
-  b:SetScript("OnEnter", function(self) if not self.selected then self:SetBackdropColor(0.18, 0.18, 0.19, 1) end end)
+  b:SetScript("OnEnter", function(self) if not self.selected then KeyLook(self, "hover") end end)
   b:SetScript("OnLeave", function(self) self:SetSelected(self.selected) end)
   b:SetScript("OnClick", onClick)
   return b
@@ -733,7 +768,49 @@ local function Ask(q)
   return ask
 end
 
-ns.UI = { C = C, GUIDE = GUIDE, ColourName = ColourName, MARKS = MARKS, MarkText = MarkText, WHITE = WHITE, Skin = Skin, Panel = Panel, Box = Box,
+local AUTO_FLY_ART, AUTO_FLY_ICON = "Interface\\GossipFrame\\TaxiGossipIcon", 14
+local autoFlyMarks = {}
+local function AutoFlyHold(m, held)
+  m.wings:SetAlpha(held and 0.6 or 1)
+  for _, t in ipairs(m.pause) do t:SetShown(held) end
+end
+local function AutoFlyHeld() return ns.AutoFlyHeld ~= nil and ns.AutoFlyHeld() end
+local function AutoFlyMark(parent, colour)
+  local m = CreateFrame("Frame", nil, parent)
+  m.wings = m:CreateTexture(nil, "ARTWORK")
+  m.wings:SetSize(AUTO_FLY_ICON, AUTO_FLY_ICON)
+  m.wings:SetPoint("LEFT", m, "LEFT", 0, 0)
+  m.wings:SetTexture(AUTO_FLY_ART)
+  local back = m:CreateTexture(nil, "OVERLAY", nil, 1)
+  back:SetSize(9, 9)
+  back:SetPoint("CENTER", m.wings, "BOTTOMRIGHT", -3, 3)
+  back:SetColorTexture(0, 0, 0, 0.85)
+  m.pause = { back }
+  for _, x in ipairs({ -1.5, 1.5 }) do
+    local bar = m:CreateTexture(nil, "OVERLAY", nil, 2)
+    bar:SetSize(2, 6)
+    bar:SetPoint("CENTER", back, "CENTER", x, 0)
+    bar:SetColorTexture(C.ivory[1], C.ivory[2], C.ivory[3], 1)
+    m.pause[#m.pause + 1] = bar
+  end
+  m.words = m:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  m.words:SetPoint("LEFT", m.wings, "RIGHT", 3, 0)
+  m.words:SetTextColor(colour[1], colour[2], colour[3])
+  m.words:SetText(ns.Word("game.card.auto-fly"))
+  local wide = ns.PlainNumber(ns.Call(m.words.GetStringWidth, m.words)) or 40
+  m:SetSize(AUTO_FLY_ICON + 3 + math.ceil(wide), AUTO_FLY_ICON)
+  m:SetScript("OnShow", function(self) AutoFlyHold(self, AutoFlyHeld()) end)
+  AutoFlyHold(m, AutoFlyHeld())
+  m:Hide()
+  autoFlyMarks[#autoFlyMarks + 1] = m
+  return m
+end
+ns.On("MODIFIER_STATE_CHANGED", function()
+  local held = AutoFlyHeld()
+  for _, m in ipairs(autoFlyMarks) do AutoFlyHold(m, held) end
+end)
+
+ns.UI = { C = C, GUIDE = GUIDE, AutoFlyMark = AutoFlyMark, ColourName = ColourName, MARKS = MARKS, MarkText = MarkText, WHITE = WHITE, Skin = Skin, Tint = Tint, Panel = Panel, Box = Box,
           STOP_WORDS = STOP_WORDS, EpicLook = EpicLook, SayStop = SayStop,
           Text = Text, Colored = Colored, Cursor = Cursor,
           FlatButton = FlatButton, FLAT_PAD = FLAT_PAD, LayKeys = LayKeys, Ask = Ask, Tabs = Tabs, Rows = Rows, Cell = Cell, Chart = Chart,

@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import functools
 import math
 import re
 import statistics
@@ -6,7 +7,7 @@ import time
 import os
 
 import facts
-from facts import MAX_LEVEL, RUN_SPEED
+from facts import MAX_LEVEL, RUN_SPEED, STILL_SPEED
 from geo import MapGeometry, height_of, reach_yards, to_map
 import kept
 from serverlog import start_thread
@@ -28,12 +29,23 @@ POOL_MATCH = 5.0
 FIGHT_ABOVE = 2
 
 
-AMMO_TITLES = {"arrow": re.compile(r"Bow|Fletcher|Arrow"), "bullet": re.compile(r"Gun|Bullet")}
+AMMO_KINDS = {"arrow": 2, "bullet": 3}
+LIMITED_DETOUR = 1.5
 
 
-def sells_ammo(sub, kind):
-    names = {k for k, pattern in AMMO_TITLES.items() if pattern.search(sub)}
-    return len(names) != 1 or kind in names
+def ammo_rows(sv, kind=None):
+    rows = (sv.get("prices") or {}).get("ammo") or ()
+    return [r for r in rows if kind is None or r[3] == AMMO_KINDS[kind]]
+
+
+def sells_ammo(sv, kind):
+    return bool(ammo_rows(sv, kind))
+
+
+def limited_for(sv, kind, ammo=None, goods=()):
+    limited = {int(i) for i in sv.get("limited") or ()}
+    wanted = [int(i) for i in goods] or ([r[2] for r in ammo_rows(sv, ammo)] if kind == "ammo" else [])
+    return bool(wanted) and all(i in limited for i in wanted)
 
 
 WALKER_REACH = 50.0
@@ -175,6 +187,33 @@ def fights_from(mob_level, above=FIGHT_ABOVE):
     return max(1, math.ceil(mob_level - above))
 
 
+ATTACKS = ("weapon", "spell")
+
+
+def fight_factor(player, mob, kind="weapon"):
+    if mob is None or mob <= player:
+        return 1.0
+    return _hit_share(0.0, kind) / _hit_share(round(mob - player, 2), kind)
+
+
+@functools.lru_cache(maxsize=4096)
+def _hit_share(gap, kind):
+    import director_rules
+    f = {k: v.value for k, v in director_rules.FIGHT.items()}
+    if kind == "spell":
+        miss = f["spell_miss"] + f["spell_near_step"] * min(gap, f["spell_near"]) + \
+            f["spell_far_step"] * max(0.0, gap - f["spell_near"])
+        return 1.0 - min(miss, f["spell_most"])
+    points = 5.0 * gap
+    miss = f["miss"] + f["miss_step"] * min(points, f["miss_near"]) + f["miss_far"] * max(0.0, points - f["miss_near"])
+    dodge = f["dodge"] + f["dodge_step"] * points
+    glance = min(1.0, f["glance"] + f["glance_step"] * points)
+    end = lambda top, step, low, high: max(low, min(high, top - step * points))
+    kept = (end(*f["glance_low"]) + end(*f["glance_high"])) / 2
+    hit = max(0.0, 1.0 - miss - dodge - glance)
+    return max(0.01, hit + min(glance, 1.0 - miss - dodge) * kept)
+
+
 def kill_xp(player, mob, cap=MAX_LEVEL):
     if player >= cap:
         return 0.0
@@ -295,22 +334,60 @@ class XpAuras:
         return out
 
 
+class KillGaps:
+
+    def __init__(self):
+        self.open, self.last = None, None
+
+    def kill(self):
+        if self.open is not None:
+            self.open["k"] += 1
+
+    def broke(self):
+        self.open = None
+
+    def frame(self, t, fighting, speed, at, away=False):
+        import director_rules
+        rule = director_rules.PACE
+        last, self.last = self.last, (t, bool(fighting), speed, at)
+        if away:
+            self.open = None
+            return None
+        if last is None or not 0.0 < t - last[0] <= rule["frame_most"].value:
+            self.open = {"f": 0.0, "k": 0, "s": 0.0, "w": 0.0, "y": 0.0} if fighting else None
+            return None
+        dt, out, o = t - last[0], None, self.open
+        if o is not None:
+            if last[1]:
+                o["f"] += dt
+            elif last[2] is not None and last[2] < STILL_SPEED:
+                o["s"] += dt
+            else:
+                o["w"] += dt
+                if last[3] and at and last[3][0] == at[0]:
+                    o["y"] += math.hypot(at[1] - last[3][1], at[2] - last[3][2])
+        if fighting and not last[1]:
+            if o is not None and o["k"] and o["f"] > 0 and o["s"] <= rule["rest_most"].value and o["y"] <= CAMP_WIDTH:
+                out = {k: v if k == "k" else round(v, 1) for k, v in o.items()}
+            self.open = {"f": 0.0, "k": 0, "s": 0.0, "w": 0.0, "y": 0.0}
+        return out
+
+
 class PaceMeasure:
-    KEEP, MIN, GAP_MOST = 300, 10, 150.0
+    KEEP, MIN = 300, 10
 
     def __init__(self, path=None):
         self.path = path or os.path.join(ROOT, "data", "pace.json")
-        self.samples = store.load_json(self.path, {}).get("samples", [])
+        self.samples = [s for s in store.load_json(self.path, {}).get("samples", []) if "f" in s]
         self.current = None
         self.noted = len(self.samples)
         self.version = self.noted // 10
 
-    def note(self, char, seconds, now=None):
-        if not char or not 3.0 <= seconds <= self.GAP_MOST:
+    def note(self, char, sample, now=None):
+        if not char or not sample or not sample.get("k"):
             return False
         self.current = char
-        self.samples = (self.samples + [{"c": char, "r": round(seconds / (KILL_SECONDS + KILL_OVERHEAD), 3),
-                                         "at": round(now or time.time())}])[-self.KEEP:]
+        self.samples = (self.samples + [{"c": char, **sample, "at": round(now or time.time())}])[-self.KEEP:]
         self.noted += 1
         self.version = self.noted // 10
         storewriter.save_json_later(self.path, {"samples": self.samples}, indent=None)
@@ -330,15 +407,25 @@ class PaceMeasure:
             storewriter.save_json_later(self.path, {"samples": self.samples}, indent=None)
         return moved
 
-    def factor(self):
-        mine = [s["r"] for s in self.samples if s["c"] == self.current]
-        use = mine if len(mine) >= self.MIN else [s["r"] for s in self.samples] if len(self.samples) >= self.MIN else None
-        return max(0.5, min(4.0, sum(use) / len(use))) if use else 1.0
+    def used(self):
+        mine = [s for s in self.samples if s["c"] == self.current]
+        return mine if len(mine) >= self.MIN else self.samples if len(self.samples) >= self.MIN else []
+
+    def parts(self):
+        use = self.used()
+        if not use:
+            import director_rules
+            p = director_rules.PACE
+            return p["fight"].value, p["still"].value, p["yards"].value, RUN_SPEED
+        k, walk = sum(s["k"] for s in use), sum(s["w"] for s in use)
+        yards = sum(s["y"] for s in use)
+        return (sum(s["f"] for s in use) / k, sum(s["s"] for s in use) / k, yards / k,
+                yards / walk if walk >= 1.0 and yards > 0 else RUN_SPEED)
 
     def summary(self):
-        mine = sum(1 for s in self.samples if s["c"] == self.current)
-        n = mine if mine >= self.MIN else len(self.samples) if len(self.samples) >= self.MIN else 0
-        return {"kills": n, "seconds": round((KILL_SECONDS + KILL_OVERHEAD) * self.factor()), "measured": n > 0}
+        fight, still, yards, speed = self.parts()
+        n = sum(s["k"] for s in self.used())
+        return {"kills": n, "seconds": round(fight + still + yards / speed), "measured": n > 0}
 
 
 def skinning_needed(level):
@@ -370,8 +457,6 @@ def normalise(entries):
         e["weight"] = min(1.0, e["value"] / top)
 
 
-KILL_SECONDS = 20.0
-KILL_OVERHEAD = 12.0
 PATROL_STEP = 12.0
 CAMP_CELL = 80.0
 CAMP_WALK = 500.0
@@ -385,6 +470,7 @@ STOP_YARDS = 10.0
 TIGHTEN_STEPS = (16.0, 8.0, 4.0, 2.0)
 TIGHTEN_PULLS = [(math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)) for k in range(8)]
 CAMP_GROW = (1, 2, 3)
+CAMP_WIDTH = CAMP_CELL * (2 * CAMP_GROW[0] + 1)
 RESPAWN_FALLBACK = 300
 CAMP_MARGIN = 1.5
 AOE_PACK = 35.0
@@ -465,11 +551,14 @@ GATHER_MARGIN = 1.25
 GATHER_NEAR = 20.0
 COVER_YARDS = 30.0
 FIGHT_FADE = 40.0
+SWEEP_SHARE = 0.85
+SWEEP_DETOUR = 2.0
+SWEEP_LEAVE = 0.5
 
 
 class Coverage:
 
-    def __init__(self, pts, weights=None, fights=None):
+    def __init__(self, pts, weights=None, fights=None, reach=COVER_YARDS, peel=None, sweepable=None):
         import numpy as np
         self.np = np
         self.xy = np.array([(p[0], p[1]) for p in pts], float).reshape(-1, 2)
@@ -477,10 +566,13 @@ class Coverage:
         self.weight = [float(v) for v in weights] if weights is not None else [1.0] * len(pts)
         self.fights = [float(v) for v in fights] if fights is not None and any(fights) else None
         self.total = sum(self.weight)
+        self.reach, self.peel = float(reach), peel
+        self.sweepable = np.asarray(sweepable, bool) if sweepable is not None else None
         self.memo = {}
 
-    def near(self, pts):
+    def near(self, pts, reach=None):
         np = self.np
+        reach = self.reach if reach is None else reach
         if not len(self.xy) or not pts:
             return 0
         line = np.asarray([(p[0], p[1]) for p in pts], float)
@@ -491,7 +583,8 @@ class Coverage:
             ab = b - a
             l2 = float(ab @ ab)
             t = np.clip(((self.xy - a) @ ab) / l2, 0.0, 1.0) if l2 > 0 else np.zeros(len(self.xy))
-            hit |= np.hypot(*(self.xy - (a + t[:, None] * ab)).T) <= COVER_YARDS
+            d = np.hypot(*(self.xy - (a + t[:, None] * ab)).T)
+            hit |= (d <= reach) if self.sweepable is None or reach <= COVER_YARDS else (d <= COVER_YARDS) | ((d <= reach) & self.sweepable)
         mask = 0
         for i in np.flatnonzero(hit):
             mask |= 1 << int(i)
@@ -526,6 +619,9 @@ class Coverage:
 
     def fought(self, mask):
         return self.value(mask, self.fights) if self.fights is not None and mask else 0.0
+
+    def spent(self, mask):
+        return self.fought(mask) + (self.value(mask, self.peel) if self.peel is not None and mask else 0.0)
 
 
 class RangeOr:
@@ -579,11 +675,11 @@ def gather_share(cover, nodes):
     return min(1.0, nodes / cover.total) if cover.total > 0 else 1.0
 
 
-def gather_score(cover, passed, yards, speed, respawn):
+def gather_score(cover, passed, yards, speed, respawn, peeled=0.0):
     nodes, fights = cover.value(passed), cover.fought(passed)
     return {"passed": cover.value(passed, cover.count), "nodes": round(nodes, 2),
-            "lap": yards / max(speed, 1.0) + nodes * GATHER_SECONDS, "fights": fights,
-            "rate": gather_rate(nodes, yards, speed, respawn, share=gather_share(cover, nodes), fights=fights)}
+            "lap": (yards + peeled) / max(speed, 1.0) + nodes * GATHER_SECONDS, "fights": fights,
+            "rate": gather_rate(nodes, yards + peeled, speed, respawn, share=gather_share(cover, nodes), fights=fights)}
 
 
 CROSS_YARDS = 100.0
@@ -1026,6 +1122,29 @@ class Cover:
         return route
 
 
+def camp_spacing(pts):
+    if len(pts) < 2:
+        return [CAMP_CELL] * len(pts)
+    import numpy as np
+    from scipy.spatial import cKDTree
+    xy = np.round(np.array([(float(p[0]), float(p[1])) for p in pts]), 1)
+    spots, back = np.unique(xy, axis=0, return_inverse=True)
+    if len(spots) < 2:
+        return [CAMP_CELL] * len(pts)
+    near = np.minimum(cKDTree(spots).query(spots, k=2)[0][:, 1], CAMP_CELL)
+    return near[np.ravel(back)].tolist()
+
+
+def zoned_spacing(rows):
+    out, by_zone = [0.0] * len(rows), {}
+    for k, p in enumerate(rows):
+        by_zone.setdefault(p[9], []).append(k)
+    for ks in by_zone.values():
+        for k, y in zip(ks, camp_spacing([rows[k] for k in ks])):
+            out[k] = y
+    return out
+
+
 def camp_timing(block):
     return sum(p[6] * p[11] for p in block), max(p[7] for p in block)
 
@@ -1431,7 +1550,9 @@ class WorldLayers:
         self.nodes_est, self.nodes_version = self.nodes, 0
         self.nodes_full, self.emptied = self.nodes, lambda: ()
         self.geo = MapGeometry()
-        self.services = with_trainers(data.get("services", []), datafiles.load(PROFESSIONS, {}), self.geo)
+        profs = datafiles.load(PROFESSIONS, {})
+        self.services = with_trainers(data.get("services", []), profs, self.geo)
+        self.waters = profs.get("fishing") or {}
         self.trainer_levels = data.get("trainerLevels", {})
         self.trainer_costs = data.get("trainerCosts", {})
         self.weapon_skills = data.get("weaponSkills", {})
@@ -1457,6 +1578,7 @@ class WorldLayers:
         self.measured_respawn = lambda npc: None
         self.respawns_version = lambda: 0
         self.level_cap = lambda: MAX_LEVEL
+        self.attack_kind = lambda: "weapon"
         self.stand_at = None
         self.stand_heights = None
         self.drops = load_drops()
@@ -1634,18 +1756,21 @@ class WorldLayers:
                 return False
             if ids and not sells(sv, ids, sure):
                 return False
-            return not (kind == "ammo" and ammo and not sells_ammo(sv.get("sub") or "", ammo))
-        best, least = None, math.inf
+            return not (kind == "ammo" and ammo and not sells_ammo(sv, ammo))
+        best = {}
         pool = sellers_of(self.services, ids[0], sure) if ids else self.services
         for sv, kind, spots in serving(pool, self.geo, faction, None if want or ids else cats, detail, keep,
                                        self.walking(), self.walled(faction)):
+            few = limited_for(sv, kind, ammo, ids)
             for north, west, inst, area in spots:
                 yards = math.hypot(north - px, west - py)
-                if inst == instance and yards < least:
-                    least, zone = yards, self.geo.maps[self.geo.area_map[str(area)]]["name"]
-                    best = {"name": sv["n"], "sub": sv["sub"], "cat": kind, "zone": zone,
-                            "wx": north, "wy": west, "wz": sv.get("z"), "yards": round(yards)}
-        return best
+                if inst == instance and yards < best.get(few, (math.inf,))[0]:
+                    zone = self.geo.maps[self.geo.area_map[str(area)]]["name"]
+                    best[few] = (yards, {"name": sv["n"], "sub": sv["sub"], "cat": kind, "zone": zone, "wx": north,
+                                         "wy": west, "wz": sv.get("z"), "yards": round(yards), **({"limited": True} if few else {})})
+        if False in best and (True not in best or best[False][0] <= LIMITED_DETOUR * best[True][0]):
+            return best[False][1]
+        return best[True][1] if True in best else None
 
     def service(self, who):
         if isinstance(who, int):
@@ -1699,6 +1824,11 @@ class WorldLayers:
         side = quiet == "passive" and (self.mobs.get(mob_id) or [0] * 7)[6] & sum(facts.FACTION_BITS.values())
         return quiet not in ("unseen", "immune", "civilian") and not side and not (events and off.issuperset(events))
 
+    def attacks(self, mob_id, faction_bit):
+        m = self.mobs.get(mob_id) or ()
+        enemy = m[11] if len(m) > 11 else 1
+        return bool(enemy & (1 | faction_bit)) and self.quiet.get(mob_id) != "passive"
+
     def threats(self, instance, level, faction, fight=False, want=()):
         import numpy as np
         want = {str(i) for i in want}
@@ -1726,12 +1856,11 @@ class WorldLayers:
         parts = []
         for mob_id, m in self.mobs.items():
             lo, hi, rank = m[1], m[2], m[3]
-            enemy = m[11] if len(m) > 11 else 1
             if friendly(m, faction_bit) or hi <= gray_level(level):
                 continue
             if not self.fightable(mob_id, off):
                 continue
-            hostile = bool(enemy & (1 | faction_bit)) and self.quiet.get(mob_id) != "passive"
+            hostile = self.attacks(mob_id, faction_bit)
             mob_level = (lo + hi) / 2
             radius = min(max(self.aggro(m) + mob_level - level, AGGRO_RANGE[0]), AGGRO_RANGE[1])
             strong = rank in STRONG_RANKS or fights_from(mob_level) > level
@@ -1749,10 +1878,11 @@ class WorldLayers:
             zs = self.spot_heights(mob_id, instance, [at for at, _ in spots]) if weight > 0 else [math.nan] * len(spots)
             rows += [(at[0], at[1], reach, weight * share, z) for (at, share), z in zip(spots, zs)]
             if weight > 0:
-                share = weight * min(1.0, PATROL_STEP / (2 * radius))
                 shares = getattr(self, "patrol_shares", {}).get(mob_id) or ()
                 for k, (inst, route) in enumerate(self.patrols.get(mob_id, ())):
                     if inst == instance:
+                        length = float(np.hypot(*np.diff(np.asarray(route, np.float64), axis=0).T).sum())
+                        share = weight * min(1.0, PATROL_STEP / max(2 * radius, length))
                         mark = share * (shares[k] if k < len(shares) else 1.0)
                         rows += [(float(x), float(y), radius, mark, math.nan) for x, y in along(route, PATROL_STEP)]
             if rows or wanted is not None:
@@ -1841,8 +1971,26 @@ class WorldLayers:
         near = min(self._health, key=lambda lvl: abs(lvl - level))
         return self._health[near]
 
-    def kill_seconds(self, level, health):
-        return (KILL_SECONDS * health / self.typical_health(level) + KILL_OVERHEAD) * self.pace.factor()
+    def kill_seconds(self, level, health, mob=None, spacing=None):
+        fight, still = self.pace.parts()[:2]
+        fight *= health / self.typical_health(level) * fight_factor(level, mob, self.attack_kind())
+        return fight + still + self.walk_seconds(level, spacing)
+
+    def walk_seconds(self, level, spacing=None):
+        yards, speed = self.pace.parts()[2:]
+        if spacing is not None:
+            yards = yards * spacing / self.spacing_scale(level) if spacing > 0 else 0.0
+        return yards / speed
+
+    def spacing_scale(self, level):
+        key = ("spacing", level, self.level_cap(), tuple(sorted(self.off_events())))
+        hit = self.cache.get(key)
+        if hit is not None:
+            return hit
+        zones = [int(z) for z, zm in self.geo.maps.items() if zm.get("type") == 3 and zm.get("world")]
+        rows = self.camp_rows(zones, level, "", keep=False, walk=False)
+        yards = [y for pts in rows.values() for y in zoned_spacing(pts)]
+        return self.keep(key, statistics.median(yards) if yards else CAMP_CELL)
 
     def kills_per_hour(self, level, health):
         return 3600.0 / self.kill_seconds(level, health)
@@ -1859,7 +2007,8 @@ class WorldLayers:
     def zone_scores(self, instance, level, faction, all_levels=False, skin=0, ah=False, skinning=0, leathers=()):
         book = self.ah_book() if ah else None
         leathers, off = tuple(sorted(leathers)), self.off_events()
-        key = ("zones", instance, level, faction, self.xp.version, self.pace.version, self.pace.current, all_levels, skin,
+        key = ("zones", instance, level, faction, self.xp.version, self.pace.version, self.pace.current, self.attack_kind(),
+               all_levels, skin,
                book and book[0], ah, skinning, self.level_cap(), leathers, tuple(sorted(off)))
         hit = self.cache.get(key)
         if hit is not None:
@@ -1916,10 +2065,12 @@ class WorldLayers:
                 zone = self.geo.area_map.get(str(area))
                 if zone in zones:
                     for item in mine:
-                        k = kinds.setdefault(zone, {}).setdefault(named[item][0], [0, needed])
+                        k = kinds.setdefault(zone, {}).setdefault(named[item][0], [0, needed, set()])
                         k[0] += len(pts)
                         k[1] = min(k[1], needed)
-        return self.keep(key, [{"map": zone, "leathers": got} for zone, got in sorted(kinds.items())])
+                        k[2].add(needed)
+        return self.keep(key, [{"map": zone, "leathers": {name: [n, least, sorted(asks)] for name, (n, least, asks) in got.items()}}
+                               for zone, got in sorted(kinds.items())])
 
     def zone_levels(self, skip=()):
         key = ("zonelevels", tuple(sorted(skip)))
@@ -1963,7 +2114,7 @@ class WorldLayers:
         hit = self.cache.get(key)
         if hit is not None:
             return hit
-        counts, spots_of = {}, {}
+        counts, spots_of, needs = {}, {}, {}
         for layer, nodes in self.nodes.items():
             for node in nodes:
                 for area, spots in node["s"].items():
@@ -1976,9 +2127,23 @@ class WorldLayers:
                     have[node["n"]] = have.get(node["n"], 0.0) + sum(c * u for c, u in odds)
                     seen = spots_of.setdefault(zone, {}).setdefault(layer, {})
                     seen[node["n"]] = seen.get(node["n"], 0) + len(spots)
+                    asks = needs.setdefault(zone, {}).setdefault(layer, {}).setdefault(node["n"], set())
+                    need = self.spot_need(layer, node, area)
+                    if need is not None:
+                        asks.add(need)
         return self.keep(key, [{**self.zone_box(zone), "nodes": {layer: {name: round(v, 2) for name, v in named.items()}
                                                                  for layer, named in nodes.items()},
-                                "spots": spots_of.get(zone, {})} for zone, nodes in counts.items()])
+                                "spots": spots_of.get(zone, {}),
+                                "needs": {layer: {name: sorted(asks) for name, asks in named.items()}
+                                          for layer, named in needs.get(zone, {}).items()}}
+                               for zone, nodes in counts.items()])
+
+    def spot_need(self, layer, node, area):
+        if layer == "fishing":
+            return self.waters.get(str(area))
+        if layer in ("mining", "herbalism"):
+            return node.get("skill") or None
+        return None
 
     def apply_gathered(self, seen):
         with self.gathered_lock:
@@ -2181,12 +2346,13 @@ class WorldLayers:
         return out
 
     def camp_rows(self, maps, level, faction, gold=False, all_levels=False, aoe=0, skin=0, book=None, skinning=0, leathers=(),
-                  item=None, keep=True, one_offs=False, mobs=()):
+                  item=None, keep=True, one_offs=False, mobs=(), walk=True):
         faction_bit, cap, off = facts.faction_bit(faction), self.level_cap(), self.off_events()
         mobs = frozenset(str(m) for m in mobs or ())
         key = (tuple(sorted(maps)), level, faction, bool(gold), bool(all_levels), aoe, skin, skinning,
-               tuple(sorted(leathers)), cap, tuple(sorted(off)), self.pace.current, self.respawns_version(), item, bool(one_offs),
-               tuple(sorted(mobs)))
+               tuple(sorted(leathers)), cap, tuple(sorted(off)), self.pace.current, self.attack_kind(), self.respawns_version(),
+               item, bool(one_offs),
+               tuple(sorted(mobs)), bool(walk))
         held = (self.mobs, self.spawns, self.rare_ids, self.spawn_counts, getattr(self, "spawn_ups", None),
                 self.respawn_npcs, self.geo, self.drops, self.item_table, self.measured_respawn, self.xp,
                 self.xp.samples, self.pace, self.pace.samples, book)
@@ -2194,13 +2360,13 @@ class WorldLayers:
         if got is not None and all(a is b for a, b in zip(got[0], held)):
             return got[1]
         out = self._camp_rows(maps, level, gold, all_levels, aoe, skin, book, skinning, leathers, faction_bit, cap, off, item,
-                              bool(one_offs), mobs)
+                              bool(one_offs), mobs, walk)
         if not keep:
             return out
         return kept.keep(self.camps_kept, key, (held, out), CAMPS_KEPT)[1]
 
     def _camp_rows(self, maps, level, gold, all_levels, aoe, skin, book, skinning, leathers, faction_bit, cap, off, item=None,
-                   one_offs=False, mobs=()):
+                   one_offs=False, mobs=(), walk=True):
         by_inst, by_mob = {}, self.leathers()[1] if skin and leathers else None
         gives = self.item_drops().get(item, {}) if item is not None else None
         if gives is not None and mobs:
@@ -2216,7 +2382,8 @@ class WorldLayers:
             greys = bool(skin) or gives is not None
             if not all_levels and (((hi <= gray_level(level)) and not greys) or fights_from((lo + hi) / 2, 0 if aoe else FIGHT_ABOVE) > level):
                 continue
-            seconds = self.kill_seconds(max(level, (lo + hi) / 2) if all_levels else level, max(1, (mob[4] + mob[5]) / 2))
+            seconds = self.kill_seconds(max(level, (lo + hi) / 2) if all_levels else level, max(1, (mob[4] + mob[5]) / 2),
+                                        (lo + hi) / 2, 0.0)
             if gives is not None:
                 worth = item_worth(gives[mob_id], skinned(mob[9], hi, skinning))
                 weight = worth * 3600 / seconds
@@ -2237,6 +2404,11 @@ class WorldLayers:
                 share *= pool
                 by_inst.setdefault(inst, []).append((n, w, weight * share * up, name, lo, hi, seconds, respawn, worth, zone,
                                                      int(mob_id), share * up))
+        hourly = gives is not None or bool(skin) or bool(gold)
+        for inst, pts in by_inst.items() if walk else ():
+            walks = [self.walk_seconds(level, y) for y in zoned_spacing(pts)]
+            by_inst[inst] = [(*p[:2], p[2] * p[6] / (p[6] + t) if hourly else p[2], *p[3:6], p[6] + t, *p[7:])
+                             for p, t in zip(pts, walks)]
         if aoe:
             import numpy as np
             from scipy.spatial import cKDTree
@@ -2337,6 +2509,7 @@ class WorldLayers:
             return out.tolist()
         xy = np.array([(p[0], p[1]) for p in pts], float)
         tree = cKDTree(xy)
+        fight = self.kill_seconds(level, self.typical_health(level), None, 0.0)
         for row, near in zip(rows, tree.query_ball_point(rows[:, :2].astype(float), rows[:, 2].astype(float) + FIGHT_FADE)):
             if not near:
                 continue
@@ -2344,7 +2517,7 @@ class WorldLayers:
             close = np.clip(1.0 - (d - row[2]) / FIGHT_FADE, 0.0, 1.0)
             if close.sum() <= 0:
                 continue
-            out[near] += (KILL_SECONDS + KILL_OVERHEAD) * float(row[3]) * close.max() * close / close.sum()
+            out[near] += fight * float(row[3]) * close.max() * close / close.sum()
         return out.tolist()
 
     def gather_result(self, setup, tour, near, lap_seconds, passed=None, nodes=None, fights=0.0):
@@ -2361,7 +2534,8 @@ class WorldLayers:
 
     def build(self, map_id, level, faction, skills, all_levels=False, ah=False, leathers=()):
         book, cap, leathers, off = self.ah_book() if ah else None, self.level_cap(), tuple(sorted(leathers)), self.off_events()
-        key = (map_id, level, faction, tuple(sorted(skills.items())), self.xp.version, self.pace.version, self.pace.current, all_levels,
+        key = (map_id, level, faction, tuple(sorted(skills.items())), self.xp.version, self.pace.version, self.pace.current,
+               self.attack_kind(), all_levels,
                self.nodes_version, book and book[0], ah, cap, leathers, tuple(sorted(off)))
         out = self.cache.get(key)
         return out if out is not None else self.keep(key, self._build(map_id, level, faction, skills, all_levels,
@@ -2395,17 +2569,18 @@ class WorldLayers:
                 continue
             mine, needed = by_mob.get(mob_id, {}), skinning_needed(hi)
             for item in mine:
-                k = kinds.setdefault(item, [0, needed])
+                k = kinds.setdefault(item, [0, needed, set()])
                 k[0] += len(pts)
                 k[1] = min(k[1], needed)
+                k[2].add(needed)
             chance = leather_chance(by_mob, mob_id, leathers) if leathers else 1.0
             if skills.get("skinning") and needed <= skills["skinning"] and chance > 0:
                 skin.append({**base, "perKill": needed, "value": chance})
         out = {"map": map_id, "level": level, "heat": {}, "top": {}, "dots": {}, "xpMeasured": self.xp.summary(),
                "pace": self.pace.summary(),
                "leathers": [{"id": item, "name": named[item][0], "icon": named[item][1], "skill": need, "count": n,
-                             "can": skills.get("skinning", 0) >= need}
-                            for item, (n, need) in sorted(kinds.items(), key=lambda kv: (kv[1][1], named[kv[0]][0]))]}
+                             "can": skills.get("skinning", 0) >= need, "needs": sorted(asks)}
+                            for item, (n, need, asks) in sorted(kinds.items(), key=lambda kv: (kv[1][1], named[kv[0]][0]))]}
         for layer, entries in (("xp", xp), ("gold", gold), ("skinning", skin)):
             normalise(entries)
             out["heat"][layer] = [[x, y, round(e["value"]) if layer == "gold" else round(e["weight"], 3)] for e in entries for x, y in e["points"]]
@@ -2424,10 +2599,13 @@ class WorldLayers:
                     have = skills.get(skill_key, 0) if skill_key else None
                     index[node["n"]] = len(types)
                     types.append({"name": node["n"], "skill": node["skill"], "count": 0, "icon": node.get("icon"),
-                                  "can": have is None or have >= node["skill"]})
+                                  "can": have is None or have >= node["skill"], "needs": set()})
                 t = index[node["n"]]
                 types[t]["count"] += len(pts)
-                dots.extend([x, y, t, round(c, 2), round(u, 2)] for x, y, c, u in pts)
+                types[t]["needs"].update(need for need in (self.spot_need(layer, node, area) for *_, area in pts) if need is not None)
+                dots.extend([x, y, t, round(c, 2), round(u, 2)] for x, y, c, u, _ in pts)
+            for t in types:
+                t["needs"] = sorted(t["needs"])
             out["dots"][layer] = {"types": types, "points": dots}
         return out
 
@@ -2439,5 +2617,5 @@ class WorldLayers:
                 p = self.geo.project(area, [xy], map_id, MARGIN)
                 if p:
                     chance, up = there[i] if i < len(there) and there[i] else (1.0, 1.0)
-                    out.append((p[0][0], p[0][1], chance, up))
+                    out.append((p[0][0], p[0][1], chance, up, area))
         return out

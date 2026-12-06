@@ -1,0 +1,12 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+xp = XP grinding
+farm = Gold farming
+mining = Mining
+herbalism = Herbalism
+fishing = Fishing
+treasure = Treasure hunting
+skin = Skinning
+grind = Grinding
+gather = Gathering

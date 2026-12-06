@@ -665,6 +665,7 @@ class Auctions:
         self.feed_seq = 0
         self.version = 0
         self.told = None
+        self.marketed = None
         self.strip_at = self.strip_back = None
         self.saved_seen = {}
         self.demo_thread = None
@@ -825,7 +826,7 @@ class Auctions:
         import auctiondays
         with self.lock:
             if self.passes is None:
-                self.passes = auctiondays.Summaries(self.spawn)
+                self.passes = auctiondays.Summaries(self.spawn, done=lambda k: self.marketed and self.marketed(k))
             house = self.houses.get(key) if key else None
         return self.passes.start(house, redo)
 
@@ -1070,6 +1071,13 @@ class Auctions:
             return out
         return (h.key, self.stamp(h)), self._worked("loop", h, make)
 
+    def tip_prices(self, house=None):
+        import auctionmarket
+        h = self._house_for(house)
+        got = auctionmarket.load(h.folder) if h else None
+        return {r["item"]: (round(r["price"]["price"]), r["seen"]) for r in (got or {}).get("items") or ()
+                if r.get("price") and r.get("seen")}
+
     def listed_counts(self, house=None):
         h = self._house_for(house)
         if not h:
@@ -1078,21 +1086,25 @@ class Auctions:
         return {i: n for i, n in counts.items() if n}
 
     def summaries(self, keys, house=None):
+        import auctionmarket
         h = self._house_for(house)
         if not h:
             return {"house": None, "items": {}}
-        have, now, out = self.by_item(h), self.now(), {}
+        have, listing = self.by_item(h), h.listing()
+        older = {r["item"]: r["lastListed"] for r in (auctionmarket.load(h.folder) or {}).get("items") or ()
+                 if r.get("lastListed")}
+        out = {}
         for key in map(str, keys):
             rows, sold = (have.get(int(key.partition(":")[0])) or {}).get(key, ([], []))
-            if not rows and not sold:
+            last = None if rows else older.get(key)
+            if not rows and not sold and not last:
                 continue
-            listed = listed_stats(rows) if rows else None
-            sales = sales_stats(sold, now) if sold else None
-            value, source = value_of(listed, sales)
-            out[key] = {"auctions": listed["auctions"] if listed else 0, "quantity": listed["quantity"] if listed else 0,
-                        "low": ((listed or {}).get("bottom") or [None])[0], "average": (listed or {}).get("average"),
-                        "high": ((listed or {}).get("top") or [None])[0], "sold": sales["sold"] if sales else 0,
-                        "value": value, "from": source}
+            listed = listed_stats(rows) if rows else {}
+            low = (listed.get("bottom") or [None])[0]
+            out[key] = {"auctions": listed.get("auctions", 0), "quantity": listed.get("quantity", 0), "low": low,
+                        "average": listed.get("average"), "high": (listed.get("top") or [None])[0], "sold": len(sold),
+                        "value": low, "scanned": listing[key][0] if rows else None,
+                        "last": {"at": last[0], "price": round(last[1])} if last else None}
         return {"house": h.key, "items": out}
 
 

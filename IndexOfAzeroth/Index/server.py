@@ -5,6 +5,7 @@ thispc.answer()
 import argparse
 import os
 import sys
+import time
 
 import appwindow
 import minimap_track
@@ -20,6 +21,7 @@ from shared import Shared, quiet_table
 import stepplaces
 from warnmoves import WarnMoves
 from gamedata import load_todo
+from gamedata import mend
 from updates import Updates
 import updatenews
 from pack import Pack, apply_staged
@@ -30,11 +32,11 @@ import storewriter
 from serverlog import ASK_WAIT, log_error, log_note, log_threads, start_thread, watch_answers
 from planning import (QuestPicks, covered_points, ground_sides, indoor_points, dress_epic, ends_finder, epic_context, plan_epic, reward_finder,
                       plan_ways, reckon_levels, shared_ground_finder, shared_route_finder, shared_way_finder, spells_building,
-                      table_spawns, unknown_giver, warm_paths)
+                      table_spawns, unknown_giver, warm_paths, resume_stretches, stretch_end, go_on)
 from strip import strip_loop
 from npcs import warm_npcs
 from handler import TYPES, PageServer, make_handler, whole
-from hub import Hub, reload_data, share_nodes, share_watch
+from hub import Hub, reload_data, share_nodes, share_prices, share_watch
 from layers import lay_gathered
 import nav
 import words
@@ -114,6 +116,7 @@ JOBS = {
     "money record saved": SERVING,
     "day recording": SERVING,
     "epic watcher": SERVING,
+    "plan stretches": SERVING,
     "quest book": SERVING,
     "strip reader": SERVING,
     "minimap dots": SERVING,
@@ -147,7 +150,25 @@ def background_work(hub):
 
 
 
+class StartClock:
+    def __init__(self, now=time.perf_counter):
+        self.now, self.begun = now, now()
+        self.at, self.parts = self.begun, []
+
+    def mark(self, part):
+        t = self.now()
+        self.parts.append((part, t - self.at))
+        self.at = t
+
+    def line(self):
+        said = ", ".join(f"{part} {secs:.1f} s" for part, secs in self.parts)
+        return f"the server's start: {self.at - self.begun:.1f} s ({said})"
+
+
 def main():
+    clock = StartClock()
+    jobs = []
+    later = lambda *job: jobs.append(job)
     dev = dev_module()
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
@@ -173,15 +194,19 @@ def main():
             appwindow.open_window(appwindow.page_url(args.port))
             return
         raise SystemExit(f"The Index of Azeroth can't have port {args.port}: {e}")
+    clock.mark("the port")
 
     workers.room_for("the server's start", say=log_note)
+    clock.mark("memory")
     game.keep_lead()
     log_threads()
     applied = apply_staged()
     nav.wm.serve_built()
     pipeline = pipeline_on(dev, args.pipeline)
     on = set() if stand_in else jobs_on(pipeline, release=not dev, played=walksahead.on())
+    clock.mark("before the data")
     hub = Hub()
+    clock.mark("the data")
     hub.navfill = Fill(log_error)
     if "navigation fill" in on:
         hub.paths.terrain.wanted = hub.navfill.want
@@ -193,6 +218,7 @@ def main():
     hub.updates.start()
     hub.pack = Pack(applied, log_error)
     hub.dev = load_dev(hub, dev)
+    clock.mark("the updates and the developer's additions")
     if stand_in:
         stand_in(hub)
     else:
@@ -201,29 +227,34 @@ def main():
         if pipeline:
             hub.patches = dev.PatchNotes(hub)
             hub.rebuilder = dev.Rebuilder(hub, lambda: reload_data(hub), on_client=hub.patches.see_build)
-        start_job(on, "rebuild", hub.rebuilder and hub.rebuilder.watch)
+        clock.mark("the pipeline")
+        later("rebuild", hub.rebuilder and hub.rebuilder.watch)
         if "client runner" in on:
             hub.clientrunner = ClientRunner(hub, lambda: reload_data(hub))
-        start_job(on, "client runner", hub.clientrunner and hub.clientrunner.watch)
+        later("client runner", hub.clientrunner and hub.clientrunner.watch)
         if pipeline:
             hub.addons = AddonManager(hub, lambda: hub.rebuilder.start("an addon installed", "sources"),
                                       site=dev.AddonSite())
         elif "addons read" in on:
             hub.addons = AddonState(hub)
-        start_job(on, "path warm-up", warm_paths, (hub,))
-        start_job(on, "navigation fill", hub.navfill.watch)
-        start_job(on, "NPC book", warm_npcs, (hub,))
-        start_job(on, "addon manager", hub.addons and hub.addons.watch)
-        start_job(on, "addons read", hub.addons and hub.addons.watch)
-        start_job(on, "patch notes", hub.patches and hub.patches.watch)
+        clock.mark("the addons")
+        later("path warm-up", warm_paths, (hub,))
+        later("navigation fill", hub.navfill.watch)
+        later("NPC book", warm_npcs, (hub,))
+        later("addon manager", hub.addons and hub.addons.watch)
+        later("addons read", hub.addons and hub.addons.watch)
+        later("patch notes", hub.patches and hub.patches.watch)
+        clock.mark("the first jobs")
         if hub.dev and hasattr(hub.dev, "started") and "developer's additions" in on:
             hub.dev.started(hub, log_error, pipeline=pipeline)
-        start_job(on, "auction scans saved", hub.auction.watch_saved, (wtf_or_none, log_error))
-        start_job(on, "money record saved", hub.ledger.watch_saved, (wtf_or_none, log_error))
-        start_job(on, "level ups saved", hub.levelreports.watch_saved, (wtf_or_none, log_error),
+        clock.mark("the developer's parts")
+        later("auction scans saved", hub.auction.watch_saved, (wtf_or_none, log_error))
+        later("money record saved", hub.ledger.watch_saved, (wtf_or_none, log_error))
+        later("level ups saved", hub.levelreports.watch_saved, (wtf_or_none, log_error),
                   {"shots_dir": screenshots_or_none})
-        start_job(on, "talent ranks saved", hub.talentranks.watch_saved, (wtf_or_none, log_error))
-        start_job(on, "day recording", hub.dayrecord.watch, (), {"log_error": log_error})
+        later("talent ranks saved", hub.talentranks.watch_saved, (wtf_or_none, log_error))
+        later("day recording", hub.dayrecord.watch, (), {"log_error": log_error})
+        clock.mark("the saved files' watches")
         hub.pending = Pending(game.game_addons_dir, os.path.join(ROOT, "data", "pending.json"))
         hub.shared = Shared(game.game_addons_dir, os.path.join(ROOT, "data", "shared.json"))
         hub.meterfile = MeterFile(hub.dayrecord, game.game_addons_dir,
@@ -231,6 +262,7 @@ def main():
                                   loaded=lambda: hub.updates.loaded_at, log_error=log_error,
                                   class_id=lambda: (hub.characters.playing() or {}).get("classId"))
         hub.dayrecord.followers.append(hub.meterfile)
+        clock.mark("the game's files")
         hub.shared.failed = lambda: log_error("a plan's way")
         hub.shared.noted = lambda line: log_note(f"a plan's step {line}")
         hub.shared.find_ground = shared_ground_finder(hub)
@@ -239,16 +271,19 @@ def main():
         hub.shared.find_covered = lambda inst, pts: covered_points(hub, inst, pts)
         hub.shared.find_indoor = lambda inst, pts: indoor_points(hub, inst, pts)
         hub.shared.find_sides = lambda inst, pts: ground_sides(hub, inst, pts)
+        hub.shared.find_mend = lambda: mend(*hub.characters.moves_said())
         hub.shared.find_height = hub.heights_seen.height
         hub.shared.find_place = stepplaces.place_finder(hub)
         hub.shared.find_rewards = reward_finder(hub)
         hub.shared.find_ends = ends_finder(hub)
         hub.shared.find_spawns = table_spawns(hub, lambda: ((hub.status or {}).get("strs") or {}).get("faction") or None)
+        clock.mark("the plan's finders")
         for name, keep in (("Pending.lua", hub.pending), ("Shared.lua", hub.shared), ("MeterDetail.lua", hub.meterfile)):
             try:
                 keep.ensure()
             except OSError:
                 log_error(f"setting up {name}")
+        clock.mark("the game's files set up")
         hub.moves.shared = hub.shared
         try:
             hub.shared.set_quiet(quiet_table(load_todo()))
@@ -260,6 +295,8 @@ def main():
             log_error("writing the watch list into Shared.lua")
         share_stars(hub)
         share_nodes(hub)
+        share_prices(hub)
+        clock.mark("the addon's lists")
         hub.watch = EpicWatch(hub.shared, lambda key, anchor, parked, kept, indoors=None:
                               (lambda e: None if e and e.get("waiting") else e)(plan_epic(hub, key, anchor, parked,
                                                                                          kept=kept, indoors=indoors)),
@@ -269,15 +306,27 @@ def main():
                               rewards=QuestPicks(hub),
                               nexts=NextZones(hub),
                               reckon=lambda steps: reckon_levels(hub, steps),
-                              ways=lambda start=None, indoors=None: plan_ways(hub, start=start, indoors=indoors))
-        start_job(on, "epic watcher", storedonly.stored_only()(hub.watch.run))
+                              ways=lambda start=None, indoors=None: plan_ways(hub, start=start, indoors=indoors),
+                              stretch_end=lambda plan, here: stretch_end(hub, plan, here),
+                              go_on=lambda key, mode, ask, before: start_thread("plan stretches", go_on,
+                                                                                (hub, key, mode, ask, before)),
+                              noted=lambda line: log_note(f"a long plan {line}"))
+        clock.mark("the plan's watcher")
+        later("epic watcher", storedonly.stored_only()(hub.watch.run))
+        later("plan stretches", storedonly.stored_only()(resume_stretches), (hub,))
         hub.ahead = walksahead.Ahead(hub)
-        start_job(on, "walks ahead", storedonly.stored_only()(hub.ahead.watch))
-        start_job(on, "quest book", questplan.book)
-        start_job(on, "strip reader", storedonly.stored_only()(strip_loop), (hub,))
+        later("walks ahead", storedonly.stored_only()(hub.ahead.watch))
+        later("quest book", questplan.book)
+        later("strip reader", storedonly.stored_only()(strip_loop), (hub,))
     storewriter.on_write_error(lambda path: log_error(f"saving {os.path.basename(path)}"))
+    clock.mark("the last jobs")
     server.RequestHandlerClass = make_handler(hub)
     server.server_activate()
+    clock.mark("listening")
+    for job in jobs:
+        start_job(on, *job)
+    clock.mark("the background jobs started")
+    log_note(clock.line())
     start_job(on, "answer watch", watch_answers, (lambda: appwindow.answers(args.port, 4 * ASK_WAIT),))
     hub.pages = appwindow.Pages(stop=(lambda: server.shutdown()) if args.on_close == "stop" else None,
                                 busy=lambda: background_work(hub),

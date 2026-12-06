@@ -1,7 +1,9 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, quest, vendor, auctioneer, n, mob, kills, what, node, level, zone, from, chance, layer, skill, water
+# placeholders: name, quest, vendor, auctioneer, n, mob, kills, what, node, level, zone, from, chance, layer, skill, water, when
 
 title = Items and gear
+price.now = Buyout, scanned {when}
+price.older = Not in the latest scan, seen {when}
 key.grind = Grind for it
 key.gather = Gather it
 key.quest = Quest for it
@@ -87,4 +89,6 @@ up.where = in {zone}
 up.time = {n} minutes away
 up.time.one = a minute away
 up.time.far = on another continent
-up.from = Wearable from level {level}
+up.need.one = Needs level {level}
+up.need.more = Needs {n} more levels
+up.apart = Needs a level up

@@ -55,7 +55,9 @@ def same_name(a, b):
     return a.casefold().rstrip(PUNCT) == b.casefold().rstrip(PUNCT)
 
 
-def pickup(quest, giver=None, thing=False, maybe=False, item=None):
+def pickup(quest, giver=None, thing=False, maybe=False, item=None, got=None):
+    if item and got:
+        return f"{got} and use it to start {'its quest' if same_name(item, quest) else quest}"
     if item:
         return f"Use {item} to start {'its quest' if same_name(item, quest) else quest}"
     if not giver:

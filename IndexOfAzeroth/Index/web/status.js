@@ -416,7 +416,7 @@ function sections(st, pos) {
   if (gear.length) out.push({ id: "gear", title: word("page.options.character.gear"), rows: gear });
   const profs = app.professions || [];
   const skills = (st.skills || []).filter((sk) => !profs.some((p) => p.name === sk.name))
-    .map((sk) => row(`skill-${sk.name}`, esc(sk.name), `${sk.rank} <small>/ ${sk.max}</small>`, "",
+    .map((sk) => row(`skill-${sk.name}`, esc(sk.name), `${sk.rank} <small>/ ${sk.max}</small>`, sk.active === false ? "dim" : "",
       { value: sk.rank, max: sk.max, dir: "progress", heat: `skill:${sk.name}` }));
   if (skills.length) out.push({ id: "weapon", title: word("page.options.character.weapon"), rows: skills });
   const levelled = profs.map((p) => {
@@ -519,7 +519,7 @@ const SKILL_ICONS = {
   Axes: "inv_axe_01", "Two-Handed Axes": "inv_axe_09", Bows: "inv_weapon_bow_01", Guns: "inv_weapon_rifle_01", Maces: "inv_mace_01",
   "Two-Handed Maces": "inv_hammer_05", Polearms: "inv_spear_06", Swords: "inv_sword_04", "Two-Handed Swords": "inv_sword_06",
   Staves: "inv_staff_08", "Fist Weapons": "inv_gauntlets_04", Daggers: "inv_weapon_shortblade_01", Thrown: "inv_throwingknife_02",
-  Crossbows: "inv_weapon_crossbow_01", Wands: "inv_wand_01", Lockpicking: "inv_misc_key_03",
+  Crossbows: "inv_weapon_crossbow_01", Wands: "inv_wand_01", "Feral Combat": "ability_druid_catform", Lockpicking: "inv_misc_key_03",
   Alchemy: "trade_alchemy", Blacksmithing: "trade_blacksmithing", Enchanting: "trade_engraving", Engineering: "trade_engineering",
   Herbalism: "spell_nature_naturetouchgrow", Leatherworking: "trade_leatherworking", Mining: "trade_mining",
   Skinning: "inv_misc_pelt_wolf_01", Tailoring: "trade_tailoring", Jewelcrafting: "inv_misc_gem_01",

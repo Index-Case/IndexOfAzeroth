@@ -13,7 +13,7 @@ local D = { asks = {}, open = nil, goneAt = nil, breakAt = nil, rewardAt = nil, 
             LOOK_GAP_MOST = 10, ASKED_FOR = 600, slideId = 0 }
 ns.Director = D
 
-local KIND_CODE = { drift = 1, nextzone = 2, levelup = 3, classquest = 4 }
+local KIND_CODE = { drift = 1, nextzone = 2, levelup = 3, classquest = 4, speednext = 5 }
 local PAGE_ONLY = { levelup = true }
 
 function D.Now() return time() end
@@ -25,7 +25,7 @@ function D.Saved()
     sv = {}
     IndexOfAzerothCharDB.director = sv
   end
-  for _, k in ipairs({ "closed", "told", "background", "classq" }) do sv[k] = type(sv[k]) == "table" and sv[k] or {} end
+  for _, k in ipairs({ "closed", "told", "background", "classq", "speedq" }) do sv[k] = type(sv[k]) == "table" and sv[k] or {} end
   sv.quips = tonumber(sv.quips) or 0
   return sv
 end
@@ -453,6 +453,26 @@ function D.ClassLook(level)
 end
 
 
+D.speedOffered = {}
+function D.SpeedLook(level)
+  local nx = D.NextTable()
+  local sp = nx and type(nx.sp) == "table" and nx.sp or nil
+  local at, to = sp and tonumber(sp.at), sp and tonumber(sp.to)
+  level = level or Plain(Call(UnitLevel, "player"))
+  if not (at and to and level) or level < at or D.asks.speednext or not D.Shown("speednext") then return end
+  local sv = D.Saved()
+  if sv.speedq[to] or D.speedOffered[to] then return end
+  D.speedOffered[to] = true
+  local names = type(sp.g) == "table" and sp.g or {}
+  local fill = { level = at, to = to, gains = #names > 0 and ns.AndList(names) or "" }
+  local text = (#names > 0 and ns.Word("both.speed.next.news", fill) or ns.Word("both.speed.next.news.plain", fill))
+    .. "\n" .. ns.Word("both.speed.next.ask")
+  D.Ask("speednext", { text = text, label = Rules.Line("buttons", "start"), tip = ns.Word("both.speed.next.tip"),
+                       buttons = { replan = function() sv.speedq[to] = "started"; D.Replan(5, 0, {}, tostring(to)) end },
+                       onClose = function() sv.speedq[to] = "dismissed" end })
+end
+
+
 function D.Replan(mode, zone, ids, zoneName)
   local sv = D.Saved()
   local was = type(sv.asked) == "table" and sv.asked.n or 0
@@ -461,6 +481,8 @@ function D.Replan(mode, zone, ids, zoneName)
   D.quip.text, D.quip.held = nil, false
   ns.Print(mode == 2 and Rules.Line("lines", "replan_zone_asked", { zone = Mid(zoneName or "the next zone") })
     or mode == 3 and Rules.Line("lines", "class_asked", { chain = zoneName or "your class quest" })
+    or mode == 5 and ns.Word("both.speed.next.asked", { to = zoneName or "" })
+    or mode == 6 and ns.Word("both.speed.back.asked", { quest = zoneName or "" })
     or Rules.Line("lines", "replan_asked"))
   D.Gone(true)
   D.Changed()
@@ -754,6 +776,7 @@ function D.Second()
   D.resting = resting
   D.fighting = ns.InFight()
   D.ClassLook()
+  D.SpeedLook()
   D.Tick()
 end
 if C_Timer.NewTicker then C_Timer.NewTicker(1, function() pcall(D.Second) end) end
@@ -766,6 +789,7 @@ ns.On("PLAYER_LEVEL_UP", function(_, level)
   D.Dinged(level)
   D.classAt = nil
   D.ClassLook(level)
+  D.SpeedLook(level)
 end)
 ns.On("QUEST_TURNED_IN", function(_, id)
   D.Reward()

@@ -12,6 +12,7 @@ from scipy.sparse import csr_matrix, coo_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
 
 import carried
+import facts
 import nav
 import navstore
 import wmonav
@@ -25,7 +26,7 @@ KEEP_GRAPHS_BYTES = 768 << 20
 FLOOR_REACH = STRIDE * 1.5
 FLOOR_Z = 2.5
 WALK_SPEED = 7.0
-SWIM_SPEED = 4.72
+SWIM_SPEED = facts.SWIM_SPEED
 
 
 def tile_path(inst, col, row, rules=None):
@@ -980,6 +981,7 @@ class Region:
         g = {k: v for k, v in self.g.items()}
         g["trail"] = g["trail"] | profile.walked_blocks(paths, self)
         g["ghost"], g["trail_cost"], g["path_cost"] = profile.ghost, profile.trail_cost, profile.path_cost
+        g["swim_cost"] = nav.swim_cost(paths.gait)
         g["danger_cost"], g["max_up"] = profile.danger_cost, self.max_up
         h, w = g["ground"].shape
         shim = type("Shim", (), {})()
@@ -1312,9 +1314,10 @@ class TravelGraph:
         if not srcs:
             return out
         first, pred = self.costs_from(pk, graph, tuple(srcs[:1]))
-        self.costs_to(region, swim, start, goals, first, pred, out)
+        pace = SWIM_SPEED if ghost else nav.swim_speed(self.paths.gait)
+        self.costs_to(region, swim, start, goals, first, pred, out, pace)
         if None in out and len(srcs) > 1:
-            self.costs_to(region, swim, start, goals, *self.costs_from(pk, graph, tuple(srcs[1:])), out)
+            self.costs_to(region, swim, start, goals, *self.costs_from(pk, graph, tuple(srcs[1:])), out, pace)
         missing = [k for k, v in enumerate(out) if v is None]
         if missing and margin < 3 and self.boxed(region, np.flatnonzero(np.isfinite(first))):
             wider = self.walk_costs(inst, start, [goals[k] for k in missing], rows, mode, level, ghost, start_z, margin * 3,
@@ -1339,7 +1342,8 @@ class TravelGraph:
         return got
 
     @staticmethod
-    def costs_to(region, swim, start, goals, dist, pred, out):
+    def costs_to(region, swim, start, goals, dist, pred, out, pace=None):
+        pace = pace or SWIM_SPEED
         for i, goal in enumerate(goals):
             if out[i] is not None:
                 continue
@@ -1362,7 +1366,7 @@ class TravelGraph:
                 ends = math.hypot(goal[0] - start[0], goal[1] - start[1])
             yards = float(steps.sum()) + ends
             swum = float(steps[wet].sum())
-            out[i] = {"seconds": round((yards - swum) / WALK_SPEED + swum / SWIM_SPEED, 1), "yards": round(yards),
+            out[i] = {"seconds": round((yards - swum) / WALK_SPEED + swum / pace, 1), "yards": round(yards),
                       "cost": round(float(dist[node]) + ends, 1)}
 
 
@@ -1534,9 +1538,10 @@ class TravelGraph:
                        profile.gather, None, False, profile.level, profile.exempt, profile.walker)
         if not s.read_ground():
             return None
-        for stage in (s.read_buildings, s.floors_over, s.rules, s.coarse, s.mobs, s.terrain_graph, s.building_graph,
-                      s.close_graph, s.ends):
-            stage()
+        with nav.untold():
+            for stage in (s.read_buildings, s.floors_over, s.rules, s.coarse, s.mobs, s.terrain_graph, s.building_graph,
+                          s.close_graph, s.ends):
+                stage()
         if reverse:
             starts = list(dict.fromkeys(s.targets or s.fallback))
             if not starts:
@@ -1825,9 +1830,10 @@ class TravelGraph:
 
     def search_stretch(self, inst, a, b, az, bz, profile):
         for margin in (STRETCH_MARGIN, STRETCH_MARGIN * 3):
-            got = self.paths.search(inst, a, b, margin, az, bz, None, houses=False, ghost=profile.ghost,
-                                    avoid=profile.rows, seek=profile.seek, roads=profile.roads, gather=profile.gather,
-                                    level=profile.level, exempt=profile.exempt, walker=profile.walker)
+            with nav.untold():
+                got = self.paths.search(inst, a, b, margin, az, bz, None, houses=False, ghost=profile.ghost,
+                                        avoid=profile.rows, seek=profile.seek, roads=profile.roads, gather=profile.gather,
+                                        level=profile.level, exempt=profile.exempt, walker=profile.walker)
             if got is not None and not got["partial"]:
                 return got
         return None

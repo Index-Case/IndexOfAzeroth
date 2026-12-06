@@ -91,11 +91,15 @@ def each_spawn(t):
 
 
 def fight_level(t, mob_level):
-    if not t.get("mobs") or t.get("friendly") or not mob_level or \
-            not (t["kind"] == "kill" or t["kind"] == "loot" and not t.get("objects")):
+    if not fought(t) or not mob_level:
         return None
     levels = [lv for lv in (mob_level(m) for m in t["mobs"]) if lv]
     return fights_from(min(levels)) if levels else None
+
+
+def fought(t):
+    return bool(t.get("mobs")) and not t.get("friendly") and \
+        (t["kind"] == "kill" or t["kind"] == "loot" and not t.get("objects"))
 
 
 def spread_spawns(here, seed, want):
@@ -537,7 +541,9 @@ class Epic:
 
     def giver_ids(self, givers):
         g = self.giver(givers) or {}
-        return {"npcId": g["npc"]} if g.get("npc") else {"objectId": g["object"]} if g.get("object") else {}
+        if g.get("npc"):
+            return {"npcId": g["npc"], **({"dead": True} if g.get("dead") else {})}
+        return {"objectId": g["object"]} if g.get("object") else {}
 
     def face(self, giver=None, mobs=()):
         if not self.faces:
@@ -591,7 +597,8 @@ class Epic:
         if self.zone_side and self.side:
             pool = [p for p in pool if self.zone_side(p[4]) in (None, self.side)] or pool
         if t["kind"] == "loot" and self.mob_level:
-            pool = [p for p in pool if p[3][0] != "npc" or fights_from(self.mob_level(p[3][1]) or 0) <= level] or pool
+            worth = lambda lv: bool(lv) and fights_from(lv) <= level
+            pool = [p for p in pool if p[3][0] != "npc" or worth(self.mob_level(p[3][1]))] or pool
         return [p[:4] for p in pool]
 
     @staticmethod
@@ -672,6 +679,7 @@ class Epic:
                 **({"getItems": list(t["items"])} if t.get("get") and t.get("items") else {}),
                 **({"getAny": True} if t.get("get") and t.get("items") and t.get("any") else {}),
                 **({"friendly": True} if t.get("friendly") else {}),
+                **({"dead": True} if t.get("dead") else {}),
                 **({"npc": t["names"][str(whose["mobs"][0])]} if t.get("names") and whose.get("mobs")
                    and str(whose["mobs"][0]) in t["names"] else {}),
                 "spawns": self.spawn_spots(inst, kept, whose.get("mobs") or ()),

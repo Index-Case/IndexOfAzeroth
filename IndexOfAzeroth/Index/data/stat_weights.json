@@ -1,5 +1,5 @@
 {
- "built": "2026-12-01",
+ "built": "2026-12-06",
  "classes": {
   "11": {
    "name": "Druid",
@@ -204,9 +204,9 @@
        "level": 15,
        "stat": "def",
        "per": [
-        0.067,
-        0.133,
-        0.2
+        0.1,
+        0.2,
+        0.3
        ]
       }
      ],
@@ -248,9 +248,9 @@
         "level": 15,
         "stat": "def",
         "per": [
-         0.067,
-         0.133,
-         0.2
+         0.1,
+         0.2,
+         0.3
         ]
        }
       ]
@@ -1238,8 +1238,8 @@
        "level": 30,
        "stat": "ohdps",
        "per": [
-        0.65,
-        1.3
+        1.3,
+        2.6
        ]
       }
      ],
@@ -1278,8 +1278,8 @@
         "level": 30,
         "stat": "ohdps",
         "per": [
-         0.65,
-         1.3
+         1.3,
+         2.6
         ]
        }
       ]
@@ -1323,8 +1323,8 @@
        "level": 30,
        "stat": "ohdps",
        "per": [
-        0.6333,
-        1.2667
+        1.2667,
+        2.5333
        ]
       }
      ],
@@ -1363,8 +1363,8 @@
         "level": 30,
         "stat": "ohdps",
         "per": [
-         0.6333,
-         1.2667
+         1.2667,
+         2.5333
         ]
        }
       ]
@@ -1408,8 +1408,8 @@
        "level": 30,
        "stat": "ohdps",
        "per": [
-        0.5833,
-        1.1667
+        1.1667,
+        2.3333
        ]
       }
      ],
@@ -1448,8 +1448,8 @@
         "level": 30,
         "stat": "ohdps",
         "per": [
-         0.5833,
-         1.1667
+         1.1667,
+         2.3333
         ]
        }
       ]
@@ -3894,7 +3894,7 @@
    "stat": "ohdps",
    "pawn": 3.9,
    "ours": 2.6,
-   "full": 3.9,
+   "full": 5.2,
    "talent": "Dual Wield Specialization",
    "why": "A rogue's off-hand weight is Pawn's two thirds of the main hand, and Pawn's rogue off-hand scale weighs an off hand dealing 75%: half a swing with Dual Wield Specialization's 50% on it. Without the talent the off hand deals 50%, so each spec's off-hand weight without it is two thirds of the weight above, and each of the talent's two ranks adds 25% of that back. The talent sits in the Combat tree, so an Assassination or Subtlety rogue has it only with points spent there.",
    "set": "60"
@@ -3905,7 +3905,7 @@
    "stat": "ohdps",
    "pawn": 3.8,
    "ours": 2.5333,
-   "full": 3.8,
+   "full": 5.0666,
    "talent": "Dual Wield Specialization",
    "why": "A rogue's off-hand weight is Pawn's two thirds of the main hand, and Pawn's rogue off-hand scale weighs an off hand dealing 75%: half a swing with Dual Wield Specialization's 50% on it. Without the talent the off hand deals 50%, so each spec's off-hand weight without it is two thirds of the weight above, and each of the talent's two ranks adds 25% of that back. The talent sits in the Combat tree, so an Assassination or Subtlety rogue has it only with points spent there.",
    "set": "60"
@@ -3916,7 +3916,7 @@
    "stat": "ohdps",
    "pawn": 3.5,
    "ours": 2.3333,
-   "full": 3.5,
+   "full": 4.6666,
    "talent": "Dual Wield Specialization",
    "why": "A rogue's off-hand weight is Pawn's two thirds of the main hand, and Pawn's rogue off-hand scale weighs an off hand dealing 75%: half a swing with Dual Wield Specialization's 50% on it. Without the talent the off hand deals 50%, so each spec's off-hand weight without it is two thirds of the weight above, and each of the talent's two ranks adds 25% of that back. The talent sits in the Combat tree, so an Assassination or Subtlety rogue has it only with points spent there.",
    "set": "60"
@@ -3938,7 +3938,7 @@
    "stat": "def",
    "pawn": 1.05,
    "ours": 1.05,
-   "full": 1.25,
+   "full": 1.35,
    "talent": "Thick Hide",
    "why": "Thick Hide gives a druid in Bear Form 0.67, 1.33 and 2.00 armor for each point of defense at its three ranks. At the bear's armor weight of 0.1 that adds 0.067, 0.133 and 0.2 to defense's 1.05, for 1.25 at its third rank.",
    "set": "60"
@@ -6319,7 +6319,7 @@
    "stat": "ohdps",
    "pawn": 3.9,
    "ours": 2.6,
-   "full": 3.9,
+   "full": 5.2,
    "talent": "Dual Wield Specialization",
    "why": "A rogue's off-hand weight is Pawn's two thirds of the main hand, and Pawn's rogue off-hand scale weighs an off hand dealing 75%: half a swing with Dual Wield Specialization's 50% on it. Without the talent the off hand deals 50%, so each spec's off-hand weight without it is two thirds of the weight above, and each of the talent's two ranks adds 25% of that back. The talent sits in the Combat tree, so an Assassination or Subtlety rogue has it only with points spent there.",
    "set": "leveling"
@@ -6330,7 +6330,7 @@
    "stat": "ohdps",
    "pawn": 3.8,
    "ours": 2.5333,
-   "full": 3.8,
+   "full": 5.0666,
    "talent": "Dual Wield Specialization",
    "why": "A rogue's off-hand weight is Pawn's two thirds of the main hand, and Pawn's rogue off-hand scale weighs an off hand dealing 75%: half a swing with Dual Wield Specialization's 50% on it. Without the talent the off hand deals 50%, so each spec's off-hand weight without it is two thirds of the weight above, and each of the talent's two ranks adds 25% of that back. The talent sits in the Combat tree, so an Assassination or Subtlety rogue has it only with points spent there.",
    "set": "leveling"
@@ -6341,7 +6341,7 @@
    "stat": "ohdps",
    "pawn": 3.5,
    "ours": 2.3333,
-   "full": 3.5,
+   "full": 4.6666,
    "talent": "Dual Wield Specialization",
    "why": "A rogue's off-hand weight is Pawn's two thirds of the main hand, and Pawn's rogue off-hand scale weighs an off hand dealing 75%: half a swing with Dual Wield Specialization's 50% on it. Without the talent the off hand deals 50%, so each spec's off-hand weight without it is two thirds of the weight above, and each of the talent's two ranks adds 25% of that back. The talent sits in the Combat tree, so an Assassination or Subtlety rogue has it only with points spent there.",
    "set": "leveling"
@@ -6363,7 +6363,7 @@
    "stat": "def",
    "pawn": 0.39,
    "ours": 0.39,
-   "full": 0.59,
+   "full": 0.69,
    "talent": "Thick Hide",
    "why": "Thick Hide gives a druid in Bear Form 0.67, 1.33 and 2.00 armor for each point of defense at its three ranks. At the bear's armor weight of 0.1 that adds 0.067, 0.133 and 0.2 to defense's 1.05, for 1.25 at its third rank.",
    "set": "leveling"

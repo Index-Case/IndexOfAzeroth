@@ -181,6 +181,13 @@ local function BonusText(link)
 end
 A.BonusText = BonusText
 
+local function TipKey(itemID, bonus)
+  itemID = math.floor(itemID)
+  if bonus and bonus ~= "" then return itemID .. ":" .. bonus end
+  return itemID
+end
+A.TipKey = TipKey
+
 local function CanSuffix(itemID)
   local class = PlainNumber(select(6, Call(C_Item.GetItemInfoInstant, itemID)))
   return class == nil or class == 2 or class == 4
@@ -241,10 +248,11 @@ local function Take(s, i, force)
   s.raw[band] = true
   buyout = math.max(0, math.floor(PlainNumber(buyout) or 0))
   minBid, bidAmount = math.max(0, math.floor(PlainNumber(minBid) or 0)), PlainNumber(bidAmount) or 0
+  count = math.max(1, math.floor(PlainNumber(count) or 1))
   local flags = band + ((PlainNumber(saleStatus) or 0) ~= 0 and F_SOLD or 0)
                 + ((buyout == 0 and minBid > 0) and F_MIN_BID or 0) + (bidAmount > 0 and F_BID or 0)
                 + ((not seller or not link) and F_PART or 0) + (nokey and F_NOKEY or 0)
-  Queue(s, { item = math.floor(itemID), bonus = bonus, count = math.max(1, math.floor(PlainNumber(count) or 1)), buy = buyout,
+  Queue(s, { item = math.floor(itemID), bonus = bonus, count = count, buy = buyout,
              bid = minBid, flags = flags, seller = ((seller or ""):gsub("[~%^/,]", "")):sub(1, SELLER_MAX),
              name = PlainText(name), icon = Plain(icon), q = PlainNumber(quality) })
   return true
@@ -1020,3 +1028,92 @@ function A.Command(arg)
     anim.cost, anim.peak, anim.launched or 0, anim.cap))
   ns.Print(A.AuctionatorWords(s))
 end
+
+
+local function IndexHouse()
+  local p = type(IndexOfAzerothShared) == "table" and IndexOfAzerothShared.prices
+  if type(p) ~= "table" or type(p.realms) ~= "table" or type(p.houses) ~= "table" then return nil end
+  local number = ns.PlayerGuid():match("^Player%-(%d+)%-")
+  local market, side = number and p.realms[number], PlainText(Call(UnitFactionGroup, "player"))
+  return market and side and p.houses[market .. "|" .. side] or nil
+end
+
+function A.TipPrice(key)
+  local h = IndexHouse()
+  if not h then return nil, nil, false end
+  for _, part in ipairs(h) do
+    local v = part[key]
+    if v then
+      local at = v % h.n
+      return (v - at) / h.n, h.at[at], true
+    end
+  end
+  return nil, nil, true
+end
+
+local function TipAge(seconds)
+  seconds = math.max(0, seconds)
+  if seconds < 3600 then return ns.Word("game.auction.tip.age.minutes", { n = math.max(1, math.floor(seconds / 60)) }) end
+  if seconds < 48 * 3600 then return ns.Word("game.auction.tip.age.hours", { n = math.floor(seconds / 3600) }) end
+  return ns.Word("game.auction.tip.age.days", { n = math.floor(seconds / 86400) })
+end
+
+local function HoverCount(tooltip)
+  local ok, owner = pcall(tooltip.GetOwner, tooltip)
+  if not ok or type(owner) ~= "table" then return 1 end
+  local n = PlainNumber(owner.count)
+  local fs = owner.Count
+  if not n and type(fs) == "table" and fs.GetText and Plain(Call(fs.IsShown, fs)) then
+    n = tonumber(PlainText(Call(fs.GetText, fs)) or "")
+  end
+  return n and n > 1 and math.floor(n) or 1
+end
+
+function A.TipLine(tooltip)
+  if not ns.Options().general.auctionPrice or type(tooltip) ~= "table" or not tooltip.GetItem then return end
+  local ok, _, link, id = pcall(tooltip.GetItem, tooltip)
+  if not ok then return end
+  link = PlainText(link)
+  local itemID = link and tonumber(link:match("item:(%d+)")) or PlainNumber(id)
+  if not itemID or itemID <= 0 then return end
+  local key = TipKey(itemID, link and BonusText(link) or "")
+  local price, when, known = A.TipPrice(key)
+  if not known then return end
+  local r, g, b = C.cyan[1], C.cyan[2], C.cyan[3]
+  if not price then
+    tooltip:AddDoubleLine(ns.Word("game.auction.tip.label"), ns.Word("game.auction.tip.never"), r, g, b, 1, 1, 1)
+    return true
+  end
+  tooltip:AddDoubleLine(ns.Word("game.auction.tip.seen", { age = TipAge(time() - (when or time())) }),
+    ns.Word("game.auction.tip.one", { price = ns.Coins(price) }), r, g, b, 1, 1, 1)
+  local n = HoverCount(tooltip)
+  if n > 1 then
+    tooltip:AddDoubleLine(ns.Word("game.auction.tip.total", { count = n }), ns.Coins(price * n), r, g, b, 1, 1, 1)
+  end
+  return true
+end
+
+local function TipSafe(tooltip)
+  local ok, err = pcall(A.TipLine, tooltip)
+  if not ok then ns.Report(ns.Word("game.auction.tip.error"), err) end
+  return ok and err
+end
+
+A.TIP_FRAMES = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefShoppingTooltip1",
+                 "ItemRefShoppingTooltip2" }
+function A.HookTips()
+  if A.tipsHooked then return end
+  A.tipsHooked = true
+  local tdp, kind = TooltipDataProcessor, Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
+  if type(tdp) == "table" and tdp.AddTooltipPostCall and kind then
+    tdp.AddTooltipPostCall(kind, function(tooltip) TipSafe(tooltip) end)
+    return
+  end
+  for _, name in ipairs(A.TIP_FRAMES) do
+    local f = _G[name]
+    if type(f) == "table" and f.HookScript and f.HasScript and f:HasScript("OnTooltipSetItem") then
+      f:HookScript("OnTooltipSetItem", function(tooltip) if TipSafe(tooltip) then tooltip:Show() end end)
+    end
+  end
+end
+ns.On("PLAYER_LOGIN", function() A.HookTips() end)

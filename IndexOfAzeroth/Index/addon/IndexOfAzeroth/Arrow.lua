@@ -161,7 +161,9 @@ local function Settle(check)
   local keep = {}
   for _, p in ipairs(PendingGuides()) do
     local kind, rest = GuideLine(p.line)
-    if PendingClosed(char, p.id) or (check and kind and ns.LineCheck(kind, rest) == check) then keep[p.id] = true end
+    if PendingClosed(char, p.id) or (check and kind and (ns.LineCheck(kind, rest) == check or tonumber(p.pasteCheck) == check)) then
+      keep[p.id] = true
+    end
   end
   char.pendingClosed = keep
   declined = nil
@@ -328,7 +330,35 @@ function ns.RiseWords(rise, yards)
   return ns.Word("both.rise.below"), math.pi
 end
 
+local FALL_NEAR = 25
+function ns.FallWords(path, leg, px, py, easy)
+  if not path or not px then return nil end
+  for i = math.max(1, (leg or 1) - 1), math.min(#path, (leg or 1) + 1) do
+    local b = path[i]
+    local f = b and b.fall
+    if f and Dist(b[1], b[2], px, py) <= FALL_NEAR then
+      local spell = f.spell and f.spell > 0 and ns.PlainText(Call(C_Spell and C_Spell.GetSpellName, f.spell)) or nil
+      if f.kind == "g" and spell then
+        local info = Call(C_Spell and C_Spell.GetSpellCooldown, f.spell)
+        local start, length = info and ns.Plain(info.startTime), info and ns.Plain(info.duration)
+        if start and length and start > 0 and length > 1.5 then
+          return ns.Word(easy and "both.fall.cooldown" or "both.fall.wait", { spell = spell }), math.pi
+        end
+        return ns.Word("both.fall.cast", { spell = spell }), math.pi
+      end
+      if f.kind == "d" then
+        return ns.Word(spell and "both.fall.dare.cast" or "both.fall.dare", { spell = spell, health = f.health or 0 }), math.pi
+      end
+      if (f.health or 0) > 0 then return ns.Word("both.fall.hurt", { health = f.health }), math.pi end
+      return ns.Word("both.fall.jump"), math.pi
+    end
+  end
+  return nil
+end
+
 function ns.HeightHint(path, leg, px, py, yards, state)
+  local fall, down = ns.FallWords(path, leg, px, py)
+  if fall then return fall, down end
   if not path or yards > RISE_SHOW then return nil end
   local pts = {}
   for i, p in ipairs(path) do pts[i] = { p[1], p[2], p.rise, cov = p.cov, over = p.over } end
@@ -657,7 +687,7 @@ local function LegTarget(route, i)
   local leg = route.legs[i]
   if leg.kind == "W" then
     local path = {}
-    for k, p in ipairs(leg.path) do path[k] = { p[1], p[2], leg.continent, rise = p.rise, cov = p.cov } end
+    for k, p in ipairs(leg.path) do path[k] = { p[1], p[2], leg.continent, rise = p.rise, cov = p.cov, fall = p.fall } end
     local last = leg.path[#leg.path]
     return { map = leg.map, x = last[3], y = last[4], name = LegLabel(route, i), continent = leg.continent,
              wx = last[1], wy = last[2], source = SOURCE_TYPED, path = path, leg = 1, route = route, under = leg.under,
@@ -701,10 +731,36 @@ function ns.DecodeWay(mapID, text)
   return out, continent
 end
 
+local FALL_SPELLED = { g = true, s = true }
+local function Letters(text, at, n)
+  local v = 0
+  for k = at, at + n - 1 do
+    local d = B64V[text:sub(k, k)]
+    if not d then return nil end
+    v = v * 64 + d
+  end
+  return v
+end
+function ns.DecodeFalls(pts, text)
+  text = text or ""
+  local i = 1
+  while i <= #text do
+    local kind = text:sub(i, i)
+    if kind ~= "g" and kind ~= "s" and kind ~= "h" then return end
+    local place, yards, health = Letters(text, i + 1, 2), Letters(text, i + 3, 2), Letters(text, i + 5, 2)
+    local spell = FALL_SPELLED[kind] and Letters(text, i + 7, 4) or 0
+    if not (place and yards and health and spell) then return end
+    if pts[place] then pts[place].fall = { yards = yards, health = health, spell = spell, kind = kind } end
+    i = i + 7 + (FALL_SPELLED[kind] and 4 or 0)
+  end
+end
+
 local UNDER, HEIGHT_MARK = "*", ":"
 function ns.DecodeRise(pts, letters)
   letters = letters or ""
-  local cover
+  local cover, falls
+  letters, falls = letters:match("^([^/]*)/?(.*)$")
+  ns.DecodeFalls(pts, falls)
   letters, cover = letters:match("^([^%.]*)%.?(.*)$")
   local at, inside = 1, false
   for k = 1, #cover do
@@ -754,7 +810,7 @@ function ns.RouteCommand(payload)
         if not way or #way == 0 then return ns.Print(ns.NOT_WHOLE) end
         local under, top = ns.DecodeRise(way, letters)
         leg = { kind = "W", map = tonumber(cmap), path = {}, continent = continent, under = under or nil, top = top }
-        for i, b in ipairs(way) do leg.path[i] = { b[1], b[2], rise = b.rise, cov = b.cov } end
+        for i, b in ipairs(way) do leg.path[i] = { b[1], b[2], rise = b.rise, cov = b.cov, fall = b.fall } end
         local last = leg.path[#leg.path]
         last[3], last[4] = MapSpot(leg.map, continent, last[1], last[2])
       else
@@ -965,7 +1021,7 @@ end
 
 function ns.SetWorldPath(mapID, pts, continent, name, under, top)
   local path = {}
-  for i, p in ipairs(pts) do path[i] = { p[1], p[2], continent, rise = p.rise, cov = p.cov } end
+  for i, p in ipairs(pts) do path[i] = { p[1], p[2], continent, rise = p.rise, cov = p.cov, fall = p.fall } end
   local fx, fy = path[#path][1], path[#path][2]
   if target and target.continent == continent and Dist(target.wx, target.wy, fx, fy) <= SAME_YARDS then
     target.path, target.leg, target.under, target.top = path, 1, under or nil, top

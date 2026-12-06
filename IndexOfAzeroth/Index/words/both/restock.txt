@@ -2,3 +2,4 @@
 # placeholders: item, npc
 
 buy = Buy {item} at {npc}
+limited = {npc} has limited stock, and the stock can be sold out when you get there.

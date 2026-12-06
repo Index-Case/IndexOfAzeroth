@@ -123,9 +123,27 @@ def spec_set(spec, level):
     return spec if (level or 0) >= SET_60 else (spec or {}).get("leveling") or spec or {}
 
 
-def spec_info(weights, cls, nums, role=None, ranks=None, *, level):
+def stat_order(w):
+    return sorted((k for k in w if k not in WEAPON_DAMAGE), key=lambda k: (-per_budget(w, k), k))
+
+
+def placed(w, order):
+    default = stat_order(w)
+    named = [k for k in dict.fromkeys(order or ()) if k in w and k not in WEAPON_DAMAGE]
+    row = named + [k for k in default if k not in named]
+    if row == default:
+        return w, default
+    out = dict(w)
+    for k, was in zip(row, default):
+        out[k] = w[k] if k == was else round(per_budget(w, was) / PER_BUDGET.get(k, 1), 6)
+    return out, row
+
+
+def spec_info(weights, cls, nums, role=None, ranks=None, *, level, pick=None, orders=None):
     got = specs_for(weights, cls, spec_tree(nums) or LEVELING_TREE.get(cls), role)
-    s = got[0] if got else {}
+    played = got[0].get("name") if got else ""
+    chosen = [s for s in ((((weights or {}).get("classes") or {}).get(str(cls)) or {}).get("specs") or ()) if pick and s.get("name") == pick]
+    s = (chosen or got or [{}])[0]
     block = spec_set(s, level)
     w, talents, held = block.get("w") or {}, [], []
     for t in block.get("talents") or ():
@@ -146,7 +164,10 @@ def spec_info(weights, cls, nums, role=None, ranks=None, *, level):
                     mine[t["stat"]] = round(mine.get(t["stat"], 0) + t["per"][rank - 1], 4)
             _resolved["kept"][key] = mine
         w = _resolved["kept"][key]
-    return {"name": s.get("name") or "", "w": w, "talents": talents, "known": ranks is not None}
+    base, default = w, stat_order(w)
+    w, row = placed(w, (orders or {}).get(s.get("name")))
+    return {"name": s.get("name") or "", "w": w, "talents": talents, "known": ranks is not None, "played": played or "",
+            "row": row, "default": default, "base": base}
 
 
 def tree_roles(weights):

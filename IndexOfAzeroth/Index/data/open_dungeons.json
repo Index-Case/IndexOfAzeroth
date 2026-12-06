@@ -266,6 +266,58 @@
     "Blackfathom Deeps",
     "The Temple of Atal'Hakkar"
    ]
+  },
+  "31138095": {
+   "post": 31138095,
+   "date": 1796162328,
+   "title": "WoW: Forever Hotfixes - December 1, 2026",
+   "list": false,
+   "open": [],
+   "closed": [],
+   "barred": [],
+   "unread": [
+    "The gates and doors inside Stratholme should now properly Close and Open when Baron Rivendare enters and leave combat."
+   ],
+   "named": [
+    "Blackmaw Hold",
+    "City of Dalaran",
+    "Dire Maul: East",
+    "Dire Maul: North",
+    "Dire Maul: West",
+    "Excavation Site: Wetlands",
+    "Scholomance",
+    "Stratholme"
+   ]
+  },
+  "31171534": {
+   "post": 31171534,
+   "date": 1796342790,
+   "title": "WoW: Forever Hotfixes - December 3, 2026",
+   "list": false,
+   "open": [],
+   "closed": [],
+   "barred": [],
+   "unread": [],
+   "named": [
+    "Dire Maul: East",
+    "Dire Maul: North",
+    "Dire Maul: West",
+    "Stratholme",
+    "Blackrock Depths"
+   ]
+  },
+  "31190252": {
+   "post": 31190252,
+   "date": 1796436811,
+   "title": "WoW: Forever Hotfixes - December 4, 2026",
+   "list": false,
+   "open": [],
+   "closed": [],
+   "barred": [],
+   "unread": [],
+   "named": [
+    "Blackmaw Hold"
+   ]
   }
  }
 }

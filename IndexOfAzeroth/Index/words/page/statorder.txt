@@ -1,0 +1,20 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: spec, played, stat, place, of
+
+key = Stat weights
+hover = Set the order of your stats for both upgrade lists
+title = Stat weights
+pick = Spec
+played = The spec you play ({spec})
+playing = Both upgrade lists weigh stats for {spec}, the spec you play.
+picked = Both upgrade lists weigh stats for {spec}. You play {played}.
+row = The stats for {spec}, the most valuable first
+box = {stat}, place {place} of {of}. Move it with the arrow keys.
+most = Most valuable
+least = Least valuable
+reset = Reset
+reset.none = This order is already the default order.
+close = Close
+asking = The Index is reading your stat weights.
+failed = The Index didn't answer with your stat weights. Open Stat weights again to retry.
+what = Stat weights

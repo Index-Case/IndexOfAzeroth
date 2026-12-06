@@ -1963,7 +1963,7 @@
     "how": "near",
     "name": "Frostwolf",
     "thing": null,
-    "target": "Frostwolf Bloodhound",
+    "target": null,
     "from": "objective",
     "words": "Use the Frostwolf Muzzle when you are near the Frostwolf to 'tame' the beast.",
     "npc": 10981,
@@ -2037,7 +2037,7 @@
     "how": "near",
     "name": "Alterac Ram",
     "thing": null,
-    "target": "Alterac Ram",
+    "target": null,
     "from": "objective",
     "words": "Use the Stormpike Training Collar when you are near the Alterac Ram to 'tame' the beast.",
     "npc": 10990,
@@ -2672,21 +2672,6 @@
     "area": true
    }
   ],
-  "81747": [
-   {
-    "phrase": "near the Vul'gol Ogre Mound",
-    "how": "near",
-    "name": "Vul'gol Ogre Mound",
-    "thing": null,
-    "target": "Elenora Marshwalker",
-    "from": "objective",
-    "words": "Rescue Elenora Marshwalker in the Duskwood Nightmare Incursion in the ruins of a farmhouse near the Vul'gol Ogre Mound and return to Field Captain Palandar.",
-    "npc": null,
-    "object": null,
-    "at": null,
-    "area": true
-   }
-  ],
   "84330": [
    {
     "phrase": "near the Undercroft",
@@ -2860,7 +2845,7 @@
     "how": "near",
     "name": "City of Dalaran",
     "thing": null,
-    "target": "Arcane Mote",
+    "target": null,
     "from": "objective",
     "words": "Collect the Arcane Mote for the Image of Archmage Modera near the City of Dalaran.",
     "npc": null,
@@ -2965,7 +2950,7 @@
     "how": "near",
     "name": "Valley of Bones",
     "thing": null,
-    "target": null,
+    "target": "Escort Rokren out of the Outcast Hideaway",
     "from": "objective",
     "words": "Then inform Nerlokh near the Valley of Bones about what happened.",
     "npc": null,
@@ -3850,10 +3835,10 @@
   ]
  },
  "counts": {
-  "found": 251,
+  "found": 250,
   "resolved": 50,
-  "areas": 150,
+  "areas": 149,
   "unresolved": 51
  },
- "built": "2026-11-30"
+ "built": "2026-12-05"
 }

@@ -95,9 +95,7 @@ end
 local function Back()
   local a = ns.Options().meter.opacity / 100
   for _, s in ipairs({ { win, C.bg, C.edge }, { parts.chart, C.row, C.dim } }) do
-    local f, bg, edge = s[1], s[2], s[3]
-    f:SetBackdropColor(bg[1], bg[2], bg[3], (bg[4] or 1) * a)
-    f:SetBackdropBorderColor(edge[1], edge[2], edge[3], (edge[4] or 1) * a)
+    UI.Tint(s[1], s[2], s[3], a)
   end
 end
 

@@ -9,7 +9,8 @@ const STORM = { from: 0.8, share: 0.5, grid: [12, 7], dark: 0.6, cloudDark: 0.55
   flash: { chunk: 8, quiet: 1.05, short: [0.2, 0.45], long: [0.9, 3.2], burst: 0.35, most: 3, length: 0.2, peak: 0.06, elevation: 68,
     glint: 1.5, fps: 30, apart: Math.PI / 3, side: { soft: 6, bulk: 8, even: 0.5, more: 0.5 } },
   rain: { most: 0.6, cell: 120, per: 54, life: 1.2, deep: 2.5, near: 0.08, trail: 0.06, wander: 0.04,
-    longest: 0.3, least: 4, shift: 0.25, gust: 30, rings: [0.45, 0.8], blur: [1, 2, 3.2], fade: [1, 0.55, 0.3], colour: "light-rain" },
+    longest: 0.3, least: 4, shift: 0.25, gust: 30, rings: [0.45, 0.8], blur: [1, 2, 3.2], fade: [1, 0.55, 0.3], colour: "light-rain",
+    paces: null, paths: null, sized: 0, soft: null },
   haze: { most: 0.12, side: 32, cell: 40, drift: 1, even: 0, colour: "light-haze" },
   shade: { most: 0.06, steps: 2 } };
 const STORM_SCREEN = [3840, 2160];
@@ -203,19 +204,29 @@ function stormRainSpots(frame, W, H, ypx, t, r = STORM.rain) {
   for (let ci = Math.floor(Math.min(...ns) / C); ci <= Math.floor(Math.max(...ns) / C); ci++) {
     for (let cj = Math.floor(Math.min(...ws) / C); cj <= Math.floor(Math.max(...ws) / C); cj++) {
       for (let k = 0; k < r.per; k++) {
-        const phase = stormRand(ci, cj, k, 61)(), when = t / r.life + phase, life = Math.floor(when);
+        const seed = stormRand(ci, cj, k, 61), phase = seed(), pace = r.paces ? r.paces[Math.floor(seed() * r.paces.length)] : 1;
+        const span = r.life / pace, when = t / span + phase, life = Math.floor(when);
         const rand = stormRand(ci, cj, k, life, 67), q = stormOnScreen(f, { n: (ci + rand()) * C, w: (cj + rand()) * C });
         if (q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H) continue;
-        const turn = rand() * 2 * Math.PI, off = rand() * r.wander * R;
-        out.push({ q, share: when - life, aim: [Math.cos(turn) * off, Math.sin(turn) * off] });
+        const turn = rand() * 2 * Math.PI, off = rand() * r.wander * R, share = when - life;
+        out.push({ q, share, aim: [Math.cos(turn) * off, Math.sin(turn) * off], slip: r.paths ? stormSlip(r.paths, rand, share * span, pace) : null,
+          size: r.sized ? rand() : 0 });
       }
     }
   }
   return out;
 }
-function stormDrop(q, share, at, R, gust = 0, aim = [0, 0], r = STORM.rain) {
+function stormSlip(paths, rand, s, pace) {
+  let pick = rand() * paths.reduce((sum, p) => sum + p.share, 0), path = paths[paths.length - 1];
+  for (const p of paths) if ((pick -= p.share) < 0) { path = p; break; }
+  const a = (path.way * Math.PI) / 180, go = path.drift * pace * s, phase = rand() * 2 * Math.PI;
+  const swing = path.sway ? path.sway * Math.sin((2 * Math.PI * s) / path.swing + phase) : 0;
+  return [Math.cos(a) * go - Math.sin(a) * swing, Math.sin(a) * go + Math.cos(a) * swing];
+}
+function stormDrop(q, share, at, R, gust = 0, aim = [0, 0], r = STORM.rain, slip = null) {
   const cx = at[0] + aim[0], cy = at[1] + aim[1], sx = (q[0] - cx) * r.deep, sy = (q[1] - cy) * r.deep;
-  const far = Math.hypot(sx, sy) + 1e-9, z = r.near + (r.deep - r.near) * share, x0 = cx + sx / z, y0 = cy + sy / z;
+  const far = Math.hypot(sx, sy) + 1e-9, z = r.near + (r.deep - r.near) * share;
+  const x0 = cx + sx / z + (slip ? slip[0] : 0), y0 = cy + sy / z + (slip ? slip[1] : 0);
   const len = Math.min(r.longest * R, Math.max(r.least * gust, far * (1 / (z - r.trail) - 1 / z)));
   return { x0, y0, x1: x0 + (sx / far) * len, y1: y0 + (sy / far) * len, strength: Math.min(1, share * 20, (1 - share) * 10) * (1 - 0.4 * share) };
 }
@@ -259,6 +270,7 @@ class Storm {
     this.lit = { id: null, sides: new Map() };
     this.hazeTiles = new Map();
     this.hazeSheet = null;
+    this.blobs = new Map();
     this.view = null;
     this.shown = 0;
     this.zoomIn = 0;
@@ -510,24 +522,45 @@ class Storm {
     const at = stormRainPoint(v.width, v.height, stormScreenWay(v.frame, v.wind), v.windYards, r);
     const R = Math.hypot(v.width / 2, v.height / 2), bands = r.blur.map(() => [[], [], []]), gust = Math.min(1, v.windYards / r.gust);
     for (const spot of stormRainSpots(v.frame, v.width, v.height, v.ypx, now / 1000, r)) {
-      const d = stormDrop(spot.q, spot.share, at, R, gust, spot.aim, r);
+      const d = stormDrop(spot.q, spot.share, at, R, gust, spot.aim, r, spot.slip);
       if (d.x0 < 0 || d.y0 < 0 || d.x0 > v.width || d.y0 > v.height) continue;
-      const far = Math.hypot(d.x0 - at[0], d.y0 - at[1]) / R, ring = far < r.rings[0] ? 0 : far < r.rings[1] ? 1 : 2;
+      const far = Math.hypot(d.x0 - at[0], d.y0 - at[1]) / R, out = far * (1 - r.sized) + spot.size * r.sized;
+      const ring = out < r.rings[0] ? 0 : out < r.rings[1] ? 1 : 2;
       bands[ring][Math.min(2, Math.floor(d.strength * 3))].push(d);
     }
     ctx.lineCap = "round";
     ctx.strokeStyle = tint(r.colour);
     bands.forEach((ring, j) => ring.forEach((band, k) => {
+      if (!band.length) return;
       ctx.globalAlpha = (strength * r.fade[j] * (k + 1)) / 3;
-      ctx.lineWidth = r.blur[j];
+      if (r.soft && r.soft.wide[j] > 1) {
+        const blob = this.blob(r.colour, r.blur[j] * r.soft.wide[j]), half = blob.width / 2;
+        for (const d of band) ctx.drawImage(blob, Math.round(d.x0 - half), Math.round(d.y0 - half));
+        return;
+      }
       ctx.beginPath();
       for (const d of band) {
         ctx.moveTo(d.x0, d.y0);
         ctx.lineTo(d.x1, d.y1);
       }
+      ctx.lineWidth = r.blur[j];
       ctx.stroke();
     }));
     ctx.globalAlpha = 1;
+  }
+
+  blob(colour, size) {
+    const key = `${colour}|${size}`;
+    let c = this.blobs.get(key);
+    if (!c) {
+      const px = Math.max(2, Math.ceil(size)), g = (c = this.canvas(px, px)).getContext("2d"), rgb = tintRgb(colour).join(", ");
+      const fill = g.createRadialGradient(px / 2, px / 2, 0, px / 2, px / 2, px / 2);
+      for (const [at, a] of [[0, 1], [0.25, 0.8], [0.5, 0.42], [0.75, 0.12], [1, 0]]) fill.addColorStop(at, `rgba(${rgb}, ${a})`);
+      g.fillStyle = fill;
+      g.fillRect(0, 0, px, px);
+      this.blobs.set(key, c);
+    }
+    return c;
   }
 
   turnedPicture(img, turn, w, h) {

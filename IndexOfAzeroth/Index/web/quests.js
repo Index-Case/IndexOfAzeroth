@@ -3,6 +3,7 @@
 
 const questMenu = $("quest-menu"), questList = $("quest-list"), questButton = $("btn-quests");
 const questsUi = { view: "log", zones: null, zonesAt: 0, zonesFor: "", picked: new Set(), pickedFor: null, logAt: undefined,
+  logXp: undefined,
   find: "",
   done: undefined, doneFor: null, doneAt: 0, doneFind: "",
   texts: {}, textsAsked: new Set(), textsAt: 0, textsFor: null, textOpen: null };
@@ -46,25 +47,57 @@ function questLog() {
 function logHtml(log) {
   if (!log) return `<p class="menu-note">${word("page.quests.log.none")}</p>`;
   if (!log.some((e) => e.id)) return `<p class="menu-note">${word("page.quests.log.empty")}</p>`;
-  return log.map((e) => {
-    if (e.header != null) {
-      return `<div class="ql-head">${esc(e.header)}${e.folded ? `<small>${word("page.quests.log.folded")}</small>` : ""}</div>`;
-    }
-    return questRow(e);
-  }).join("");
+  const zones = logZones(log), top = questXpTop(log);
+  const zoneTop = Math.max(0, ...zones.map((z) => logZoneXp(z) ?? 0));
+  return zones.map((z) => logZoneHtml(z, top, zoneTop)).join("");
+}
+function logZones(log) {
+  const zones = [];
+  for (const e of log) {
+    if (e.header != null || !zones.length) zones.push({ header: e.header ?? null, folded: !!e.folded, quests: [] });
+    if (e.header == null) zones[zones.length - 1].quests.push(e);
+  }
+  return zones;
+}
+function logZoneXp(z) {
+  const known = z.quests.map((e) => questXpOf(e.id)).filter((xp) => xp != null);
+  return known.length ? known.reduce((sum, xp) => sum + xp, 0) : null;
+}
+function logZoneHtml(z, top, zoneTop) {
+  const rows = z.quests.map((e) => questRow(e, top)).join("");
+  if (z.header == null) return rows;
+  if (z.folded && !rows) return `<div class="ql-head">${esc(z.header)}<small>${word("page.quests.log.folded")}</small></div>`;
+  const xp = logZoneXp(z), n = z.quests.filter((e) => e.id).length;
+  const label = `<span class="ql-zone-name">${esc(z.header)}</span><small>${esc(wordCount("page.quests.zones.quests", n))}</small>${
+    xp == null ? "" : xpBarHtml(xp, zoneTop, word("page.quests.log.zone.xp.tip", { zone: z.header, xp: num(xp) }))}`;
+  return plusFoldHtml(`questlog:${z.header}`, "ql-zone", "", label, rows, esc(word("page.quests.log.zone.tip", { zone: z.header })));
+}
+
+const questXpOf = (id) => app.questXp?.[id];
+const questXpTop = (log) => Math.max(0, ...log.filter((e) => e.id).map((e) => questXpOf(e.id) ?? 0));
+function questXpHtml(e, top) {
+  const xp = questXpOf(e.id);
+  return xp == null ? "" : xpBarHtml(xp, top, word("page.quests.xp.tip", { xp: num(xp) }));
+}
+function xpBarHtml(xp, top, tip) {
+  return `<span class="ql-xp" title="${esc(tip)}"><span class="ql-xp-bar" style="--share:${
+    top ? xp / top : 0}"></span><span class="ql-xp-n">${esc(word("page.quests.xp", { xp: num(xp) }))}</span></span>`;
 }
 
 const lineNamed = (line) => itemNamed(line.text, line.item, line.itemName);
 
-function questRow(e) {
+const questMarkPic = (e) => `<img class="ql-mark-pic" src="/ui/${e.complete ? "turnin" : "incomplete"}.png" alt="">`;
+
+function questRow(e, top) {
   const state = e.failed ? `<li class="failed">${word("page.quests.failed")}</li>` : e.complete ? `<li class="ready">${word("page.quests.ready")}</li>` : "";
   const objs = state || e.objectives.map((o) => `<li class="${o.finished ? "done" : ""}">${lineNamed(o)}</li>`).join("")
     || (e.text ? `<li>${lineNamed(e)}</li>` : "");
-  const at = questSpot(e), box = `ql-pick-${e.id}`;
+  const at = questSpot(e), box = `ql-pick-${e.id}`, ready = e.complete && !e.failed;
   const go = at ? (at.turnin ? word("page.quests.go.turnin") : word("page.quests.go.objectives")) : NO_QUEST_MARK;
   const open = questsUi.textOpen === e.id;
-  return `<div class="ql-quest${open ? " open" : ""}" data-quest="${e.id}"><label class="ql-pick" for="${box}" data-hover="quest:${e.id}"><span class="ql-mark ${e.complete ? "ready" : e.failed ? "failed" : "open"}" aria-hidden="true">${e.complete ? "?" : "…"}</span>
-      <span class="ql-body"><span class="ql-title" data-quest-text="${e.id}" role="button" aria-expanded="${open}" title="${open ? word("page.quests.text.hide") : word("page.quests.text.show")}" style="color:${questColor(e.level)}">[${e.level}${e.group ? "+" : ""}] ${esc(e.title)}</span>
+  return `<div class="ql-quest${open ? " open" : ""}${ready ? " ready" : ""}" data-quest="${e.id}"><label class="ql-pick" for="${box}" data-hover="quest:${e.id}">${questMarkPic(e)}
+      <span class="ql-body"><span class="ql-title" data-quest-text="${e.id}" role="button" aria-expanded="${open}" title="${open ? word("page.quests.text.hide") : word("page.quests.text.show")}"${ready ? "" : ` style="color:${questColor(e.level)}"`}>[${e.level}${e.group ? "+" : ""}] ${esc(e.title)}</span>
+      ${questXpHtml(e, top)}
       ${questsUi.texts[e.id]?.blurb ? `<span class="ql-blurb">${esc(questsUi.texts[e.id].blurb)}</span>` : ""}
       ${objs ? `<ul class="ql-obj">${objs}</ul>` : ""}</span></label>
     <button class="key small ql-go" data-quest-go="${e.id}"${at ? "" : " disabled"} title="${go}">${word("page.quests.go")}</button>
@@ -370,6 +403,33 @@ function classKey() {
     cls ? `classicon_${cls}` : "inv_misc_book_11"}.jpg" alt="">${word("page.quests.class")}</button>`;
 }
 
+function speedKey(sp = questsUi.speed) {
+  const o = sp?.speed, on = o && app.tracks?.epic?.key === o.key;
+  const shut = o ? "" : sp?.cap ? word("page.quests.speed.cap") : word("page.quests.speed.waiting");
+  const names = (o?.gains || []).map((g) => g.name);
+  const tip = shut || (names.length ? word("page.quests.speed.tip", { level: o.to, spells: andList(names) })
+    : word("page.quests.speed.tip.plain", { level: o.to }));
+  const icons = (o?.gains || []).filter((g) => g.icon).map((g) => `<img class="ql-gain" src="/fileicon/${g.icon}.jpg" alt="">`).join("");
+  return `<button class="ql-epickey${on ? " on" : ""}" data-speed-epic${shut ? " disabled" : ""} title="${esc(tip)}"><img src="/icon/spell_nature_swiftness.jpg" alt="">${
+    esc(o ? word("both.speed.name", { to: o.to }) : word("page.quests.speed"))}${icons}</button>`;
+}
+function refreshSpeed() {
+  const who = `${app.character || ""}:${app.state?.level || 0}`;
+  if (questsUi.speedFor === who) return Promise.resolve(questsUi.speed);
+  return askFor("/api/epic/speed", () => getJson("/api/epic/speed", { key: null }))?.then((d) => {
+    questsUi.speed = d;
+    questsUi.speedFor = who;
+    if (!questMenu.hidden && questsUi.view === "log") buildQuestMenu();
+    renderTracks();
+    return d;
+  }, () => null) || Promise.resolve(null);
+}
+function startSpeed(sp = questsUi.speed) {
+  const o = sp?.speed;
+  if (!o) return;
+  startEpic({ key: o.key, name: word("both.speed.name", { to: o.to }), label: word("page.quests.speed.label", { level: o.to }) });
+}
+
 function buildQuestMenu() {
   loadPicks();
   const log = questLog();
@@ -378,14 +438,15 @@ function buildQuestMenu() {
   const scroller = questMenu.querySelector(".ql-scroll, .qz-list");
   const scrolled = scroller?.scrollTop || 0;
   const written = setHtml(questList, questsUi.view === "zones" ? zonesHtml() : questsUi.view === "profs" ? profsViewHtml()
-    : questsUi.view === "done" ? doneHtml() : `
+    : questsUi.view === "done" ? doneHtml() : SAVED_VIEWS[questsUi.view] ? savedViewHtml(questsUi.view) : `
     <div class="ql-top"><button class="ql-epickey" data-view="zones" title="${word("page.quests.zone-epic.tip")}"><img src="/icon/inv_misc_map_01.jpg" alt="">${word("page.quests.zone-epic")}</button>
       <button class="ql-epickey" data-log-epic${picked.length ? "" : " disabled"}
         title="${picked.length ? word("page.quests.log-epic.tip") : word("page.quests.log-epic.none")}"><span class="ql-mark" aria-hidden="true">!</span>${word("page.quests.log-epic")}${picked.length ? ` (${picked.length})` : ""}</button>
       ${campKey()}
       ${classKey()}${helpButton("classquest")}
+      ${speedKey()}
       <button class="ql-epickey" data-view="profs" title="${word("page.quests.profs.tip")}"><img src="/icon/trade_blacksmithing.jpg" alt="">${word("page.quests.profs")}</button>
-      ${doneKey()}</div>
+      ${doneKey()}${savedKey("quests")}</div>
     ${questMarkSwitches()}
     <div class="ql-scroll">${logHtml(log)}</div>`);
   const again = questMenu.querySelector(".ql-scroll, .qz-list");
@@ -414,6 +475,7 @@ function refreshQuestZones(force) {
 const toggleQuestMenu = dropdown(questButton, questMenu, "q", () => {
   hoverQuest(null);
   refreshQuestZones();
+  refreshSpeed();
   if (questsUi.view === "done") refreshQuestsDone();
   askQuestTexts(true);
   buildQuestMenu();
@@ -422,6 +484,11 @@ const toggleQuestMenu = dropdown(questButton, questMenu, "q", () => {
 
 function applyQuestLog() {
   if (!questsUi.zones && !questMenu.hidden && questsUi.view === "zones") refreshQuestZones();
+  const xp = JSON.stringify(app.questXp);
+  if (xp !== questsUi.logXp) {
+    questsUi.logXp = xp;
+    if (!questMenu.hidden && questsUi.view === "log") buildQuestMenu();
+  }
   const at = app.questlog?.at ?? null;
   if (at === questsUi.logAt) return;
   questsUi.logAt = at;
@@ -441,6 +508,8 @@ function questMenuClicked(e) {
   }
   const go = e.target.closest("button[data-quest-go]");
   if (go) return go.disabled ? undefined : guideToQuest(+go.dataset.questGo);
+  const fold = e.target.closest("button[data-fold-key]");
+  if (fold) return toggleFold(fold.dataset.foldKey, fold);
   const view = e.target.closest("button[data-view]");
   if (view) {
     questsUi.view = view.dataset.view;
@@ -471,6 +540,12 @@ function questMenuClicked(e) {
     if (cq.disabled || !c) return;
     toggleQuestMenu(false);
     return startEpic({ key: `class:${c.c}`, name: c.n, label: word("page.quests.class.label", { name: c.n }) });
+  }
+  const speed = e.target.closest("button[data-speed-epic]");
+  if (speed) {
+    if (speed.disabled) return;
+    toggleQuestMenu(false);
+    return startSpeed();
   }
   const epic = e.target.closest("button[data-log-epic]");
   if (epic && !epic.disabled) {

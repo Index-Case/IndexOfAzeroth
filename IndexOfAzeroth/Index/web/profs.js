@@ -83,7 +83,7 @@ function renderProfPanels() {
 }
 
 function profsViewHtml() {
-  const head = `<div class="qz-head"><button class="qz-back" data-view="log">Back</button><span>Professions</span>${helpButton("profepics")}</div>`;
+  const head = `<div class="qz-head"><button class="qz-back" data-view="log">Back</button><span>Professions</span>${helpButton("profepics")}${savedKey("profs")}</div>`;
   const d = profs.data;
   if (!d) {
     return `${head}<p class="menu-note">${askNote("/api/profepics", { what: "your professions", again: () => askProfEpics(true) })}</p>`;

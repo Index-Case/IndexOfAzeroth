@@ -126,6 +126,7 @@
     <section class="reload-panel" id="reload-panel" hidden></section>
     <section class="mapnote" id="mapnote" hidden></section>
     <section class="runbox" id="runbox" hidden></section>
+    <div class="plan-rest" id="plan-rest" role="status" hidden></div>
     <section class="track epic" id="track-epic" hidden></section>
     <section class="track epic side" id="track-side-0" hidden></section>
     <section class="track epic side" id="track-side-1" hidden></section>
@@ -139,6 +140,7 @@
   <div class="addon-notice" id="addon-notice" role="status" hidden></div>
   <button class="help-q big help-map" id="help-map" data-help="map" title="How The Index of Azeroth works" aria-label="Help: The Index of Azeroth"></button>
   <div class="gamepick ask-box" id="ask-box" role="dialog" hidden></div>
+  <div class="gamepick stat-order" id="stat-order" role="dialog" aria-label="Stat weights" hidden></div>
   <div class="overlay-legend" id="overlay-legend" hidden></div>
   <div class="plan-legend" id="plan-legend" hidden></div>
   <div class="plan-stage" id="plan-stage" aria-live="polite" hidden></div>
@@ -169,6 +171,7 @@
       </svg>
       <span id="orient-label">North up</span>
     </button>
+    <label class="sticky-key" id="minimap-key"><input type="checkbox" id="show-minimap"> <span id="minimap-label"></span></label>
     <button class="key small" id="btn-contours" aria-pressed="false"><svg class="contour-ic" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4.5 13.5C3 9 6.5 3.5 12.5 3.5S21.5 8 20.5 13S15 21 10.5 20.5S5.5 17 4.5 13.5Z"/><path d="M8.5 13C8 10 10 7.5 13 7.8S17.4 10.5 16.6 13.3S13 17 11 16.6S8.8 14.8 8.5 13Z"/><path class="contour-ic-top" d="M11.8 12.2C11.7 11.3 12.5 10.8 13.3 11.1S14 12.6 13.3 13S12 13 11.8 12.2Z"/></svg><span id="contours-label"></span></button>
     <button class="key small square" id="btn-zoomout" title="Zoom out (-)">&minus;</button>
     <button class="key small square" id="btn-zoomin" title="Zoom in (+)">+</button>
@@ -308,6 +311,7 @@
 <script src="aoespots.js"></script>
 <script src="tooltip.js"></script>
 <script src="market.js"></script>
+<script src="statorder.js"></script>
 <script src="rolls.js"></script>
 <script src="queue.js"></script>
 <script src="prospect.js"></script>
@@ -339,9 +343,11 @@
 <script src="meterspellview.js"></script>
 <script src="books.js"></script>
 <script src="spirithealers.js"></script>
+<script src="trackring.js"></script>
 <script src="camp.js"></script>
 <script src="profs.js"></script>
 <script src="sides.js"></script>
+<script src="saved.js"></script>
 <script src="recipes.js"></script>
 <script src="expedition.js"></script>
 <script src="model.js"></script>

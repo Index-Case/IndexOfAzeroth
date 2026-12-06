@@ -60,13 +60,13 @@ import upgrades
 import talentplan
 import youtube
 from serverlog import log_error, log_note
-from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, save_todo, spell_icons, stat_weights, stored_icon, todo_answer, todo_lock
-from planning import (NoRoom, asked_epic, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
+from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, mend, save_todo, spell_facts, spell_icons, stat_weights, stored_icon, todo_answer, todo_lock
+from planning import (NoRoom, asked_epic, open_saved, saved_plans, asked_now, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
                       profession_summary, quest_marks, quest_zones, quests_done, round_or_through, start_fresh, wanted, way_danger, weigh_route, camp_opens,
-                      camp_state, class_chains, planned_blind, quest_levels_of, route_travel, skips_held, your_spec, UNDER_ROCK,
+                      camp_state, class_chains, planned_blind, quest_levels_of, route_travel, skips_held, speed_offer, your_spec, UNDER_ROCK,
                       quest_epic, dungeons_out_of, quest_colours_of)
 from gathering import (GATHER_SEARCH_KEEP, GRIND_MAPS_MOST, GRIND_SEARCH_SECONDS, SEARCHES_MOST, GatherSearch,
-                       _searches_lock, camp_walk, safest_way)
+                       _searches_lock, camp_walk, safest_way, sweep_reach)
 from shared import quiet_table
 from shared import indoors_kw
 from dungeons import share_stars
@@ -300,6 +300,23 @@ def get_video_live(h, hub):
     return send_asked(h, lambda: {"live": streams.live(q.get("site"), q.get("channel"))})
 
 
+def fall_notes(falls, heal=0):
+    facts = spell_facts()
+    name = lambda sid: ((facts.get(sid) or {}).get("move") or {}).get("name") or ""
+    falls = [{**f, "spell": heal} if f["kind"] == "dare" and heal else f for f in falls]
+    icons = spell_icons([name(f["spell"]) for f in falls if f.get("spell") and name(f["spell"])])
+    return [{**f, **({"spellName": name(f["spell"]), "icon": icons.get(name(f["spell"]))} if f.get("spell") else {}),
+             **({"formName": name(f["form"])} if f.get("form") else {})} for f in falls]
+
+
+FALL_FORMAT = 25
+
+
+def falls_told(hub):
+    nums = (getattr(hub, "status", None) or {}).get("nums") or {}
+    return (nums.get("lineFormat") or 0) >= FALL_FORMAT
+
+
 @serves("GET", "/api/path")
 def get_path(h, hub):
     q, world = h.query(), hub.world
@@ -336,7 +353,8 @@ def get_path(h, hub):
             avoid = ((mode, level, faction, want) + ((world.level_cap(),) if mode == "fight" else ()), mobs) \
                 + (("seek",) if mode == "fight" else ("roads",) if mode == "safe" else ())
         level = None if ghost else whole(q.get("level"))
-        with (nav.wm.background() if q.get("bg") == "1" else contextlib.nullcontext()), asked:
+        told = nav.guarded(falls_told(hub))
+        with (nav.wm.background() if q.get("bg") == "1" else contextlib.nullcontext()), asked, told:
             body = round_or_through(hub, inst, start, goal, start_z, goal_z, indoor_flag, ghost, avoid, level or None, mode,
                                     side=q.get("faction") or None)
         body = dict(body) if body else body
@@ -348,6 +366,18 @@ def get_path(h, hub):
             if easy and easy.get("points") and not easy.get("partial"):
                 covered, indoor = covered_split(hub, inst, easy["points"], rooms=True)
                 body["easy"] = {"points": easy["points"], "length": easy["length"], "covered": covered, "indoor": indoor}
+        if body and q.get("dare") == "1" and not ghost and mode != "gather" and falls_told(hub) \
+                and nav.may_offer(body, start, goal):
+            with nav.wm.background() if q.get("bg") == "1" else contextlib.nullcontext(), nav.dared():
+                dare = nav.offered(round_or_through(hub, inst, start, goal, start_z, goal_z, indoor_flag, ghost, avoid,
+                                                    level or None, mode, side=q.get("faction") or None), body)
+            if dare and dare.get("points"):
+                covered, indoor = covered_split(hub, inst, dare["points"], rooms=True)
+                body["dare"] = {"points": dare["points"], "length": dare["length"], "covered": covered, "indoor": indoor,
+                                "saves": round(body["length"] - dare["length"]),
+                                "falls": fall_notes(nav.falls_of(dare), mend(*hub.characters.moves_said()))}
+        if body and body.get("drops"):
+            body["falls"] = fall_notes(nav.falls_of(body))
         if body and body.get("overZones"):
             body["overZones"] = zone_names(hub, body["overZones"])
         if body and body.get("enemyCities"):
@@ -396,7 +426,7 @@ def get_shared_progress(h, hub):
 
 @serves("GET", "/api/activity")
 def get_activity(h, hub):
-    return h.send_json(nav.ACTIVITY.now())
+    return h.send_json({**nav.ACTIVITY.now(), "asked": asked_now(hub)})
 
 
 @serves("GET", "/api/navfill")
@@ -667,6 +697,12 @@ def get_epic_skips(h, hub):
     return h.send_json({"skips": skips_held(hub, key)})
 
 
+@serves("GET", "/api/epic/speed")
+def get_epic_speed(h, hub):
+    s = hub.state or {}
+    return h.send_json({"speed": speed_offer(hub), "cap": bool(s.get("level")) and s["level"] >= hub.characters.max_level()})
+
+
 @serves("GET", "/api/epic/nested")
 def get_epic_nested(h, hub):
     q = h.query()
@@ -819,7 +855,8 @@ def get_gathersearch(h, hub):
                   "near": (finite(q["n"]), finite(q["w"])) if q.get("n") else None,
                   "level": whole(q.get("level"), 0) or (hub.state or {}).get("level") or 1,
                   "faction": q.get("faction", ""), "speed": hub.characters.travel_speed(),
-                  "client": q.get("client", ""), "daredevil": q.get("daredevil") == "1"}
+                  "client": q.get("client", ""), "daredevil": q.get("daredevil") == "1",
+                  "reach": sweep_reach(hub, q["layer"])}
     except (KeyError, ValueError):
         return h.send_error(400)
     with _searches_lock:
@@ -1200,6 +1237,45 @@ def get_prospectpictures(h, hub):
 def get_statweights(h, hub):
     weights = stat_weights()
     return h.send_json({**weights, "you": your_spec(hub, weights)}) if weights else h.send_error(404)
+
+
+def stat_rows(hub, weights):
+    you = your_spec(hub, weights)
+    specs = ((weights.get("classes") or {}).get(str(you["cls"])) or {}).get("specs") or ()
+    rows = []
+    for s in specs:
+        got = your_spec(hub, weights, pick=s["name"])
+        rows.append({"name": s["name"], "role": s.get("role"), "row": got["row"], "default": got["default"]})
+    return {"pick": you["name"] if you["picked"] else None, "played": you["played"], "specs": rows}
+
+
+@serves("GET", "/api/statorder")
+def get_statorder(h, hub):
+    weights = stat_weights()
+    return h.send_json(stat_rows(hub, weights)) if weights else h.send_error(404)
+
+
+@serves("POST", "/api/statorder")
+def post_statorder(h, hub, body):
+    weights, key = stat_weights(), hub.characters.current
+    if not weights or not key:
+        return h.send_error(404)
+    body = body if isinstance(body, dict) else {}
+    names = {s["name"] for s in ((weights.get("classes") or {}).get(str((hub.status or {}).get("classId"))) or {}).get("specs") or ()}
+    if "pick" in body:
+        ok = (body["pick"] is None or body["pick"] in names) and hub.statorder.pick(key, body["pick"])
+    else:
+        ok = body.get("spec") in names and hub.statorder.set_order(key, body["spec"], body.get("order"))
+    return h.send_json(stat_rows(hub, weights)) if ok else h.send_error(400)
+
+
+@serves("POST", "/api/statorder/reset")
+def post_statorder_reset(h, hub, body):
+    weights, key = stat_weights(), hub.characters.current
+    if not weights or not key:
+        return h.send_error(404)
+    ok = hub.statorder.reset(key, (body if isinstance(body, dict) else {}).get("spec"))
+    return h.send_json(stat_rows(hub, weights)) if ok else h.send_error(400)
 
 
 def send_picture(h, spec):
@@ -1836,7 +1912,8 @@ def post_pending(h, hub, body):
         title = body.get("guide") if isinstance(body.get("guide"), str) else ""
         page = body.get("page") if isinstance(body.get("page"), str) else ""
         what = body.get("what") if isinstance(body.get("what"), str) else ""
-        written = bool(hub.pending) and hub.pending.set(line, playing_now(hub), title[:80], page[:40], what[:12])
+        paste = body.get("paste") if isinstance(body.get("paste"), str) and len(body["paste"]) <= 20000 else ""
+        written = bool(hub.pending) and hub.pending.set(line, playing_now(hub), title[:80], page[:40], what[:12], paste)
     elif body.get("clear") is True:
         written = bool(hub.pending) and hub.pending.clear(body.get("kind") if body.get("kind") in ("go", "loop") else "go")
     else:
@@ -1868,6 +1945,9 @@ def post_shared_epic(h, hub, body):
         indoors = body.get("indoors")
         if not (indoors is None or isinstance(indoors, bool)):
             raise TypeError("indoors: true, false or null")
+        built = body.get("built")
+        if not (built is None or (isinstance(built, str) and len(built) <= 64)):
+            raise TypeError("built: the token of the plan the page shows, or null")
     except (ValueError, KeyError, TypeError, IndexError):
         return h.send_error(400)
     if not hub.shared:
@@ -1875,7 +1955,8 @@ def post_shared_epic(h, hub, body):
     version, last, side = (hub.shared.data or {}).get("version"), hub.shared.run_start, body.get("side") is True
     try:
         started = start_fresh(hub, key, anchor, plan_mode(body.get("mode")), parked, side=side,
-                              quest_levels=levels, quest_colours=colours, dungeons_out=out, **indoors_kw(indoors))
+                              quest_levels=levels, quest_colours=colours, dungeons_out=out, built=built,
+                              **indoors_kw(indoors))
     except NoRoom as full:
         return h.send_json({"started": False, "full": list(full.args)})
     log_note(f"page start {key}{' side by side' if side else ''}: click {body.get('click')}, "
@@ -1927,6 +2008,33 @@ def post_shared_pick(h, hub, body):
 @serves("POST", "/api/shared/back", only_here="writes the epic set aside back into Shared.lua in the game's addon folder")
 def post_shared_back(h, hub, body):
     return h.send_json({"back": bool(hub.shared) and hub.shared.back()})
+
+
+@serves("GET", "/api/saved")
+def get_saved(h, hub):
+    kind = h.query().get("kind")
+    if kind not in ("quests", "profs"):
+        return h.send_error(400)
+    return h.send_json({"plans": saved_plans(hub, kind == "profs")})
+
+
+@serves("POST", "/api/saved/open", only_here="writes a saved plan into Shared.lua in the game's addon folder")
+def post_saved_open(h, hub, body):
+    key = body.get("key")
+    if not isinstance(key, str) or not key:
+        return h.send_error(400)
+    if not hub.shared:
+        return h.send_json({"opened": False})
+    return h.send_json(open_saved(hub, key))
+
+
+@serves("POST", "/api/saved/delete", only_here="deletes a saved plan, and writes Shared.lua when one was kept closed there")
+def post_saved_delete(h, hub, body):
+    key, char = body.get("key"), body.get("char")
+    if not isinstance(key, str) or not key or not isinstance(char, dict) or not isinstance(char.get("name"), str):
+        return h.send_error(400)
+    got = hub.shared.drop_saved(key, char) if hub.shared else None
+    return h.send_json({"deleted": got == "gone", "running": got == "running"})
 
 
 @serves("POST", "/api/addons", fetches="the addons' install and updates: Check addons now",

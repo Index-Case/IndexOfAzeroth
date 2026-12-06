@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import bisect
 import math
 import re
 
@@ -99,6 +100,60 @@ def said_for(t, said):
         if got and any(w and (w in got or got in w) for w in want):
             return line
     return None
+
+
+def reached(levels, level):
+    return bisect.bisect_left(levels, level) - 1
+
+
+def game_level(step):
+    code = step.get("k") or EPIC_CODE.get(step.get("kind"))
+    return max((step.get("min") or 0) if code == "P" else 0, step.get("hold") or 0)
+
+
+def order_level(step, work=None):
+    if work is None:
+        work = (step.get("suits") or 0) if (step.get("k") or EPIC_CODE.get(step.get("kind"))) == "O" else 0
+    return max(game_level(step), work or 0)
+
+
+LOG_MOST = 20
+
+
+def log_room(log_most, held):
+    return max(log_most or LOG_MOST, held)
+
+
+def log_change(step):
+    k = step.get("k") or EPIC_CODE.get(step.get("kind"))
+    return 1 if k == "P" else -1 if k == "T" or dropped(step) is not None else 0
+
+
+def log_load(steps, held):
+    out, n = [], held
+    for s in steps:
+        out.append(n)
+        n += log_change(s)
+    return out + [n]
+
+
+DROP = "drop"
+
+
+def dropped(step):
+    if step.get("what") != DROP:
+        return None
+    return (step.get("need") or {}).get(DROP)
+
+
+def drops_due(steps, held, room, most):
+    out, n = [], held
+    for i, s in enumerate(steps):
+        if log_change(s) > 0 and n >= room and len(out) < most:
+            out.append(i)
+            n -= 1
+        n += log_change(s)
+    return out
 
 
 def step_ids(step):

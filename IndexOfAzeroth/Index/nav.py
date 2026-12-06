@@ -32,10 +32,12 @@ import storedonly
 import arrays
 import carried
 import navstore
+import waystore
 import facts
 import client
 import realign
 import routes
+import director_rules
 
 
 class Activity:
@@ -114,7 +116,7 @@ WAYS = os.path.join(ROOT, "data", "ways.json")
 WAY_HEIGHT = 6.0
 NPC_TRAILS = os.path.join(ROOT, "data", "npc_trails.npz")
 KEPT_WAYS = os.path.join(ROOT, "data", "navways")
-WAYS_VERSION = 11
+WAYS_VERSION = 12
 KEPT_WAY_NAME = re.compile(r"w(\d+)-([0-9a-f]{32})\.json")
 WAYS_DATA = (WAYS, NPC_TRAILS) + tuple(os.path.join(ROOT, "data", f) for f in ("world.json", "maps.json", "cities.json"))
 NPC_TRAIL_Z = 4.0
@@ -192,11 +194,69 @@ FALL_MARGIN = 3.0
 FALL_MOST = (0.5 + FALL_OFF) / FALL_SHARE - FALL_MARGIN
 FALL_MARKED = FALL_FROM - FALL_MARGIN
 FALL_ALL = 0.5
-FALL_COST = 4.0
+HEALTH_SECONDS = director_rules.FALL["health"].value
+DARE_ALL = 1.0 - director_rules.FALL["left"].value
+FALL_DARE = (DARE_ALL + FALL_OFF) / FALL_SHARE - FALL_MARGIN
+DARE_SAVES = director_rules.FALL["saves"].value
+FLOAT_SPEED = 7.0
+FALL_PULL, FALL_TOP = 19.29, 60.15
+GUARD_EDGE = 1.5
+GUARD_COST = 100.0
 
 
 def fall_share(yards):
     return 0.0 if yards < FALL_FROM else min(1.0, max(0.0, FALL_SHARE * yards - FALL_OFF))
+
+
+def fall_seconds(yards):
+    yards = np.maximum(np.asarray(yards, np.float64), 0.0)
+    top = FALL_TOP / FALL_PULL
+    reach = 0.5 * FALL_PULL * top ** 2
+    return np.where(yards <= reach, np.sqrt(2.0 * yards / FALL_PULL), top + (yards - reach) / FALL_TOP)
+
+
+def fall_price(yards, walk, safe=0.0):
+    yards = np.asarray(yards, np.float64)
+    landed = np.maximum(yards - safe, 0.0) + FALL_MARGIN
+    share = np.where(landed < FALL_FROM, 0.0, np.clip(FALL_SHARE * landed - FALL_OFF, 0.0, 1.0))
+    return np.maximum(walk, facts.RUN_SPEED * fall_seconds(yards)) + wmonav.DROP_COST \
+        + facts.RUN_SPEED * HEALTH_SECONDS * share
+
+
+def falls_of(way):
+    if way.get("falls"):
+        return way["falls"]
+    pts, out = way.get("points") or [], []
+    for i in way.get("drops") or ():
+        yards = pts[i - 1][2] - pts[i][2] if 0 < i < len(pts) and len(pts[i - 1]) > 2 and len(pts[i]) > 2 else None
+        out.append({"top": i - 1, "end": i, "yards": None if yards is None else round(float(yards), 1),
+                    "health": None if yards is None else round(fall_share(yards + FALL_MARGIN) * 100), "kind": "hurt"})
+    return out
+
+
+def guard_height(gait):
+    if gait is None or not gait.guard:
+        return 0.0
+    if not gait.guard_lasts:
+        return math.inf
+    t = max(0.0, gait.guard_lasts - GUARD_EDGE)
+    if gait.guard_kind == "float":
+        return t * FLOAT_SPEED
+    top = FALL_TOP / FALL_PULL
+    return 0.5 * FALL_PULL * min(t, top) ** 2 + FALL_TOP * max(0.0, t - top)
+
+
+def swim_speed(gait):
+    if gait is None:
+        return facts.SWIM_SPEED
+    return facts.RUN_SPEED if gait.water else facts.SWIM_SPEED * gait.swim
+
+
+def swim_cost(gait):
+    if gait is None:
+        return SWIM_COST
+    slow = (facts.RUN_SPEED - swim_speed(gait)) / (facts.RUN_SPEED - facts.SWIM_SPEED)
+    return 1.0 + (SWIM_COST - 1.0) * min(1.0, max(0.0, slow))
 
 
 def ground_stands(ground, z, bare=False):
@@ -230,6 +290,58 @@ def easy_way(falls_only=False):
         yield
     finally:
         EASY.reset(token)
+
+
+GUARDED = carried.switch(__name__, "guarded", False)
+
+
+@contextlib.contextmanager
+def guarded(on=True):
+    token = GUARDED.set(on)
+    try:
+        yield
+    finally:
+        GUARDED.reset(token)
+
+
+def unguarded():
+    return guarded(False)
+
+
+DARED = carried.switch(__name__, "dared", False)
+
+
+@contextlib.contextmanager
+def dared(on=True):
+    token = DARED.set(on)
+    try:
+        with unguarded() if on else contextlib.nullcontext():
+            yield
+    finally:
+        DARED.reset(token)
+
+
+@contextlib.contextmanager
+def untold():
+    with unguarded(), dared(False):
+        yield
+
+
+def fall_all():
+    return DARE_ALL if DARED.get() else FALL_ALL
+
+
+def offered(dare, way):
+    if not dare or not way or dare.get("partial") or way.get("partial") or None in (dare.get("length"), way.get("length")):
+        return None
+    if not any(f["kind"] == "dare" for f in falls_of(dare)) or dare.get("fall", 0) > DARE_ALL:
+        return None
+    return dare if way["length"] - dare["length"] >= DARE_SAVES else None
+
+
+def may_offer(way, start, goal):
+    return bool(way) and not way.get("partial") and way.get("length") is not None \
+        and way["length"] - math.hypot(goal[0] - start[0], goal[1] - start[1]) >= DARE_SAVES
 
 
 RINGED = carried.switch(__name__, "ringed", True)
@@ -1190,13 +1302,8 @@ def prune_cache():
                 os.remove(os.path.join(CACHE, name))
                 gone += 1
     folder = ways_folder()
-    ways = listed(folder) if folder else set()
-    for name in ways:
-        m = KEPT_WAY_NAME.fullmatch(name)
-        if m and int(m[1]) != WAYS_VERSION and f"w{WAYS_VERSION}-{m[2]}.json" in ways:
-            with contextlib.suppress(OSError):
-                os.remove(os.path.join(folder, name))
-                gone += 1
+    if folder:
+        gone += waystore.prune(folder, WAYS_VERSION)
     return gone
 
 
@@ -1690,12 +1797,17 @@ def offshore(g, step=CELL):
 
 def cell_weights(g, step=CELL):
     swim = on_water(g)
-    weight = np.where(swim, 1.0 if g.get("ghost") else SWIM_COST, 1.0)
+    price = g.get("swim_cost", SWIM_COST)
+    weight = np.where(swim, 1.0 if g.get("ghost") else price, 1.0)
     if not g.get("ghost") and "ocean" in g:
         weight = weight * np.where(swim & g["ocean"], OCEAN_COST, 1.0)
     if not g.get("ghost") and swim.any():
         out = offshore(g, step)
-        weight = weight * np.where(swim, 1 + (OFFSHORE_COST - 1) * np.clip((out - OFFSHORE_FROM) / OFFSHORE_SPAN, 0, 1), 1.0)
+        far = (OFFSHORE_COST - 1) * np.clip((out - OFFSHORE_FROM) / OFFSHORE_SPAN, 0, 1)
+        if price != SWIM_COST:
+            sea = g["ocean"] if "ocean" in g else np.zeros(swim.shape, bool)
+            far = far * np.where(sea, 1.0, (price - 1) / (SWIM_COST - 1))
+        weight = weight * np.where(swim, 1 + far, 1.0)
     if "tilt" in g:
         near = maximum_filter(g["tilt"], size=3, mode="nearest")
         limit = g.get("max_up", MAX_UP)
@@ -1763,12 +1875,12 @@ def climb_limit(g):
     return g.get("max_up", MAX_UP) if g.get("easy") else max(g.get("max_up", MAX_UP), CLIMB_UP)
 
 
-def blocked_cells(g):
+def blocked_cells(g, faces=True):
     ground, water = g["ground"], g["water"]
     swim = on_water(g)
     height = np.where(swim, water, ground)
     limit = climb_limit(g)
-    steep = (~swim & (g["tilt"] > limit)) if not g.get("ghost") else np.zeros(ground.shape, bool)
+    steep = (~swim & (g["tilt"] > limit)) if not g.get("ghost") and faces else np.zeros(ground.shape, bool)
     blocked = (np.isnan(ground) | g["holes"]) & ~g["trail"] | g["hazard"] | steep
     if "walls" in g:
         opened = g["trail"] & ~g["floored"] if "floored" in g else g["trail"]
@@ -1803,6 +1915,9 @@ def move_masks(g, step, cell_state=None):
     face = ghost_faces(g, swim) if ghost else None
     fall = (g.get("fall_most") or 0.0) if step <= CELL * 1.01 else 0.0
     down = max(MAX_DROP * step / CELL, fall)
+    guard = bool(g.get("guard")) and not ghost and fall and "tilt" in g
+    hard = blocked_cells(g, faces=False)[2] if guard else None
+    face = ghost_faces(g, swim) if guard else face
     out = []
     for d, (dr, dc) in enumerate(STEPS):
         dist = step * (math.sqrt(2) if dr and dc else 1)
@@ -1817,9 +1932,14 @@ def move_masks(g, step, cell_state=None):
             out.append((dr, dc, rs, cs, ok, dist, ok & leap))
             continue
         ok = free & (wet | ((rise <= dist * up) & (-rise <= down)))
-        out.append((dr, dc, rs, cs, ok, dist, ok & ((~wet & (-rise > dist * up)) | leap)))
+        dropped = ok & ((~wet & (-rise > dist * up)) | leap)
+        if guard:
+            guarded = ~hard[rs, cs] & ~hard[rt, ct] & unbarred(dr, dc, 0, 0, d) & ~wet & (rise <= 0) \
+                & ((face[rs, cs] | face[rt, ct]) | (-rise > down))
+            ok, dropped = ok | guarded, dropped | guarded
+        out.append((dr, dc, rs, cs, ok, dist, dropped))
     if step <= CELL * 1.01:
-        drop_max = math.inf if ghost else max(g.get("cliff_jump", CLIFF_JUMP), fall)
+        drop_max = math.inf if ghost or guard else max(g.get("cliff_jump", CLIFF_JUMP), fall)
         for dr, dc in JUMPS:
             dist = step * math.hypot(dr, dc)
             rs, cs, rt, ct = shifted(h, w, dr, dc)
@@ -1848,6 +1968,9 @@ def priced_moves(g, step, masks, weight, cells):
     up = math.tan(math.radians(g.get("max_up", MAX_UP)))
     h, w = g["ground"].shape
     flat = cell_weights({k: v for k, v in g.items() if k != "tilt"}, step) if g.get("ghost") and "tilt" in g else None
+    guard = g.get("guard") and g.get("fall_most") and not g.get("ghost") and "tilt" in g and step <= CELL * 1.01
+    face = ghost_faces(g, swim) if guard else None
+    safe = g.get("fall_safe") or 0
     for dr, dc, rs, cs, ok, dist, drop in masks:
         _, _, rt, ct = shifted(h, w, dr, dc)
         steep = (height[rt, ct] - height[rs, cs] > dist * up) & ~(swim[rs, cs] & swim[rt, ct]) \
@@ -1856,8 +1979,20 @@ def priced_moves(g, step, masks, weight, cells):
         if flat is not None:
             down = height[rt, ct] < height[rs, cs]
             cost = np.where(down, dist * (flat[rs, cs] + flat[rt, ct]) / 2, cost)
-        risky = np.where(drop, np.maximum(height[rs, cs] - height[rt, ct] - FALL_MARKED, 0), 0) if g.get("fall_most") else 0
-        yield dr, dc, rs, cs, ok, cost + drop * np.float32(wmonav.DROP_COST) + np.float32(FALL_COST) * risky, drop
+        priced = cost + drop * np.float32(wmonav.DROP_COST)
+        if g.get("fall_most"):
+            fell = height[rs, cs] - height[rt, ct]
+            at = np.nonzero(drop & ((fell > dist * up) | (dist > step * 1.5)))
+            if at[0].size:
+                priced = np.array(priced, np.float32)
+                priced[at] = fall_price(fell[at], cost[at], safe)
+        if guard:
+            guarded = drop & (face[rs, cs] | face[rt, ct] | (height[rs, cs] - height[rt, ct] > g["fall_most"]))
+            leaves = guarded & ~face[rs, cs]
+            down = np.maximum(dist, (height[rs, cs] - height[rt, ct]) * (facts.RUN_SPEED / FLOAT_SPEED)) \
+                if g.get("guard_float") else dist
+            priced = np.where(guarded, down + leaves * np.float32(wmonav.DROP_COST + (g.get("guard_cost") or 0)), priced)
+        yield dr, dc, rs, cs, ok, priced, drop
 
 
 def block_pieces(g, s):
@@ -2723,13 +2858,13 @@ def rideable(side, walker):
     return walker is None or walker.rides is None or side in (None, walker.rides)
 
 
-WALK_TABLES = ("populated_of", "zone_levels", "capitals")
+WALK_TABLES = ("populated_of", "zone_levels", "capitals", "gait")
 
 
 def rules_stamp(tables):
-    levels, caps = tables["zone_levels"], tables["capitals"]
+    levels, caps, gait = tables["zone_levels"], tables["capitals"], tables.get("gait")
     held = (tables["populated_of"] is not None, None if levels is None else tuple(array_digest(a) for a in levels),
-            None if caps is None else caps.stamp)
+            None if caps is None else caps.stamp) + (() if gait is None else (tuple(gait),))
     return hashlib.blake2b(repr(held).encode("utf-8"), digest_size=16).hexdigest()
 
 
@@ -2743,6 +2878,8 @@ class Paths:
     zone_levels = walk_table("zone_levels", "(zone of each area ID, that zone's lowest level): arrays from mapzones "
                                             "(mark_over)")
     capitals = walk_table("capitals", "the capital cities and their sides (Capitals), from mapzones: the walks' sides")
+    gait = walk_table("gait", "how the playing character moves (gamedata.movement's Gait, None for as anyone does), "
+                              "from the hub as the game reports it: a swim's price (swim_cost)")
 
     def __init__(self, terrain=None):
         self.terrain = terrain or Terrain()
@@ -3054,7 +3191,15 @@ class Paths:
     def find(self, instance, start, goal, start_z=None, goal_z=None, indoors=None, ghost=False, avoid=None, level=None,
              side=None):
         got = self.walked(instance, start, goal, start_z, goal_z, indoors, ghost, avoid, level, side)
-        if got and got.get("fall", 0) > FALL_ALL and not EASY.get():
+        guarded = [f for f in (got or {}).get("falls") or () if f["kind"] == "guard"]
+        gait = self.gait if guarded else None
+        if guarded and GUARDED.get() and (any(f["yards"] > guard_height(gait) for f in guarded)
+                                          or (gait.guard_cd and len(guarded) > 1)):
+            with unguarded():
+                bare = self.walked(instance, start, goal, start_z, goal_z, indoors, ghost, avoid, level, side)
+            if bare is not None:
+                got = bare
+        if got and got.get("fall", 0) > fall_all() and not EASY.get():
             with easy_way(falls_only=True):
                 easy = self.walked(instance, start, goal, start_z, goal_z, indoors, ghost, avoid, level, side)
             if easy and not easy.get("partial"):
@@ -3094,6 +3239,9 @@ class Paths:
                  self.mobs_digest(avoid[1]) if avoid else None, level,
                  EASY.get(),
                  RINGED.get(), side or None)
+        gait = self.gait
+        asked += () if gait is None else (tuple(gait), GUARDED.get())
+        asked += ("dared",) if DARED.get() else ()
         key, own = (instance, sr // 3, sc // 3) + asked, (instance, "from", sr, sc) + asked
         stamp = store_stamp()
         with self.lock:
@@ -3209,30 +3357,34 @@ class Paths:
         return tuple(sorted(rules_in_force().items()))
 
     @staticmethod
-    def kept_way_path(folder, key):
-        digest = hashlib.blake2b(repr(key).encode("utf-8"), digest_size=16).hexdigest()
-        return os.path.join(folder, f"w{WAYS_VERSION}-{digest}.json")
+    def way_tile(key):
+        row, col = (key[2], key[3]) if key[1] == "from" else (key[1] * 3, key[2] * 3)
+        return key[0], waystore.way_tile(row, col)
 
     def kept_way(self, keys, instance):
         folder = ways_folder()
-        rules = repr(self.kept_rules()) if folder else None
-        for key in keys if folder else ():
-            got = store.load_json(self.kept_way_path(folder, key), None)
-            if not got or got.get("key") != repr(key) or got.get("rules") != rules:
-                continue
-            box = tuple(got["box"]) if got.get("box") is not None else None
-            data = self.ways_data(instance, box)
-            if got.get("data") == repr(data):
-                return got["way"], box, data
+        if not folder:
+            return None
+        rules, packs = repr(self.kept_rules()), waystore.store(folder, WAYS_VERSION)
+
+        def now(box):
+            box = tuple(box) if box is not None else None
+            return box, self.ways_data(instance, box)
+
+        def served(kept_rules, head, tail, box):
+            return kept_rules == rules and (head, tail) == waystore.split_data(now(box)[1])
+        for key in keys:
+            got = packs.get(*self.way_tile(key), repr(key), accept=served)
+            if got is not None:
+                return (got[4],) + now(got[3])
         return None
 
     def keep_way(self, key, box, data, way):
         folder = ways_folder()
         if not folder:
             return
-        os.makedirs(folder, exist_ok=True)
-        storewriter.save_json_later(self.kept_way_path(folder, key), {"key": repr(key), "rules": repr(self.kept_rules()),
-                                                                 "box": box, "data": repr(data), "way": way}, indent=None)
+        waystore.store(folder, WAYS_VERSION).put(*self.way_tile(key), repr(key), repr(self.kept_rules()), data, box,
+                                                 way)
 
     def mobs_digest(self, rows):
         if rows is None:
@@ -3583,6 +3735,7 @@ class Search:
         g, level, ghost = self.g, self.level, self.ghost
         dungeon = self.dungeon = self.terrain.client_files and self.terrain.is_dungeon(self.instance)
         g["ghost"] = ghost
+        g["swim_cost"] = swim_cost(self.paths.gait)
         g["trail_cost"] = 1.0 if self.gather else SAFE_TRAIL_COST if self.roads else TRAIL_COST
         g["path_cost"] = 1.0 if self.gather else PATH_COST
         g["danger_cost"] = SAFEST_COST if self.roads else SAFE_COST
@@ -3590,7 +3743,14 @@ class Search:
         g["cliff_jump"] = DUNGEON_CLIFF_JUMP if dungeon else CLIFF_JUMP
         easy = EASY.get()
         g["easy"] = easy is True
-        g["fall_most"] = FALL_MOST if not (dungeon or ghost or easy) and self.stride == 1 else None
+        gait = None if ghost else self.paths.gait
+        g["fall_safe"] = gait.safe if gait is not None else 0
+        most = FALL_DARE + (0 if gait is not None and gait.safe_form else g["fall_safe"]) if DARED.get() \
+            else FALL_MOST + g["fall_safe"]
+        g["fall_most"] = most if not (dungeon or ghost or easy) and self.stride == 1 else None
+        g["guard"] = bool(gait is not None and gait.guard and GUARDED.get() and g["fall_most"])
+        g["guard_cost"] = GUARD_COST if g["guard"] and gait.guard_cd else 0.0
+        g["guard_float"] = bool(g["guard"] and gait.guard_kind == "float")
         if level and not ghost and not dungeon:
             self.paths.mark_over(g, level, (self.sr - self.r0, self.sc - self.c0), (self.gr - self.r0, self.gc - self.c0),
                                  exempt=self.exempt)
@@ -3602,7 +3762,8 @@ class Search:
         r0, c0, stride = self.r0, self.c0, self.stride
         fine = self.fine = self.g
         g = self.g = downsample(fine, stride)
-        for k in ("ghost", "trail_cost", "path_cost", "danger_cost", "max_up", "cliff_jump", "easy", "fall_most"):
+        for k in ("ghost", "trail_cost", "path_cost", "danger_cost", "max_up", "cliff_jump", "easy", "fall_most", "swim_cost",
+                  "fall_safe", "guard", "guard_cost", "guard_float"):
             g[k] = fine[k]
         h, w = self.h, self.w = g["ground"].shape
         self.fh, self.fw = fine["ground"].shape
@@ -3700,6 +3861,8 @@ class Search:
         passable = self.passable = np.zeros((fh, fw), bool)
         for dr, dc, rs, cs, ok, _, _ in self.step_moves:
             passable[rs, cs] |= ok
+        if self.fine.get("guard"):
+            passable &= ~blocked_cells(self.fine)[2]
         ground = self.ground = self.fine["ground"]
         offsets, total, hots = self.offsets, self.total, self.hots = [], self.n, []
         for i, (b, k) in enumerate(zip(blds, dear)):
@@ -4126,21 +4289,45 @@ class Search:
         tilt = fine.get("tilt")
         limit = fine.get("max_up", MAX_UP)
         steep = None if tilt is None or fine.get("ghost") else (tilt > limit) & ~fine["trail"] & ~on_water(fine)
-        climbs, drops = [], []
-        for j in range(1, len(pts)):
+        gait, safe = self.paths.gait, fine.get("fall_safe") or 0
+        face = ghost_faces(fine, on_water(fine)) if fine.get("guard") else None
+        near = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 2
+        known = lambda k: cells[k] is not None and len(pts[k]) >= 3
+        climbs, drops, self.falls = [], [], []
+        j = 1
+        while j < len(pts):
             a, b = cells[j - 1], cells[j]
-            if a is None or b is None or len(pts[j - 1]) < 3 or len(pts[j]) < 3:
+            if not known(j - 1) or not known(j):
+                j += 1
                 continue
-            fall = pts[j - 1][2] - pts[j][2]
-            if fall >= FALL_MARKED and max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 2:
-                drops.append(j - 1)
-                self.fallen += fall_share(fall + FALL_MARGIN)
-            elif fall < 0 and steep is not None:
+            k = j
+            while face is not None and near(a, b) and k + 1 < len(pts) and face[cells[k]] and known(k + 1) \
+                    and near(cells[k], cells[k + 1]) and pts[k + 1][2] <= pts[k][2]:
+                k += 1
+            fall = pts[j - 1][2] - pts[k][2]
+            if fall >= FALL_MARKED and near(a, b):
+                drops.extend(range(j - 1, k))
+                hurt = fall_share(fall + FALL_MARGIN - safe)
+                bare = fall_share(fall + FALL_MARGIN)
+                if face is not None and fall > fine["fall_most"]:
+                    kind, hurt, spell = "guard", 0.0, gait.guard
+                elif DARED.get() and fine.get("fall_most") and fall > FALL_MOST + safe:
+                    kind, spell = "dare", 0
+                else:
+                    kind, spell = ("safe", gait.safe_by) if bare > hurt else ("hurt", 0)
+                self.fallen += hurt
+                self.falls.append({"top": j - 2, "end": k - 1, "yards": round(float(fall), 1),
+                                   "health": round(hurt * 100), "kind": kind, **({"spell": spell} if spell else {}),
+                                   **({"form": gait.safe_form} if kind == "safe" and gait.safe_form else {})})
+                j = k + 1
+                continue
+            if fall < 0 and steep is not None:
                 n = max(abs(a[0] - b[0]), abs(a[1] - b[1])) * 2 + 1
                 rr = np.rint(np.linspace(a[0], b[0], n)).astype(np.int64)
                 cc = np.rint(np.linspace(a[1], b[1], n)).astype(np.int64)
                 if steep[rr, cc].any():
                     climbs.append(j - 1)
+            j += 1
         return climbs, drops
 
     def way(self, to_goal=True):
@@ -4192,6 +4379,8 @@ class Search:
         on_ground = lambda a, b: len(pts) > 1 and ground_cells[a] is not None and ground_cells[b] is not None
         if clear(start) and on_ground(0, 1) and crosses(start, pts[1]):
             climbs, drops = [c + 1 for c in climbs], [d + 1 for d in drops]
+            for f in self.falls:
+                f["top"], f["end"] = f["top"] + 1, f["end"] + 1
         else:
             pts = pts[1:]
             ground_cells = ground_cells[1:]
@@ -4258,6 +4447,8 @@ class Search:
         if drops:
             out["drops"] = drops
             out["fall"] = round(self.fallen, 2)
+            if any(f["kind"] != "hurt" for f in self.falls):
+                out["falls"] = self.falls
         if self.degraded:
             out["degraded"] = True
         if near_goal:

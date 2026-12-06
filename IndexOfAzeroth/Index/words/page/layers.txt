@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: n, of, skill, layer, key, pct, zone, name, money, list, last, level, leathers, tip, what, item, loop, text, where, levels, spawns, lap, respawn, kinds, s, fights, x, y, least, most
+# placeholders: n, of, skill, layer, key, pct, zone, name, money, list, last, level, leathers, tip, what, item, loop, text, where, levels, spawns, lap, respawn, kinds, s, fights, x, y, least, most, yards
 
 title = Overlays and Loops
 group.grinding = Grinding
@@ -181,6 +181,11 @@ lap.short.fights = a lap about {lap} with about {fights} of it fighting the mobs
 up = {n} nodes
 up.one = {n} node
 up.none = no
+
+sweep = This loop passes within about {yards} yards of its spawn points, so you leave the line to pick up each node that shows on your minimap.
+sweep.spot = The loop passes this spawn point within tracking range. Its node shows on your minimap when it's up.
+sweep.spot.label = A spawn point the loop sweeps past
+sweep.zoomed = Your minimap is zoomed in past what this loop counts on. Zoom the minimap out to see every node along the loop.
 
 prospecting = Prospecting {kinds}
 prospecting.zone = Prospecting {kinds} in {zone}

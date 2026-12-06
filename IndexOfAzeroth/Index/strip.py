@@ -10,7 +10,7 @@ from protocol import WATCHED_WHOLE, StripError, assemble_bars, is_test_pattern, 
 from linkstats import LinkStats
 from epicwatch import report_key
 import errands
-from layers import XpAuras, lay_gathered
+from layers import KillGaps, XpAuras, lay_gathered
 import questplan
 from mapzones import settle_zone, world_pos
 from planning import (OBJECTIVES, camp_purchase, epic_stop_or_start, grade_state, note_profession_trainer, note_trainer, replan_asked,
@@ -711,6 +711,8 @@ def take_completed(hub, r, data):
 @handles("questlog")
 def take_questlog_frame(hub, r, data):
     logged = take_questlog(hub, r.questlog, data)
+    got = len(r.questlog.sends.get((hub.characters.current, data["gen"]), ()))
+    hub.questlog_coming = (got, data["pages"]) if got else None
     if logged:
         r.extra["questlog"] = logged
         if getattr(hub, "watch", None):
@@ -804,6 +806,16 @@ def take_quest_click(hub, r, data):
     r.extra["questClick"] = {**data, "at": time.time()}
 
 
+def look_moves(hub):
+    look = getattr(hub, "look_moves", None)
+    if look is None:
+        return
+    try:
+        look()
+    except Exception:
+        log_error("the playing character's moves")
+
+
 def reload_frame(reloads, kind, now):
     if kind == "reloading":
         reloads.signal(now)
@@ -866,6 +878,7 @@ def strip_loop(hub):
                             link={"ok": True, "message": message, "block": info["block"]}, **r.extra)
             last_frame, last_message = (last_frame if stale else (seq, payload)), message
             stats.work(time.time() - started, time.time())
+            look_moves(hub)
         except StripError as e:
             errors += 1
             reloads.lost()
@@ -907,9 +920,20 @@ KILL_AFTER_FIGHT = 1.5
 
 def note_kill_pace(hub, state, seen, now=None):
     now = now or time.time()
-    xp, level, combat = state.get("xp"), state.get("level"), bool((state.get("flags") or {}).get("combat"))
+    xp, level, flags = state.get("xp"), state.get("level"), state.get("flags") or {}
+    combat = bool(flags.get("combat"))
     if xp is None or level is None:
         return
+    gaps = seen.setdefault("gaps", KillGaps())
+    pos, speed = state.get("pos"), state.get("speed")
+    speed = speed if isinstance(speed, (int, float)) and not isinstance(speed, bool) else None
+    at = world_pos(state["map"], pos["x"], pos["y"]) if pos and state.get("map") is not None else None
+    away = bool(flags.get("taxi") or flags.get("ghost") or flags.get("dead")) or (speed or 0) >= dayrecord.MOUNT_SPEED
+    if seen.get("busy"):
+        gaps.broke()
+    sample = gaps.frame(now, combat, speed, at, away)
+    if sample:
+        hub.world.pace.note(hub.characters.current, sample, now)
     if seen.get("combat") and not combat:
         seen["ended"] = now
     seen["combat"] = combat
@@ -918,10 +942,9 @@ def note_kill_pace(hub, state, seen, now=None):
     if was is None or (xp <= was and level == was_level) or level < was_level:
         return
     if not combat and now - seen.get("ended", 0.0) > KILL_AFTER_FIGHT:
+        gaps.broke()
         return
-    last, seen["kill"] = seen.get("kill"), now
-    if last and not seen.get("busy"):
-        hub.world.pace.note(hub.characters.current, now - last, now)
+    gaps.kill()
 
 
 def note_kill_xp(hub, kills, seen, used=None):

@@ -23,9 +23,10 @@ function directorSlide(d = directorWord()) {
 
 function slideHtml(s) {
   const words = s.text.split("\n").map((p) => `<p>${esc(p)}</p>`).join("");
-  const cq = s.kind === "classquest";
-  const tip = DirectorRules.line("buttons", cq ? "class_tip" : s.kind === "nextzone" ? "zone_tip" : "replan_tip");
-  const label = DirectorRules.line("buttons", cq ? "start" : "replan");
+  const cq = s.kind === "classquest", sp = s.kind === "speednext";
+  const tip = sp ? word("both.speed.next.tip")
+    : DirectorRules.line("buttons", cq ? "class_tip" : s.kind === "nextzone" ? "zone_tip" : "replan_tip");
+  const label = DirectorRules.line("buttons", cq || sp ? "start" : "replan");
   const replan = s.replan ? `<button class="panel-btn replan-btn" data-director="replan" title="${esc(tip)}">${esc(label)}</button>` : "";
   return `<button class="key small square x-mark" data-director="close" title="${esc(DirectorRules.line("buttons", cq ? "class_close_tip" : "close_tip"))}">&times;</button>
     <div class="director-words">${words}</div>${replan ? `<div class="director-keys">${replan}</div>` : ""}`;
@@ -65,6 +66,8 @@ function directorClicked(e) {
     } else if (s.kind === "classquest" && s.chain) {
       startEpic({ key: `class:${s.chain}`, name: word("page.director.class-quest"),
         label: word("page.director.class-quest.label") });
+    } else if (s.kind === "speednext") {
+      refreshSpeed().then((sp) => startSpeed(sp || undefined));
     } else replanGuide("epic");
   }
   renderDirector();

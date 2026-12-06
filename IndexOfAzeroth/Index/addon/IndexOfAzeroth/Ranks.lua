@@ -336,6 +336,18 @@ end
 
 local SPELLS_EVERY = 90
 local spells = ns.IdPager(23, SPELLS_EVERY)
+local function LearnedMounts(ids, seen)
+  local journal = C_MountJournal
+  if not (journal and journal.GetMountIDs and journal.GetMountInfoByID) then return end
+  local mounts = Call(journal.GetMountIDs)
+  for _, mount in ipairs(type(mounts) == "table" and mounts or {}) do
+    local _, spell, _, _, _, _, _, _, _, hidden, collected = Call(journal.GetMountInfoByID, mount)
+    spell = ns.PlainNumber(spell)
+    if spell and spell > 0 and ns.Plain(collected) == true and ns.Plain(hidden) ~= true and not seen[spell] then
+      seen[spell] = true; ids[#ids + 1] = spell
+    end
+  end
+end
 local function BuildSpells(again)
   local ids, seen = {}, {}
   for line = 1, Call(C_SpellBook.GetNumSpellBookSkillLines) or 0 do
@@ -351,6 +363,7 @@ local function BuildSpells(again)
     end
   end
   if #ids == 0 then return false end
+  LearnedMounts(ids, seen)
   table.sort(ids)
   spells.Offer(ids, table.concat(ids, ","), again)
   return true
@@ -358,7 +371,8 @@ end
 spells.refill = BuildSpells
 ns.SpellsPending, ns.NextSpellsFrame = spells.Pending, spells.Next
 local spellAsked = false
-ns.On({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE" }, function(event, login, reload)
+ns.On({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "NEW_MOUNT_ADDED", "COMPANION_LEARNED" },
+      function(event, login, reload)
   if event == "PLAYER_ENTERING_WORLD" and not (login or reload) then return end
   if spellAsked then return end
   spellAsked = true

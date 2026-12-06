@@ -26,7 +26,7 @@ const market = {
   finder: { text: "", full: false, ask: 0, busy: false, failed: false, found: [], more: false, wait: 0,
             hunt: { line: -1, last: -1, shown: 0, held: false, timer: 0, lines: AH_LINES } },
   view: "search",
-  up: { ask: 0, busy: false, failed: false, known: true, slots: [], rows: [], open: new Set() },
+  up: { ask: 0, busy: false, failed: false, known: true, slots: [], apart: [], rows: [], open: new Set() },
   givers: { ask: 0, busy: false, failed: false, find: null, list: null, from: "search", heat: null },
 };
 const UP_LINES = Object.values(wordsOf("page.items.up.wait"));
@@ -297,9 +297,14 @@ function findLine(e) {
   const listed = a.auctions ? `${num(a.quantity)} listed` : "none listed now";
   return a.sold ? `${listed}, ${num(a.sold)} sold` : listed;
 }
+function findPrice(a) {
+  if (a?.value) return html`${inCoins(a.value)}<small>${word("page.items.price.now", { when: ago(a.scanned) })}</small>`;
+  if (!a?.last) return "";
+  return html`<span class="market-older">${inCoins(a.last.price)}</span><small>${word("page.items.price.older", { when: ago(a.last.at) })}</small>`;
+}
 function findRow(e, i, line = findLine(e)) {
   const src = e.iconStored ? `${e.icon}.jpg` : market.iconsIn.has(e.item) ? `${e.icon}.jpg?in=1` : "inv_misc_questionmark.jpg";
-  const price = e.ah?.value ? html`${inCoins(e.ah.value)}<small>${e.ah.from === "sales" ? "sold lately" : "listed"}</small>` : "";
+  const price = findPrice(e.ah);
   return html`<div class="market-row" data-find="${i}"><span class="market-item" data-tip="${e.item}" data-tip-ah="full"><img class="market-ic q${e.q}"
     src="/icon/${src}" alt=""><span class="market-name q${e.q}">${e.name}<small>${line}</small></span><span class="market-price">${price}</span></span><span
     class="market-keys">${ITEM_KEYS.map((k) => itemKeyHtml(e, i, k))}</span></div>`;
@@ -343,28 +348,32 @@ function dropChance(way) {
 }
 const upWay = (w) => [[UP_WAYS[w.kind](w), dropChance(w), upWhere(w), upTime(w)].filter(Boolean).join(", "), rareMark(w)].filter(Boolean).join(". ");
 function upLine(e) {
-  const from = e.from ? html`<span class="up-from">${word("page.items.up.from", { level: e.from })}</span>` : "";
-  return html`<span class="j-tag ${UP_TAG[e.kind] || "gold"}">${e.tag}</span> ${upWay(e.way)}${from}`;
+  return html`${raw(levelUpMark(e.up, e.from))}<span class="j-tag ${UP_TAG[e.kind] || "gold"}">${e.tag}</span> ${upWay(e.way)}`;
 }
 const upSlotName = (slot) => (GEAR_SLOTS.find(([s]) => s === slot) || [slot, ""])[1];
+function upSlotHtml(s, fold) {
+  const u = market.up, open = u.open.has(fold), more = s.items.length > 1;
+  const rows = (open ? s.items : s.items.slice(0, 1)).map((e) => findRow(e, u.rows.indexOf(e), upLine(e)));
+  const name = html`<span>${upSlotName(s.slot)}</span><small>${num(s.items.length)}</small>`;
+  const head = more ? html`<button type="button" class="up-slot-head fold-plus" data-up-slot="${fold}" aria-expanded="${String(open)}">${name}</button>`
+    : html`<div class="up-slot-head">${name}</div>`;
+  return html`<div class="up-slot${open ? " open" : ""}">${head}${rows}</div>`;
+}
 function upgradesHtml() {
   const u = market.up;
-  const head = html`<div class="up-head"><button type="button" class="qz-back" id="market-up-back">${word("page.items.up.back")}</button><b>${word("page.items.up.key")}</b>${raw(helpButton("upgrades"))}</div>`;
+  const prio = statWeights.data ? prioLine() : "";
+  const head = html`<div class="up-head"><button type="button" class="qz-back" id="market-up-back">${word("page.items.up.back")}</button><b>${word("page.items.up.key")}</b>${raw(helpButton("upgrades"))}</div>
+    <div class="up-weigh">${prio ? html`<p class="g-prio">${prio}</p>` : ""}${raw(statOrderKeyHtml())}</div>`;
   if (u.busy || u.failed) return head;
   if (!u.known) return html`${head}<div class="up-empty">${word("page.items.up.unknown")}</div>`;
-  if (!u.slots.length) return html`${head}<div class="up-empty">${word("page.items.up.empty")}<small>${word("page.items.up.empty.quip")}</small></div>`;
-  return html`${head}${u.slots.map((s) => {
-    const open = u.open.has(s.slot), more = s.items.length > 1;
-    const rows = (open ? s.items : s.items.slice(0, 1)).map((e) => findRow(e, u.rows.indexOf(e), upLine(e)));
-    const name = html`<span>${upSlotName(s.slot)}</span><small>${num(s.items.length)}</small>`;
-    const head = more ? html`<button type="button" class="up-slot-head fold-plus" data-up-slot="${s.slot}" aria-expanded="${String(open)}">${name}</button>`
-      : html`<div class="up-slot-head">${name}</div>`;
-    return html`<div class="up-slot${open ? " open" : ""}">${head}${rows}</div>`;
-  })}`;
+  const apart = u.apart.length ? html`<div class="up-apart">${word("page.items.up.apart")}</div>${u.apart.map((s) => upSlotHtml(s, `a${s.slot}`))}` : "";
+  if (!u.slots.length && !apart) return html`${head}<div class="up-empty">${word("page.items.up.empty")}<small>${word("page.items.up.empty.quip")}</small></div>`;
+  return html`${head}${u.slots.map((s) => upSlotHtml(s, String(s.slot)))}${apart}`;
 }
 function askUpgrades() {
   const u = market.up, mine = ++u.ask;
   market.view = "upgrades";
+  loadStatWeights();
   Object.assign(u, { busy: true, failed: false });
   marketHuntStart(UP_LINES);
   renderMarketFound();
@@ -376,8 +385,8 @@ function askUpgrades() {
   }
   return asked.then((j) => {
     if (mine !== u.ask) return;
-    Object.assign(u, { busy: false, known: j.known !== false, slots: j.slots || [], open: new Set() });
-    u.rows = u.slots.flatMap((s) => s.items);
+    Object.assign(u, { busy: false, known: j.known !== false, slots: j.slots || [], apart: j.apart || [], open: new Set() });
+    u.rows = [...u.slots, ...u.apart].flatMap((s) => s.items);
     renderMarketFound();
     marketPaintHunt();
   }, (e) => {
@@ -588,7 +597,7 @@ function marketClicked(e) {
   } else if (b.id === "market-up") askUpgrades();
   else if (b.id === "market-up-back") showSearch();
   else {
-    const slot = +b.dataset.upSlot, open = market.up.open;
+    const slot = b.dataset.upSlot, open = market.up.open;
     if (open.has(slot)) open.delete(slot); else open.add(slot);
     renderMarketFound();
   }
@@ -745,6 +754,6 @@ if (typeof module === "object") {
                      itemKeyHtml, itemKeyClicked, farmForIt, gatherFor, questForIt, startCraftEpic, craftIt, buyItem, renderMarketFound, lookUp, openMarket, startMarket,
                      GIVER_KINDS, askGivers, giversBack, leaveGivers, giverZone, GIVER_ROWS, GIVERS_TABLE, giverRows, giverKey, GIVER_COLUMNS, giverRowAttrs, giversHtml, giverAt,
                      showGiver, farmGiver, giversClicked, giverLook, drawGiverHeat, chanceText,
-                     UP_LINES, UP_ICON, UP_TAG, UP_WAYS, upTime, rareMark, dropChance, upWay, upLine, upSlotName, upgradesHtml, askUpgrades, showSearch,
+                     UP_LINES, UP_ICON, UP_TAG, UP_WAYS, upTime, rareMark, dropChance, upWay, upLine, upSlotName, upSlotHtml, upgradesHtml, askUpgrades, showSearch,
                      shownFinds, marketClicked, keyHas, marketHuntBusy, COUNTING_ICON, countingKeyHtml };
 }

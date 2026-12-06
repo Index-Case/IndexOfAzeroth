@@ -3,24 +3,27 @@
 const STAGE_GAP = 18;
 const STAGE_EDGE = 16;
 const PLAN_STAGE_WORDS = wordsOf("page.planning.stage");
-const freshPlanStage = (key) => ({ key, stage: null, text: "", spots: [], at: null });
+const PLAN_PASS_WORDS = wordsOf("page.planning.pass");
+const freshPlanStage = (key) => ({ key, name: null, text: "", spots: [], at: null });
 const planStage = freshPlanStage(null);
 
 function planStageOf(said) {
   if (!said) return null;
-  if (PLAN_STAGE_WORDS[said.stage]) return said.stage;
-  return said.of ? "ways" : null;
+  const known = [said.phase, said.stage].find((s) => PLAN_STAGE_WORDS[s]);
+  return known || (said.of ? "ways" : null);
 }
 
 function planStageCount(stage, said) {
   if (stage === "ways") return said.of ? word("page.planning.count.way", { k: Math.min((said.done || 0) + 1, said.of), n: said.of }) : "";
-  if (said.rounds) return word("page.planning.count.round", { n: said.rounds.n, of: said.rounds.of });
+  if (said.rounds) return word("page.planning.count.step", { n: said.rounds.n, of: said.rounds.of });
   if (said.at) return word("page.planning.count.stop", { k: said.at.k, n: said.at.n });
   return "";
 }
 
-function planStageLine(stage, count) {
-  const name = PLAN_STAGE_WORDS[stage];
+const planStageName = (stage, said) => (stage !== "ways" && PLAN_PASS_WORDS[said.rounds?.n]) || PLAN_STAGE_WORDS[stage];
+
+function planStageLine(stage, said) {
+  const name = planStageName(stage, said), count = planStageCount(stage, said);
   return count ? word("page.planning.line", { stage: name, count }) : name;
 }
 
@@ -35,11 +38,11 @@ function syncPlanStage() {
     return;
   }
   if (planStage.key !== t.key) Object.assign(planStage, freshPlanStage(t.key));
-  const text = planStageLine(stage, planStageCount(stage, said));
+  const name = planStageName(stage, said), text = planStageLine(stage, said);
   box.hidden = false;
   box.classList.remove("leaving");
-  if (stage !== planStage.stage) {
-    planStage.stage = stage;
+  if (name !== planStage.name) {
+    planStage.name = name;
     box.classList.remove("writing");
     if (!lessMotion()) {
       void box.offsetWidth;
@@ -115,6 +118,7 @@ $("plan-stage")?.addEventListener("transitionend", planStageGone);
 options.hooks.planmap = { changed: () => { syncPlanLegend(); syncPlanStage(); redraw(); } };
 
 if (typeof module === "object") {
-  module.exports = { STAGE_GAP, STAGE_EDGE, STAGE_CLEAR, PLAN_STAGE_WORDS, planStage, planStageOf, planStageCount, planStageLine,
+  module.exports = { STAGE_GAP, STAGE_EDGE, STAGE_CLEAR, PLAN_STAGE_WORDS, PLAN_PASS_WORDS, planStage, planStageOf, planStageCount,
+    planStageName, planStageLine,
     syncPlanStage, planStageSpots, planStagePlace, planStageClear, planStageBlocks, placePlanStage, planStageGone };
 }

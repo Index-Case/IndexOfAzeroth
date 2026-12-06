@@ -19,7 +19,8 @@ from fog import FogPictures
 import moblevels
 import races
 from firespots import Firespots
-from auction import Auctions, house_key
+from statorder import StatOrders
+from auction import Auctions, house_key, house_listed
 import questplan
 from questpois import QuestPois
 from offers import GiverAnswers
@@ -29,7 +30,9 @@ from gamedata import ITEM_TIPS, SPELL_TIPS, item_name, load_class_spells, load_r
 import upgrades
 from planning import _built, _rides_cache, _routes_cache, _ways_cache, grade_state, measured_respawn, playing_char, stand_heights, standable
 from planning import indoors_of
+from planning import attack_kind
 from planning import UNDER_ROCK, ground_side
+from planning import log_xp
 from planning import glow_index, npc_name
 from planning import over_ground, stand_height
 from handler import STARTED
@@ -55,6 +58,7 @@ from pvp import Fights
 from meterdays import MeterDays
 from financials import Financials, Marks, RecordedMoney
 import gamedata
+import trackdots
 import game
 import storedonly
 from xppace import XPPace
@@ -89,6 +93,7 @@ class Hub:
                       "updates": None}
         self.director_words = {}
         self.replan_heard = None
+        self.questlog_coming = None
         self._grades = None
         self.tiles = load_tiles()
         self.world = WorldLayers()
@@ -104,6 +109,7 @@ class Hub:
         self.characters.leveled = self.levelreports.frame
         self.levelreports.build = lambda key, rep: level_unlocks(self, key, rep)
         self.talentranks = TalentRanks()
+        self.statorder = StatOrders()
         self.ledger = Ledger(resolve=self.characters.resolve)
         self.dayrecord = DayRecord(logs_dir=logs_or_none, open_map=open_world_map, world=mapzones.world_pos,
                                    chars=self.characters.records)
@@ -131,6 +137,7 @@ class Hub:
         self.paths = nav.Paths()
         self.paths.populated_of = lambda inst: self.world.populated(inst)
         self.paths.room_indoors = lambda inst, n, w, z: room_indoors(self, inst, n, w, z)
+        self.moves_seen, self.moves_lock = None, threading.Lock()
         self.decks = Decks(self.paths)
         self.xp_pace = XPPace()
         self.zone_levels = {}
@@ -158,6 +165,7 @@ class Hub:
                                                  (self.characters.data["chars"].get(self.characters.current) or {}).get("name")),
                                 vendor_seen=self.vendor_seen.note)
         self.auction.told = lambda brief: self.publish(auction=brief)
+        self.auction.marketed = lambda key: share_prices(self)
         self.patches = None
         realign.REALIGN.told = self.publish
         realign.REALIGN.place_of = lambda instance, north, west: mapzones.place_name(self, instance, north, west)
@@ -165,6 +173,41 @@ class Hub:
         self.characters.on_move = lambda old, new: move_character(self, old, new)
         for old, new in self.characters.moves():
             move_character(self, old, new)
+
+    def look_moves(self):
+        ranks = getattr(self, "talentranks", None)
+        nums = (self.status or {}).get("nums") or {} if isinstance(getattr(self, "status", None), dict) else {}
+        moved = (self.characters.moved, ranks.version if ranks else 0,
+                 tuple(nums.get(f"tree{t}Points") for t in (1, 2, 3)))
+        if moved == self.moves_seen:
+            return
+        with self.moves_lock:
+            self.moves_seen = moved
+            if self.characters.moves_said()[0] is None:
+                if self.paths.gait is not None:
+                    self.paths.set_tables(gait=None)
+                self.characters.speeds = None
+                return
+        start_thread("moves", self.set_moves, (moved,))
+
+    def set_moves(self, moved):
+        spells, bags = self.characters.moves_said()
+        gait = gamedata.movement(spells, bags)
+        speeds = gamedata.speeds(spells, bags, self.talents_now(moved[2]))
+        with self.moves_lock:
+            if self.moves_seen == moved:
+                if self.paths.gait != gait:
+                    self.paths.set_tables(gait=gait)
+                self.characters.speeds = speeds
+
+    def talents_now(self, points):
+        ranks = getattr(self, "talentranks", None)
+        key = self.characters.current
+        saved = ranks.ranks(key) if ranks and key else None
+        me = self.characters.playing() if saved else None
+        if not saved or not me:
+            return {}
+        return gamedata.talent_spells(me.get("classId"), saved, [p or 0 for p in points] if None not in points else None)
 
     def publish(self, state=None, link=None, status=None, bars=None, **extra):
         with self.cond:
@@ -217,6 +260,8 @@ class Hub:
                          else None,
                          "fires": self.firespots.live(current),
                          "maxLevel": self.characters.max_level(),
+                         "questXp": log_xp((body.get("questlog") or {}).get("entries"), (body["state"] or {}).get("level"),
+                                           self.characters.max_level()),
                          "travelSpeed": self.characters.travel_speed(),
                          "options": self.characters.options(),
                          "stars": self.dungeons.stars_of(current),
@@ -228,6 +273,8 @@ class Hub:
                          "realign": realign.state(body.get("data")),
                          "navfill": nf.brief() if nf else None,
                          "campfire": ticks.campfire_on(self),
+                         "tracking": trackdots.shown(self.tracking, self.strip_lost(body["link"]), time.time(),
+                                                     gamedata.spell_looks),
                          "crates": crate_lines(self, body.get("status")),
                          "grades": grade_lines(self, body.get("epic")),
                          "professions": (self.characters.playing() or {}).get("professions", [])}
@@ -252,7 +299,7 @@ def move_character(hub, old, new):
         return False
     moved = {"levels": hub.levelreports.move(old, new), "days": hub.dayrecord.move(old, new),
              "stars": hub.dungeons.move(old, new), "fires": hub.firespots.move(old, new), "pace": hub.world.pace.move(old, new),
-             "money": hub.ledger.move(old, new)}
+             "money": hub.ledger.move(old, new), "statorder": hub.statorder.move(old, new)}
     if moved["stars"] and getattr(hub, "shared", None):
         start_thread("stars", share_stars, (hub,))
     return any(moved.values())
@@ -354,6 +401,7 @@ def wire_world(hub, world, wait):
     world.ah_prices = lambda: hub.auction.loop_prices() if getattr(hub, "auction", None) else (None, {})
     world.pace.current = hub.characters.current
     world.level_cap = hub.characters.max_level
+    world.attack_kind = lambda: attack_kind(hub)
     world.on_events = lambda: forget_ways(hub)
     world.emptied = lambda: hub.trackdots.emptied() if getattr(hub, "trackdots", None) else ()
     if wait:
@@ -423,6 +471,30 @@ def _share_nodes(hub):
             hub.shared.set_nodes({key: t for key, t in terms.items() if t})
         except OSError:
             log_error("writing the Legacy nodes' terms into Shared.lua")
+
+
+_sharing_prices = threading.Lock()
+
+
+def share_prices(hub):
+    if getattr(hub, "shared", None):
+        start_thread("auction prices into Shared.lua", _share_prices, (hub,))
+
+
+def _share_prices(hub):
+    with _sharing_prices:
+        realms, houses = {}, {}
+        for realm, faction, number in hub.characters.sides():
+            if not house_listed(realm):
+                continue
+            key = house_key(realm, faction)
+            realms[number] = key.partition("|")[0]
+            if key not in houses:
+                houses[key] = hub.auction.tip_prices(key)
+        try:
+            hub.shared.set_prices({"realms": realms, "houses": houses})
+        except OSError:
+            log_error("writing the auction prices into Shared.lua")
 
 
 def crate_lines(hub, status):

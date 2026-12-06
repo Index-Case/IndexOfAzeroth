@@ -2,27 +2,74 @@
 import contextlib
 import contextvars
 import re
+import threading
+import time
 
 import carried
+import director_rules
 import plurals
 import quip_lines
 
 _REPORT = contextvars.ContextVar("plan_report", default=None)
 _CARRIED_BY = carried
 
+STAGE_OF = {"choose": "offers", "trial": "order", "reorder": "order", "nearby": "chores", "settle": "chores"}
+
+_ORDERING = contextvars.ContextVar("plan_ordering", default="order")
+
+_GIVING = contextvars.ContextVar("plan_giving_way", default=None)
+
+
+class Unwanted(BaseException):
+    pass
+
+
+@contextlib.contextmanager
+def giving_way(wanted=None):
+    token = _GIVING.set((wanted, threading.get_ident(), {}))
+    try:
+        yield
+    finally:
+        _GIVING.reset(token)
+
+
+def give_way():
+    giving = _GIVING.get()
+    if giving is None:
+        return
+    pause, (wanted, owner, paused), me = director_rules.PLAN["give_way"].value, giving, threading.get_ident()
+    if time.thread_time() - paused.get(me, 0.0) >= pause:
+        time.sleep(pause)
+        paused[me] = time.thread_time()
+        if wanted is not None and me == owner and not wanted():
+            raise Unwanted()
+
+
+def stage_of(phase):
+    return STAGE_OF.get(phase, phase)
+
+
+def ordering(phase):
+    if _REPORT.get() is not None:
+        _ORDERING.set(phase)
+
 
 def report(stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None, rounds=None, tried=None,
            walked=None, won=None):
+    give_way()
     to = _REPORT.get()
     if to is None:
         return
+    if stage == "order":
+        stage = _ORDERING.get()
     try:
-        to(stage, list(finds), picked, placed, ordered, crumbs, at, rounds, tried, walked, won)
+        to(stage,list(finds), picked, placed, ordered, crumbs, at, rounds, tried, walked, won)
     except Exception:
         pass
 
 
 def weighing(steps, k):
+    give_way()
     if _REPORT.get() is not None and 0 <= k < len(steps):
         report(at=(steps[k], k + 1, len(steps)))
 
@@ -33,19 +80,21 @@ def reporting_now():
 
 @contextlib.contextmanager
 def reporting(to):
-    token = _REPORT.set(to)
+    token, first = _REPORT.set(to), _ORDERING.set("order")
     try:
         yield
     finally:
+        _ORDERING.reset(first)
         _REPORT.reset(token)
 
 
 @contextlib.contextmanager
 def quiet():
-    token = _REPORT.set(None)
+    token, first = _REPORT.set(None), _ORDERING.set("order")
     try:
         yield
     finally:
+        _ORDERING.reset(first)
         _REPORT.reset(token)
 
 

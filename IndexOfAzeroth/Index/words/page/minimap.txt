@@ -1,0 +1,8 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+label = Show minimap
+tip = Outlines the area the minimap in game shows, in the minimap's shape, and darkens the map outside that area a little. Click again to hide the outline.
+none = The minimap's area shows once the game has told the Index how far the minimap reaches.
+ring = The ring round the character shows how far the minimap's tracking reaches.
+tracking = Tracking

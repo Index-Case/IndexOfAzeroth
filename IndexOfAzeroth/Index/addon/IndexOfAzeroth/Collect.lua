@@ -181,10 +181,10 @@ local function ReadTracking()
   for i = 1, count do
     local info = Call(api.GetTrackingInfo, i)
     if type(info) ~= "table" then return nil, false end
-    if Plain(info.active) then
-      local id, kind = Plain(info.spellID), Plain(info.type)
+    local id, kind = Plain(info.spellID), Plain(info.type)
+    if Plain(info.active) and (kind == "spell" or (type(id) == "number" and id > 0)) then
       if #list >= TRACKING_MOST then more = true
-      else list[#list + 1] = { spell = kind == "spell" or (type(id) == "number" and id > 0), id = type(id) == "number" and id or 0 } end
+      else list[#list + 1] = { spell = true, id = type(id) == "number" and id or 0 } end
     end
   end
   return list, more

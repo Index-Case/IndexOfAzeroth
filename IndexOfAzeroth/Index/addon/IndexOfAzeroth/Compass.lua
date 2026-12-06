@@ -674,6 +674,9 @@ function more.Slot(s)
   s.dist:SetWidth(w)
   s.dist:SetJustifyH("CENTER")
   s.dist:SetWordWrap(false)
+  s.autoFly = s.autoFly or UI.AutoFlyMark(f, C.cyan)
+  s.autoFly:ClearAllPoints()
+  s.autoFly:SetPoint("TOP", s.dist, "BOTTOM", 0, -1)
   if s.label then s.label:Hide() end
   s.heightText:ClearAllPoints()
   s.heightText:SetPoint("RIGHT", plate, "LEFT", -4, 0)
@@ -848,11 +851,25 @@ function ns.GuideArrowGivenWay(k)
   if not ns.Options().nav.arrows then return true end
   return k == more.giveOwner and (s.declutter or 1) < 0.5
 end
+more.AUTO_FLY_EVERY = 0.1
+function more.AutoFly(dt)
+  more.autoFlyAge = (more.autoFlyAge or more.AUTO_FLY_EVERY) + dt
+  if more.autoFlyAge < more.AUTO_FLY_EVERY then return end
+  more.autoFlyAge = 0
+  local kinds = ns.AutoFlyKinds()
+  for k, s in pairs(ns.guideSlots or {}) do
+    if s.autoFly then s.autoFly:SetShown(kinds[k] == true) end
+  end
+end
+ns.GuideAutoFly = function(dt) more.AutoFly(dt) end
 function more.BuildBand()
   local band = CreateFrame("Frame", "IndexOfAzerothGuideBand", UIParent)
   band:SetSize(COMPASS_W, more.BAND_H)
   band:Hide()
-  ns.OnTick(band, "the guide arrows under the compass", nil, function(_, dt) more.Declutter(dt) end)
+  ns.OnTick(band, "the guide arrows under the compass", nil, function(_, dt)
+    more.Declutter(dt)
+    more.AutoFly(dt)
+  end)
   more.band = band
   ns.guideBand = band
   for _, s in pairs(ns.guideSlots or {}) do more.Slot(s) end

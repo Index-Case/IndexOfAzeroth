@@ -21,7 +21,7 @@ PRIOR_SALES = 2
 SPREAD_LEAST = 100
 LEVEL_EDGE = 1e-4
 RATE_EDGES = (1.0, 10.0)
-MARK = 9
+MARK = 10
 PRIOR_LEAST = 0.1
 LOW_Q, HIGH_Q = 0.05, 0.95
 HEAT_LEAST = 3
@@ -457,7 +457,8 @@ def market(house, model, files, breaks):
     if earlier:
         _, lines = ad.read_day(files[earlier[-1]], house.pool)
         states = {k: tuple(v["k"]) for k, v in lines.items() if v.get("k")}
-    acc = collections.defaultdict(lambda: {"levels": [], "units": 0, "priced": 0, "last": None, "parts": [], "noise": None})
+    acc = collections.defaultdict(lambda: {"levels": [], "units": 0, "priced": 0, "last": None, "listed": None, "parts": [],
+                                           "noise": None})
     heads, scans, longest, bands = [], [], None, ad.BAND_LEAST
     for day in use:
         head, lines = ad.read_day(files[day], house.pool)
@@ -486,6 +487,8 @@ def market(house, model, files, breaks):
                 a["priced"] += r[ad.R_PRICE] is not None
                 a["units"] += r[ad.R_UNITS]
                 a["last"] = (t, r)
+                if r[ad.R_LOW] is not None:
+                    a["listed"] = (t, r[ad.R_LOW])
                 if r[ad.R_PRICE]:
                     a["noise"] = max(r[ad.R_NOISE] or 0.0, floor)
                 p = ad.sales_of(r)
@@ -517,7 +520,8 @@ def market(house, model, files, breaks):
         sub = subclass_of(classes, k)
         row = {"item": k, "sub": sub, "scans": a["priced"], "listed": 0, "auctions": 0, "cheapest": None, "wall": 0,
                "average": round(a["units"] / len(scans), 2) if scans else 0, "price": None, "state": None,
-               "seen": a["last"][0] if a["last"] else None, "bait": False, "reset": False, "vendor": False}
+               "seen": a["last"][0] if a["last"] else None, "lastListed": list(a["listed"]) if a["listed"] else None,
+               "bait": False, "reset": False, "vendor": False}
         if a["last"] and a["last"][0] == newest:
             r = a["last"][1]
             row.update(listed=r[ad.R_UNITS], auctions=r[ad.R_AUCTIONS], cheapest=r[ad.R_LOW], wall=r[ad.R_WALL] if len(r) > ad.R_WALL else 0,

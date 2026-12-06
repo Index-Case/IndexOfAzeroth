@@ -14,7 +14,25 @@ const LAYER_DOTS = {
   fishing: { color: tint(LOOP_LOOKS.fishing), hot: tint("fishing-hot"), title: word("page.layers.name.fishing"), icon: "trade_fishing" },
   treasure: { color: tint(LOOP_LOOKS.treasure), hot: tint("glint"), title: word("page.layers.name.treasure"), icon: "inv_misc_ornatebox" },
 };
-const GATHER_SKILL = { mining: "miningSkill", herbalism: "herbalismSkill", fishing: "fishingSkill" };
+const GATHER_SKILL = { mining: "miningSkill", herbalism: "herbalismSkill", fishing: "fishingSkill", skinning: "skinningSkill" };
+const GATHER_BANDS = [[25, "orange"], [50, "yellow"], [100, "green"]];
+function gatherTier(layer, needs, nums = app.status?.nums) {
+  const key = GATHER_SKILL[layer];
+  if (!key || !nums) return null;
+  const skill = nums[key];
+  if (skill == null) return "lacking";
+  if (!needs?.length) return null;
+  const reach = needs.filter((n) => n <= skill);
+  if (!reach.length) return "red";
+  if (layer === "fishing") return null;
+  const past = skill - Math.max(...reach);
+  return GATHER_BANDS.find(([b]) => past < b)?.[1] ?? "gray";
+}
+function gatherName(layer, t) {
+  const tier = gatherTier(layer, t.needs);
+  const color = tier === "lacking" ? tint("skill-lacking") : tier && THREAT[tier];
+  return color ? `<span style="color:${color}">${esc(t.name)}</span>` : esc(t.name);
+}
 const NODE_ICON = 14;
 const TOP_ZONES = 6;
 const ZONE_VALUE = { xp: "xp", gold: "gold", skinning: "skin" };
@@ -94,28 +112,33 @@ function leatherTypes() {
   for (const url of viewInstances().map(leatherZonesUrl)) {
     for (const z of layers.leatherZones[url] || []) {
       if (!zones.has(z.map)) continue;
-      for (const [name, [n, need]] of Object.entries(z.leathers)) {
+      for (const [name, [n, need, asks = [need]]] of Object.entries(z.leathers)) {
         const had = count.get(name);
-        count.set(name, had ? [had[0] + n, Math.min(had[1], need)] : [n, need]);
+        count.set(name, had ? [had[0] + n, Math.min(had[1], need), new Set([...had[2], ...asks])] : [n, need, new Set(asks)]);
       }
     }
   }
-  return [...count].map(([name, [n, need]]) => ({ name, id: kinds[name]?.id, icon: kinds[name]?.icon, skill: need, count: n, can: skill >= need }));
+  return [...count].map(([name, [n, need, asks]]) => ({ name, id: kinds[name]?.id, icon: kinds[name]?.icon, skill: need, count: n,
+                                                         can: skill >= need, needs: [...asks] }));
 }
 function areaTypes(layer) {
   if (layer === "skinning") return leatherTypes();
   if (!zoomedOut()) return (layers.data?.dots?.[layer]?.types || []).map((t) => ({ ...t, can: layers.gatherAll || t.can }));
   const kinds = layers.nodeKinds?.[layer] || {}, skill = app.status?.nums?.[GATHER_SKILL[layer]] || 0;
-  const zones = new Set(searchArea().zones), count = new Map();
+  const zones = new Set(searchArea().zones), count = new Map(), needs = new Map();
   for (const inst of viewInstances()) {
     for (const z of layers.nodeZones[inst] || []) {
       if (!zones.has(z.map)) continue;
-      for (const [name, n] of Object.entries(z.spots?.[layer] || {})) count.set(name, (count.get(name) || 0) + n);
+      for (const [name, n] of Object.entries(z.spots?.[layer] || {})) {
+        count.set(name, (count.get(name) || 0) + n);
+        needs.set(name, new Set([...(needs.get(name) || []), ...(z.needs?.[layer]?.[name] || [])]));
+      }
     }
   }
   return [...count].map(([name, n]) => {
     const k = kinds[name] || {};
-    return { name, icon: k.icon, skill: k.skill || 0, count: n, can: layers.gatherAll || !k.skill || skill >= k.skill };
+    return { name, icon: k.icon, skill: k.skill || 0, count: n, can: layers.gatherAll || !k.skill || skill >= k.skill,
+             needs: [...needs.get(name)] };
   });
 }
 
@@ -148,7 +171,7 @@ function buildLayerMenu() {
     const shown = on ? types.filter((t) => typeShown(layer, t.name)).length : 0;
     const rows = open ? types.map((t) => `<label class="poi-cat layer-type${t.can ? "" : " dim"}">
         <input type="checkbox" data-type="${esc(typeKey(layer, t.name))}"${on && typeShown(layer, t.name) ? " checked" : ""}>
-        <img src="/icon/${esc(t.icon || "inv_misc_questionmark")}.jpg" alt=""> ${esc(t.name)}
+        <img src="/icon/${esc(t.icon || "inv_misc_questionmark")}.jpg" alt=""> ${gatherName(layer, t)}
         <small>${num(t.count)}${t.can || !t.skill ? "" : `, ${word("page.layers.needs", { skill: t.skill })}`}</small></label>`).join("")
       || `<p class="menu-note">${typesNote(zoomedOut() ? word("page.layers.none.area") : word("page.layers.none.map"), layer)}</p>` : "";
     return `<div class="poi-group${open ? " open" : ""}">
@@ -529,6 +552,8 @@ function drawZoneShapes(glow, size, scale) {
 function updateLayers() {
   const mode = zoomedOut() ? "zones" : "spots";
   if (layers.mode !== mode) { layers.mode = mode; renderLegend(); }
+  const nums = app.status?.nums, skills = nums ? Object.values(GATHER_SKILL).map((k) => nums[k] ?? "-").join() : "";
+  if (layers.skills !== skills) { layers.skills = skills; zonesIn(); }
   refreshLeathers();
   if (mode !== "zones") return;
   refreshZoneScores();
@@ -712,7 +737,7 @@ function renderLegend() {
     for (const t of types) {
       const loopBtn = have && !app.dungeon ? `<button class="lg-loop" data-gather="${esc(layer)}" data-type="${esc(t.name)}" title="${word("page.layers.key.loop.tip", { name: esc(t.name) })}">${word("page.layers.key.loop")}</button>` : "";
       const icon = `<span class="lg-node" style="--node:${t.can ? style.color : "var(--node-locked)"}"><img src="/icon/${esc(t.icon || "inv_misc_questionmark")}.jpg" alt=""></span>`;
-      parts.push(rowHtml(icon + esc(t.name) + loopBtn + (t.can || !t.skill ? "" : ` <small>${word("page.layers.needs", { skill: t.skill })}</small>`), num(t.count), !t.can));
+      parts.push(rowHtml(icon + gatherName(layer, t) + loopBtn + (t.can || !t.skill ? "" : ` <small>${word("page.layers.needs", { skill: t.skill })}</small>`), num(t.count), !t.can));
     }
     if (types.length && have && !app.dungeon) {
       const all = `<button data-gather="${esc(layer)}" title="${word("page.layers.key.gather.tip")}">${word("page.layers.key.gather")}</button>`;

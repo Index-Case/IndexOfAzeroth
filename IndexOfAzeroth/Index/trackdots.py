@@ -22,8 +22,9 @@ USAGE = ("  python trackdots.py capture OUT.png   the live game's minimap saved 
          "instance")
 ON = True
 
-GATHER_SPELLS = {"Find Minerals": "mining", "Find Herbs": "herbalism"}
-GATHER_IDS = {2580: "mining", 8388: "mining", 2383: "herbalism", 8387: "herbalism"}
+TRACK_RESOURCES = 45
+OPEN_LOCK, GAMEOBJECT_TARGET = 33, 23
+KINDS_AGAIN = 60.0
 
 RATE = 0.25
 MIN_SIDE = 40
@@ -57,23 +58,67 @@ def still_yards(ypp):
     return 2.0 + 1.5 * ypp
 
 
-_kinds = None
+def num(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
 
 
-def gather_kinds():
-    global _kinds
-    if _kinds is None:
-        found = dict(GATHER_IDS)
+def tracked_kinds(effects, lock_types, layers):
+    names = {num(r.get("ID")): (r.get("Name_lang") or "").lower() for r in lock_types}
+    auras, standing = {}, set()
+    for r in effects:
+        aura, sid = num(r.get("EffectAura")), num(r.get("SpellID"))
+        if aura:
+            auras.setdefault(sid, []).append((aura, names.get(num(r.get("EffectMiscValue_0")))))
+        if num(r.get("Effect")) == OPEN_LOCK and num(r.get("ImplicitTarget_0")) == GAMEOBJECT_TARGET:
+            standing.add(names.get(num(r.get("EffectMiscValue_0"))))
+    kinds = {}
+    for sid, said in auras.items():
+        kind = {layer for _, layer in said}
+        if len(kind) == 1 and all(aura == TRACK_RESOURCES for aura, _ in said) and kind <= set(layers):
+            kinds[sid] = kind.pop()
+    return kinds, standing & set(kinds.values())
+
+
+_kinds = {}
+
+
+def gather_kinds(layers):
+    key = frozenset(layers)
+    got = _kinds.get(key)
+    if got is None or (got[0] is None and time.time() - got[1] > KINDS_AGAIN):
         try:
             import client
-            for row in client.rows("SpellName", stored=True):
-                layer = GATHER_SPELLS.get(row.get("Name_lang") or row.get("Name"))
-                if layer and row.get("ID"):
-                    found[int(row["ID"])] = layer
+            got = (tracked_kinds(client.rows("SpellEffect", stored=True), client.rows("LockType", stored=True), key), None)
         except Exception:
-            pass
-        _kinds = found
-    return _kinds
+            got = (None, time.time())
+        _kinds[key] = got
+    return got[0] or ({}, set())
+
+
+def shown(tracking, lost, now, looks):
+    tr, came = tracking or (None, None)
+    if lost or not tr or now - came > TRACKING_FRESH or not tr.get("radius"):
+        return None
+    ids = [t["id"] for t in tr.get("on") or () if t.get("spell") and t.get("id")]
+    have = looks(ids) if ids else {}
+    return {**{k: tr.get(k) for k in ("radius", "zoom", "shape", "indoors")}, "widest": widest_reach(tr),
+            "on": [{"id": i, **have.get(i, {"name": None, "icon": None})} for i in ids]}
+
+
+MINIMAP_REACH = {False: (233.3, 200.0, 166.7, 133.3, 100.0, 66.7), True: (150.0, 120.0, 90.0, 60.0, 40.0, 25.0)}
+
+
+def widest_reach(tr):
+    radius, zoom = tr.get("radius"), tr.get("zoom")
+    if not radius:
+        return None
+    for steps in MINIMAP_REACH.values():
+        if isinstance(zoom, int) and 0 <= zoom < len(steps) and abs(steps[zoom] - radius) <= 1:
+            return max(steps[0], radius)
+    return radius
 
 
 def gate(state, tracking, kinds, now):
@@ -95,15 +140,17 @@ def gate(state, tracking, kinds, now):
         return None, "the addon didn't say what's tracked"
     if tr.get("zoom") != mm.get("zoom") or tr.get("indoors") != mm.get("indoors"):
         return None, "the minimap's zoom changed since the addon said its reach"
+    if not kinds:
+        return None, "the game's tracking spells can't be read"
     layers = set()
     for t in tr["on"]:
         if t.get("spell"):
             layer = kinds.get(t.get("id"))
             if not layer:
-                return None, "another tracking spell is on"
+                return None, "a tracking spell whose dots aren't gathering nodes is on"
             layers.add(layer)
     if not layers:
-        return None, "neither Find Minerals nor Find Herbs is on"
+        return None, "no gathering tracking is on"
     pos = state.get("pos")
     if not pos or not state.get("map") or not world_pos(state["map"], pos["x"], pos["y"]):
         return None, "no position from the game"
@@ -186,7 +233,7 @@ class DotReader:
         self.world = world or (lambda: hub.world)
         self.build = build or installed_build
         self.changed = changed or (lambda: None)
-        self.kinds = kinds or gather_kinds
+        self.kinds = kinds or (lambda: gather_kinds(self.node_table()))
         self.lock = threading.Lock()
         self.data = self.load()
         self.tracks, self.passes, self.track_inst = [], {}, None
@@ -225,9 +272,13 @@ class DotReader:
         return True
 
 
+    def node_table(self):
+        world = self.world()
+        return getattr(world, "nodes_full", None) or world.nodes
+
     def index(self, layer):
         world = self.world()
-        table = getattr(world, "nodes_full", None) or world.nodes
+        table = self.node_table()
         key = (id(table), layer)
         if key not in self.indexes:
             from scipy.spatial import cKDTree
@@ -272,10 +323,11 @@ class DotReader:
             changed = False
             for t in standing:
                 changed |= self.place(t, inst, layers, now, ypp)
-            if mm.get("indoors"):
+            lasting = layers & self.kinds()[1]
+            if mm.get("indoors") or not lasting:
                 self.passes.clear()
             else:
-                changed |= self.look(yellow, inst, (pn, pw), layers, now, tr["radius"], ypp)
+                changed |= self.look(yellow, inst, (pn, pw), lasting, now, tr["radius"], ypp)
         if changed:
             self.save()
             self.changed()
@@ -367,7 +419,7 @@ class DotReader:
         hub = self.hub
         state = hub.state if hub else None
         tracking = getattr(hub, "tracking", None)
-        layers, why = gate(state, tracking, self.kinds(), now)
+        layers, why = gate(state, tracking, self.kinds()[0], now)
         if layers is None or not self.same_build():
             self.problem = why or "the client's build isn't known"
             self.stop_passes()

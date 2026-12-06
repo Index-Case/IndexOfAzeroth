@@ -6,7 +6,8 @@ local Dist = ns.Geo.Dist
 local Rules = ns.Rules
 
 local A = { last = nil, held = {}, done = {}, ready = {}, fighting = false, landed = false, run = nil, decision = nil,
-            kept = nil, looked = false, out = {}, chosen = nil, givers = {}, escort = {}, FAR = Rules.cost.far }
+            kept = nil, looked = false, out = {}, chosen = nil, givers = {}, escort = {}, walkedOff = {},
+            FAR = Rules.cost.far }
 ns.Arbiter = A
 
 function A.Key(s) return ns.Trace.Key(s) end
@@ -190,6 +191,7 @@ function A.TripBack(g, list, continent, px, py)
           s.name, s.npc, s.inst, s.wx, s.wy, s.z, s.map = s.text, t.name, t.at[1], t.at[2], t.at[3], t.at[4], t.at[5] or s.map
           s.bends, s.alt, s.route, s.hearth, s.hw, s.ground, s.guess = nil, nil, nil, nil, nil, nil, nil
           s.easy, s.easyPicked, s.xr, s.xn = nil, nil, nil, nil
+          s.dare, s.darePicked, s.dareSaves = nil, nil, nil
         end
         for k, o in ipairs(g.steps) do
           if k ~= i and g.state[k] == G.TODO and A.Plan(o, list) then
@@ -366,33 +368,65 @@ function A.ToDo(g, H, i)
   return st == ns.GUIDE.TODO or (st == ns.GUIDE.WAIT and H.Takes(g.steps[i], st, g.base[i]) and true or false)
 end
 
-function A.Pick(s) A.chosen = s and A.Key(s) or nil end
+function A.Pick(s) A.chosen, A.focus = s and A.Key(s) or nil, nil end
 
-function A.From(key, px, py, continent, arrived)
-  local f = A.from
-  if arrived or not (f and f.key == key and f.inst == continent) then
-    f = { key = key, x = px, y = py, inst = continent }
-    A.from = f
+function A.StepAt(g, H, s)
+  for i = 1, H.Count() do if g.steps[i] == s then return i end end
+  return nil
+end
+function A.CanFocus(g, H, s)
+  if not (g and H and s) then return false end
+  local i = A.StepAt(g, H, s)
+  if i then return A.Plan(s) and A.ToDo(g, H, i) end
+  return s.extra == true and s.ids ~= nil and s.ids[1] ~= nil
+end
+function A.Focus(s)
+  local g, H = ns.GuideInfo and ns.GuideInfo(), A.H
+  if not A.CanFocus(g, H, s) then return end
+  if A.StepAt(g, H, s) then
+    A.Pick(s)
+    A.focus = { key = A.chosen, plan = true }
+  else
+    A.focus = { key = A.Key(s), quest = s.ids[1] }
   end
-  return f
+  A.off = nil
+  if ns.MarkChanged then ns.MarkChanged("director") end
+  if ns.GuideEvaluate then ns.GuideEvaluate() end
+end
+function A.Focusing(g, H)
+  local f = A.focus
+  if not f then return nil end
+  if f.plan then return A.chosen == f.key and f or nil end
+  return not A.Gone(g, H, f.key, f.quest) and f or nil
 end
 
-function A.Gone(g, H, key)
+function A.Gone(g, H, key, quest)
   for i = 1, H.Count() do
     if A.Key(g.steps[i]) == key then return not A.ToDo(g, H, i) end
   end
-  return not (A.last and A.last.key == key and A.last.quest and InLog(A.last.quest))
+  quest = quest or (A.last and A.last.key == key and A.last.quest)
+  return not (quest and InLog(quest))
 end
 
-function A.OnWay(g, H, P, px, py, continent)
-  local s, f = g.steps[P], A.from
-  if not (s and s.wx and s.inst == continent and f and f.key == A.Key(s) and f.inst == continent) then return false end
-  local bends = H.Bends and H.Bends(s, px, py) or {}
-  local line = { { f.x, f.y } }
-  for _, b in ipairs(bends) do line[#line + 1] = b end
-  line[#line + 1] = { s.wx, s.wy, cov = bends.endCov, over = bends.endOver }
-  if s.kind == "O" and A.FromArea(s, px, py) <= A.Reach("area") then return true end
-  return ns.Geo.NearLine(line, px, py, ns.Geo.GroundSide()) <= A.Reach("corridor")
+function A.WalkedOff(g, key, continent, px, py)
+  local led = A.last and A.last.key == key and A.last or nil
+  local s = led and led.s or nil
+  for i = 1, #g.steps do
+    if not s and A.Key(g.steps[i]) == key then s = g.steps[i] end
+  end
+  if not (s and s.wx and px and s.inst == continent and Dist(s.wx, s.wy, px, py) > A.Reach("back")) then return end
+  A.walkedOff[key] = { inst = s.inst, x = s.wx, y = s.wy, quest = led and led.quest or nil, out = false }
+end
+function A.WalkedOffLook(g, H, continent, px, py)
+  for key, o in pairs(A.walkedOff) do
+    if A.Gone(g, H, key, o.quest) then
+      A.walkedOff[key] = nil
+    elseif px and o.inst == continent then
+      local d = Dist(o.x, o.y, px, py)
+      if d > A.Reach("walked_away") then o.out = true end
+      if o.out and d <= A.Reach("giver") then A.walkedOff[key] = nil end
+    end
+  end
 end
 
 function A.PlanStep(g, H, N, putOff)
@@ -639,7 +673,6 @@ function A.Lead(g, H)
   local G = ns.GUIDE
   A.H = H
   local continent, px, py = ns.PlayerWorldPos()
-  local landed = A.landed
   local event = A.Look(g, H)
   A.PutOffLook(g, continent, px, py)
   A.AwayLook(g)
@@ -678,8 +711,9 @@ function A.Lead(g, H)
     local c = { i = P, s = g.steps[P], key = A.Key(g.steps[P]), kind = "next", plan = true }
     return A.Decided(c, nil, { c }, nil, nil, event, nil, now, P)
   end
-  if A.off and A.Gone(g, H, A.off) then A.off, A.from = nil, nil end
-  A.From(A.Key(g.steps[P]), px, py, continent, landed)
+  if A.off and A.Gone(g, H, A.off) then A.off = nil end
+  A.WalkedOffLook(g, H, continent, px, py)
+  A.focus = A.Focusing(g, H)
   local leading = A.last and A.last.key
   local w = A.Weigh(g, H, P, px, py, continent, putOff, A.held, leading, nil, nil, event, now)
   event = w.event
@@ -694,7 +728,10 @@ function A.Lead(g, H)
       if c.escort and (not best or c == L) then best = c end
     end
   end
-  if not best and w.plan.kind ~= "progress" then
+  local F = not best and A.focus and w.byKey[A.focus.key] or nil
+  if F then
+    best = F
+  elseif not best and w.plan.kind ~= "progress" then
     local held = A.off and w.byKey[A.off]
     local sP = g.steps[P]
     if held and sP.wx and sP.inst == continent and (held.walk or 0) > A.Reach("giver")
@@ -704,6 +741,7 @@ function A.Lead(g, H)
     if held and held.kind ~= "progress" and held ~= w.plan then
       best = held
     else
+      if A.off and not w.byKey[A.off] then A.WalkedOff(g, A.off, continent, px, py) end
       A.off = nil
       for _, c in ipairs(w.offs) do if c.takes and not best then best = c end end
       if best then A.off = best.key end
@@ -785,7 +823,9 @@ function A.Weigh(g, H, P, px, py, continent, putOff, keep, leading, skip, opened
     return c
   end
   local taken = not skip and A.off or nil
+  local focus = not skip and A.focus and A.focus.key or nil
   local function Near(key, s, within)
+    if key == focus then return true end
     local d = Dist(s.wx, s.wy, px, py)
     return d <= (within or reach.giver) or (key == taken and d <= reach.back)
   end
@@ -857,14 +897,15 @@ function A.Weigh(g, H, P, px, py, continent, putOff, keep, leading, skip, opened
     return Add(nil, c)
   end
   w.plan = w.byKey[A.Key(g.steps[P])] or Goes(P, true)
-  local onWay = not skip and A.OnWay(g, H, P, px, py, continent)
   for _, c in ipairs(w.offs) do
     if c.key == taken then
       c.takes = true
+    elseif A.walkedOff[c.key] then
+      c.takes = false
     elseif c.train then
       c.takes = (c.i or 0) < P or c.s.cameBack == true or (not c.s.trip and Rules.Apart(c, w.plan))
     elseif c.open then
-      c.takes = onWay and Rules.Apart(c, w.plan)
+      c.takes = Rules.Apart(c, w.plan)
     end
   end
   if leading and not skip and not w.byKey[leading] and A.Safe() then
@@ -915,7 +956,7 @@ end
 
 function A.Reset()
   A.last, A.held, A.done, A.ready, A.kept, A.decision, A.run, A.main = nil, {}, {}, {}, nil, nil, nil, nil
-  A.passSaid, A.out, A.chosen, A.givers, A.escort, A.off, A.from = {}, {}, nil, {}, {}, nil, nil
-  A.timed, A.clocks = nil, nil
+  A.passSaid, A.out, A.chosen, A.givers, A.escort, A.off, A.walkedOff = {}, {}, nil, {}, {}, nil, {}
+  A.timed, A.clocks, A.focus = nil, nil, nil
   A.looked = false
 end

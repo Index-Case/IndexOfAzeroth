@@ -4,9 +4,10 @@ import math
 import director_rules
 import errands
 import planreport
+import plansteps
 import shared
 import ticks
-from plansteps import EPIC_CODE, split_work, step_ids
+from plansteps import EPIC_CODE, log_load, log_room, split_work, step_ids
 
 TODO, DONE, WAIT, PARKED = 0, 1, 2, 4
 FIELDS = (("npc", "npc"), ("min", "min"), ("req", "req"), ("limit", "limit"), ("pre", "pre"), ("any", "any"),
@@ -15,7 +16,8 @@ FIELDS = (("npc", "npc"), ("min", "min"), ("req", "req"), ("limit", "limit"), ("
           ("ni", "npcId"), ("oi", "objectId"),
           ("takes", "takes"),
           ("by", "by"),
-          ("pt", "part"))
+          ("pt", "part"),
+          ("hold", "hold"))
 
 
 def dist(ax, ay, bx, by):
@@ -250,7 +252,7 @@ class Look:
         return True
 
     def below(self, e):
-        need = e.get("min") if e["k"] in ("P", "S") else None
+        need = e.get("min") if e["k"] == "S" else plansteps.game_level(e)
         return bool(need) and self.level < need
 
     def picked(self, e):
@@ -675,22 +677,16 @@ def breaks(steps, start, log=None, done=(), levels=None, money=None, ways=None):
 
 
 def settle(steps, start, log=None, done=(), levels=None, log_most=None, money=None, ways=None):
-    import questplan
     if not start or not steps:
         return list(steps), []
-    log_most = log_most or questplan.LOG_MOST
     reckon = levels if callable(levels) else None
     units, glued = units_of(steps, reckon(steps) if reckon else levels)
     units = laid(units, start, ways)
     parked, held = parked_of(steps), len(log or {})
+    room = log_room(log_most, held)
 
     def log_fits(trial, k, j):
-        n = held
-        for m, u in enumerate(trial[:j + 1]):
-            n += 1 if u[1]["k"] == "P" else (-1 if u[1]["k"] == "T" else 0)
-            if m >= k and n > log_most:
-                return False
-        return True
+        return max(log_load([u[1] for u in trial[:j + 1]], held)[k + 1:], default=0) <= room
 
     flat = lambda us: [st for group, _, _ in us for st in group] + glued
     moved, brought = [], {}

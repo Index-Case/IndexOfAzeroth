@@ -1,6 +1,41 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.20-alpha
+
+### Speed leveling
+- New: A speed leveling epic, started from the Quests menu. It plans the quests that get you to your level in the least time and leaves the rest out, each with its reason in Later.
+- New: A long plan starts within minutes. Its first part is ready to play while the rest is planned in the background.
+- New: The plan ends each part with a grind where that is quicker than another quest, and names the camp.
+- New: When your quest log is full, the plan names a quest to drop and says what dropping it costs.
+- Quests whose mobs are more than 3 levels above you wait until you are close enough, and group quests stay out.
+
+### Quests and plans
+- New: Every plan you make is saved. The Quests menu lists them with open and delete.
+- New: The Quests drawer shows the game's quest marks, a Ready state and an XP bar on every quest. Each zone starts collapsed with its quests' XP on its header.
+- A quest you pick up outside the plan joins the part you are playing, and the rest stays as planned.
+- Fixed: A quest in your log that is ready to hand in is no longer left out because its work was in a dungeon.
+- Fixed: After a new plan, steps the game had not loaded yet lead from where you stand.
+
+### Items and gear
+- New: Stat weights. Drag the stats into your order and both upgrade lists follow it, per character and spec.
+- New: My Next Upgrades recommends only what you can use now. Pieces above your level sit apart with a level-up arrow.
+- Prices come from your latest auction house scan, and an item it did not see is marked as older.
+- New: Item tooltips in game show the auction price.
+
+### Map and navigation
+- New: A ring on the map shows your tracking reach, with an outline of the minimap.
+- New: Drops and steep climbs on a way are marked, and the Navigation Guide offers a jump where it saves time.
+- Ways count how your character moves: your run and ride speed, how fast you swim and the falls you survive.
+- Fixed: A way no longer takes a long detour round a single patrolling mob.
+- Gathering loops are smoother, and resource names are coloured by your skill.
+- Snow falls slower and softer.
+
+### Other
+- The Weapon skill section shows your form's combat skill.
+- A step says when its NPC shows only to the dead, and when its vendor has limited stock.
+- The Index starts faster.
+
 ## 0.1.19-alpha
 
 ### PvP

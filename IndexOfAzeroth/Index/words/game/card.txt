@@ -1,9 +1,15 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: quest, done, all, n, boss, dungeon, quests
+# placeholders: quest, done, all, n, boss, dungeon, quests, items, item, place, npc
 
 quest = Quest: {quest}
 
+focus = Focus this
+
+focus-parked = You can focus this quest once you unpark it.
+
 in-area = In the area
+
+auto-fly = Auto fly
 
 side-done = Every step of this profession epic is done.
 
@@ -38,6 +44,12 @@ door-inside.one = One more is given inside.
 door-unnamed = One quest
 door-parked = {quest} (parked)
 door-refused = {quest} (not offered)
+door-have = You have {items}.
+door-get = Get {item} in {place}.
+door-get-npc = Get {item} from {npc} in {place}.
+door-lacking = You don't have {item} yet.
 
 here = While you're here
 then = Then
+
+later-back = Click to take this quest back into the plan.

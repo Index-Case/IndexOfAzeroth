@@ -1,0 +1,43 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: to, rate, bar, level, zone, dungeon, xp, name, mobs, gains, quest, count, item, chance, kills, mob, slower, time, others, room, new, giver
+
+name = Speed leveling to level {to}
+eta = About {time} to level {to} at your pace
+slow = the quest would make the plan about {slower} slower, as it earns about {rate} XP/hour and the plan earns about {bar} XP/hour at level {level}
+slow.less = the quest would make the plan about {slower} slower, as it earns less XP/hour than the plan, which earns about {bar} XP/hour at level {level}
+chain = the quest and the quests it opens would make the plan about {slower} slower, as they earn about {rate} XP/hour and the plan earns about {bar} XP/hour at level {level}
+chain.less = the quest and the quests it opens would make the plan about {slower} slower, as they earn less XP/hour than the plan, which earns about {bar} XP/hour at level {level}
+drops = the quest needs {count} {item} at a {chance} drop rate, about {kills} kills, which would make the plan about {slower} slower
+drops.less = the quest needs {count} {item} at a {chance} drop rate, about {kills} kills, which would make the plan about {slower} slower
+rare = the quest needs {count} {item} at a {chance} drop rate, about {kills} kills, which is too rare to plan round
+full = the quest would make the plan about {slower} slower, as the plan reaches level {to} without it
+full.less = the quest would make the plan about {slower} slower, as the plan reaches level {to} without it
+far = the quest is in {zone}, and the trip there with its quests would make the plan about {slower} slower
+away = the quest is in {zone} across the sea, and the quests on this side give the plan all the XP it needs
+end = the plan reaches level {to} before the quest is done, so the next plan takes it
+dungeon = the quest is done inside {dungeon}, and a speed epic plans no dungeon runs yet
+group = the quest is a group quest, and a speed epic plans only quests you can do alone
+elite = the quest's work is among elite mobs, which makes the quest slow and likely to kill you
+high = the quest's mobs are level {mob}, too far above you for a good pace before level {level}
+set = the quest and the {others} other quests done beside it would make the plan about {slower} slower, as together they earn about {rate} XP/hour and the plan earns about {bar} XP/hour at level {level}
+even = the quest would bring level {to} less than a minute sooner, too little to change the plan for
+tried = the plan tried the quest on its way, and it brought level {to} no sooner
+log-full = your quest log is full wherever the plan could pick the quest up ({room} quests), and the quests in it are ones the plan needs or ones you would lose for good by dropping them: a quest started by an item can't be picked up again, and one given inside a dungeon only in there
+
+drop = Drop {quest} to make room for {new}
+drop.free = You haven't started {quest} yet, so getting it back later is only a trip to {giver}.
+drop.kills = Dropping {quest} sets its kill count back to 0, and getting it back later is a trip to {giver}.
+drop.progress = Dropping {quest} sets its progress back to 0, and getting it back later is a trip to {giver}.
+drop.done = {quest} is ready to hand in, and dropping it means a trip back to {giver} to pick it up again before you can hand it in.
+drop.items =The quest items you carry for {quest} stay in your bags and count again when you pick it up.
+
+grind.short = Grind {xp} XP to level {to}
+grind = After the last step, grind {xp} XP to reach level {to}.
+grind.camp = The best camp for it is {name} in {zone}, with {mobs} at about {rate} XP/hour.
+
+next.news = You reached level {level}, the end of your speed leveling plan. The next plan runs to level {to}, where you gain {gains}.
+next.news.plain = You reached level {level}, the end of your speed leveling plan. The next plan runs to level {to}.
+next.ask = Start the next speed leveling epic?
+next.tip = Start asks the Index for the next speed leveling epic, a plan of the quests that get you to the next key level fastest.
+next.asked = The Index is writing your speed leveling plan to level {to}. When the plan is ready, the Index asks you to /reload.
+back.asked = The Index is taking {quest} back into your speed leveling plan. When the plan is ready, the Index asks you to /reload.

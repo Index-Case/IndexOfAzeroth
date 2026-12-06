@@ -77,7 +77,6 @@ function eachRun(line, key, draw) {
   const flush = () => { if (run.length > 1) draw(run, runAt, first); };
   for (let i = 1; i < line.length; i++) {
     const len = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
-    if (line[i].climb || line[i].drop) { flush(); at += len; run = [line[i]]; runAt = at; continue; }
     const k = key(i);
     if (run.length > 1 && k !== was) { flush(); run = [line[i - 1]]; runAt = at; }
     if (run.length === 1) first = i;
@@ -110,9 +109,6 @@ function strokeRuns(line, color, width) {
     strokePath(run);
   });
   ctx.lineDashOffset = 0;
-  for (let i = 1; i < line.length; i++) {
-    if (line[i].climb || line[i].drop) drawTricky(line[i - 1], line[i], line[i].climb ? "climb" : "drop", color, stretchShare(line, i));
-  }
 }
 function greyPoints(path, pts) {
   const grey = new Set((path?.covered || []).map((i) => path.points[i]));
@@ -121,65 +117,83 @@ function greyPoints(path, pts) {
 }
 function screenWay(path, pts, screen, ahead = pts) {
   const grey = greyPoints(path, ahead);
-  const marks = (k) => new Set((path?.[k] || []).map((i) => path.points[i]));
-  const climbs = marks("climbs"), drops = marks("drops");
+  const at = (i) => path.points[Math.max(i, 0)];
+  const risks = new Map((path?.climbs || []).map((i) => [at(i - 1), { kind: "climb" }]));
+  for (const f of path?.falls || []) risks.set(at(f.top), { kind: "drop", fall: f });
   const out = [];
   for (const p of pts) {
     const q = screen(p);
-    if (q) { q.under = grey.has(p); q.climb = climbs.has(p); q.drop = drops.has(p); out.push(q); }
+    if (q) { q.under = grey.has(p); q.risk = risks.get(p) || null; out.push(q); }
   }
   return out;
 }
 
-const ZIGZAG = { step: 7, width: 3.5 };
-const DROP_DASH = [3, 4];
-const CHEVRON = 6;
+const RISK_RING = 10;
+const CHEVRON = 5;
 const trickyDrawn = [];
-const TRICKY_WORDS = wordsOf("page.guidemap.tricky");
-function zigzag(a, b) {
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (!len) return [a, b];
-  const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, out = [a];
-  for (let d = ZIGZAG.step, k = 1; d < len; d += ZIGZAG.step, k++) {
-    const side = k % 2 ? ZIGZAG.width : -ZIGZAG.width;
-    out.push([a[0] + ux * d - uy * side, a[1] + uy * d + ux * side]);
+const RISK_WORDS = wordsOf("page.guidemap.risk");
+function drawRisks(line, color) {
+  for (const q of line) {
+    if (!q.risk) continue;
+    const [x, y] = q, f = q.risk.fall, icon = f?.icon ? iconImage(f.icon) : null;
+    const ring = q.under ? COVERED : color;
+    drawRingMarker(x, y, { r: RISK_RING, fill: tint("black", 0.8), ring, width: 2, icon });
+    if (!icon) {
+      ctx.save();
+      ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = 2; ctx.strokeStyle = ring;
+      ctx.beginPath();
+      if (q.risk.kind === "drop") {
+        ctx.moveTo(x - CHEVRON, y - CHEVRON / 2); ctx.lineTo(x, y + CHEVRON / 2 + 1); ctx.lineTo(x + CHEVRON, y - CHEVRON / 2);
+      } else {
+        ctx.moveTo(x - CHEVRON, y + CHEVRON / 2); ctx.lineTo(x - CHEVRON / 3, y - CHEVRON / 2);
+        ctx.lineTo(x + CHEVRON / 3, y + CHEVRON / 2); ctx.lineTo(x + CHEVRON, y - CHEVRON / 2);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    trickyDrawn.push({ x, y, risk: q.risk });
   }
-  out.push(b);
-  return out;
 }
-function drawTricky(a, b, kind, color, share = 1) {
-  ctx.save();
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-  const pass = (pts, dash) => {
-    ctx.setLineDash(dash);
-    ctx.lineWidth = WAY_WIDTH.line * share + WAY_WIDTH.edge; ctx.strokeStyle = tint("black", 0.55); strokePath(pts);
-    ctx.lineWidth = WAY_WIDTH.line * share; ctx.strokeStyle = b.under ? COVERED : color; strokePath(pts);
-  };
-  if (kind === "climb") pass(zigzag(a, b), []);
-  else {
-    pass([a, b], DROP_DASH);
-    const [x, y] = a;
-    pass([[x - CHEVRON, y - CHEVRON / 2], [x, y + CHEVRON / 2], [x + CHEVRON, y - CHEVRON / 2]], []);
-  }
-  ctx.restore();
-  trickyDrawn.push({ a, b, kind });
+function riskTip(risk) {
+  const f = risk.fall;
+  if (risk.kind === "climb") return html`<b>${RISK_WORDS.climb}</b><small>${RISK_WORDS["climb.how"]}</small>`;
+  const sub = f.kind === "guard" ? word("page.guidemap.risk.guard", { yards: Math.round(f.yards), spell: f.spellName })
+    : f.yards == null ? RISK_WORDS["drop.some"]
+    : f.kind === "dare" ? word("page.guidemap.risk.dare", { yards: Math.round(f.yards), health: f.health })
+    : f.kind === "safe" ? word("page.guidemap.risk.safe", { yards: Math.round(f.yards), spell: f.spellName, health: f.health })
+    : f.health ? word("page.guidemap.risk.hurt", { yards: Math.round(f.yards), health: f.health })
+    : word("page.guidemap.risk.free", { yards: Math.round(f.yards) });
+  const what = f.kind === "guard" ? word("page.guidemap.risk.cast", { spell: f.spellName })
+    : f.kind === "dare" ? RISK_WORDS["jump.dare"]
+    : f.kind === "safe" && f.formName ? word("page.guidemap.risk.shift", { form: f.formName })
+    : RISK_WORDS.jump;
+  if (f.kind !== "dare") return html`<b>${what}</b><small>${sub}</small>`;
+  const mend = f.spellName ? word("both.fall.offer.cast", { spell: f.spellName }) : "";
+  return html`<b>${what}</b><small>${sub}</small>${mend ? html`<small>${mend}</small>` : ""}${dareLeft(f.health)}`;
+}
+function dareLeft(health) {
+  const known = app.state?.health, now = known ?? app.state?.healthGuess;
+  if (now == null || health == null) return "";
+  const left = Math.round(now - health), key = `${known != null ? "now" : "guess"}${left > 0 ? "" : ".dead"}`;
+  return html`<small>${word(`page.guidemap.risk.${key}`, { now: Math.round(now), left })}</small>`;
 }
 const easyDrawn = [];
-function drawEasyWay(from, easy, color, screen, name) {
+function drawEasyWay(from, easy, color, screen, name, named = "easy") {
   const rest = remainingPath({ ...easy, from: easy.from || from });
   const line = [from, ...screenWay(easy, rest, screen)];
   if (line.length < 2) return;
   drawWay(line, color);
-  easyDrawn.push({ pts: line, name });
+  easyDrawn.push({ pts: line, name: easyName(name, named) });
 }
 function easyTipAt(mx, my) {
   const hit = easyDrawn.find((d) => d.pts.some((a, i) => i > 0 && segDist([mx, my], d.pts[i - 1], a) <= DANGER_HOVER));
-  return hit ? `<b>${esc(easyName(hit.name))}</b>` : null;
+  return hit ? `<b>${esc(hit.name)}</b>` : null;
 }
-const easyName = (name) => word("page.guidemap.easy", { name });
+const easyName = (name, named = "easy") => (named === "dare" ? word("page.guidemap.dare", { name })
+  : word("page.guidemap.easy", { name }));
 function trickyTipAt(mx, my) {
-  const hit = trickyDrawn.find((t) => segDist([mx, my], t.a, t.b) <= DANGER_HOVER);
-  return hit ? `<b>${esc(TRICKY_WORDS[hit.kind])}</b>` : null;
+  const hit = trickyDrawn.find((t) => Math.hypot(mx - t.x, my - t.y) <= RISK_RING + 3);
+  return hit ? riskTip(hit.risk) : null;
 }
 const endsCovered = (path, pts) => !!path?.points?.length && greyPoints(path, pts).has(path.points[path.points.length - 1]);
 
@@ -337,6 +351,7 @@ function drawGuide(s, size, scale) {
   if (!to || !from) { if (finOn) drawDestination(fx, fy, whole, destinationUnder(whole, null, null), color); return; }
   const [tx, ty] = to, [px, py] = from, path = pathFor(g);
   if (path?.easy) drawEasyWay([px, py], path.easy, color, onScreen, g.name);
+  if (path?.dare) drawEasyWay([px, py], path.dare, color, onScreen, g.name, "dare");
   const rest = drawWayFrom([px, py], [tx, ty], path, color, onScreen);
   const atEnd = !Number.isNaN(fx) && Math.hypot(fx - tx, fy - ty) < 3;
   if (offView(tx, ty)) drawEdgeHint(tx, ty, g.name, color);

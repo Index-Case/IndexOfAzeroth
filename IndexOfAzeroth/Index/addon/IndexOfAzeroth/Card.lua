@@ -25,7 +25,8 @@ local ERRAND_ICON = { train = "Interface\\GossipFrame\\TrainerGossipIcon", repai
   bind = "Interface\\Minimap\\Tracking\\Innkeeper", flightpath = "Interface\\GossipFrame\\TaxiGossipIcon",
   learn = "Interface\\GossipFrame\\TrainerGossipIcon", supplies = "Interface\\GossipFrame\\VendorGossipIcon",
   craft = "Interface\\GossipFrame\\TrainerGossipIcon", camp = "Interface\\Minimap\\Tracking\\Food",
-  wall = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew", farm = "Interface\\Cursor\\Attack" }
+  wall = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew", farm = "Interface\\Cursor\\Attack",
+  drop = "Interface\\GossipFrame\\IncompleteQuestIcon" }
 local function ItemIcon(s)
   if not (s.it and (s.ic == "grab" or s.ic == "loot" or s.what == "farm")) then return nil end
   return Plain(Call(C_Item and C_Item.GetItemIconByID, s.it)) or Plain(Call(GetItemIcon, s.it))
@@ -288,6 +289,7 @@ parts.who = Text(cardBody, "GameFontHighlight", C.ivory)
 parts.who:Hide()
 parts.money = ui.Line(cardBody, "GameFontHighlightSmall", C.ivory)
 parts.where = Text(cardBody, "GameFontHighlightSmall", C.cyan)
+parts.autoFly = UI.AutoFlyMark(cardBody, C.cyan)
 parts.why = Text(cardBody, "GameFontHighlightSmall", C.yellow)
 parts.reason = Text(cardBody, "GameFontHighlightSmall", C.cyan)
 parts.reasonRing = CreateFrame("Frame", nil, cardBody)
@@ -470,11 +472,41 @@ ui.easyButton = FlatButton(cardBody, "Take the easy way", 160, function()
 end)
 ui.easyButton:Hide()
 ns.guideEasyButton = ui.easyButton
+ui.dareButton = FlatButton(cardBody, ns.Word("both.fall.offer.take"), 160, function()
+  local g = ns.GuideInfo()
+  local s = g and g.cur and g.steps[g.cur]
+  if s then ns.GuidePickWay(g.cur, not s.darePicked and "dare") end
+end)
+ui.dareButton:Hide()
+ns.guideDareButton = ui.dareButton
+ui.dareLine = Text(cardBody, "GameFontHighlightSmall", C.ivory)
+ui.dareLine:Hide()
 function ui.RenderEasy(g, s, i, lay)
-  if g.pasted or i ~= g.cur or not ns.GuideEasyOpen() then return ui.easyButton:Hide() end
-  ui.easyButton.label:SetText(s.easyPicked and "Take the quick way" or "Take the easy way")
-  ui.easyButton:SetWidth(lay.Width())
-  lay.Place(ui.easyButton, 22, 4)
+  local open = not g.pasted and i == g.cur and ns.GuideEasyOpen()
+  if open and s.easy and not s.darePicked then
+    ui.easyButton.label:SetText(s.easyPicked and "Take the quick way" or "Take the easy way")
+    ui.easyButton:SetWidth(lay.Width())
+    lay.Place(ui.easyButton, 22, 4)
+  else
+    ui.easyButton:Hide()
+  end
+  local line = open and s.dare and not s.easyPicked and ui.OfferLine(s)
+  if not line then return ui.dareButton:Hide(), ui.dareLine:Hide() end
+  ui.dareButton.label:SetText(ns.Word(s.darePicked and "both.fall.offer.back" or "both.fall.offer.take"))
+  ui.dareButton:SetWidth(lay.Width())
+  lay.Place(ui.dareButton, 22, 4)
+  ui.dareLine:SetText(line)
+  lay.Place(ui.dareLine, nil, 4)
+end
+function ui.OfferLine(s)
+  local worst
+  for _, b in ipairs(s.dare or {}) do
+    if b.fall and b.fall.kind == "d" and (not worst or (b.fall.health or 0) > (worst.health or 0)) then worst = b.fall end
+  end
+  if not worst then return nil end
+  local spell = worst.spell and worst.spell > 0 and ns.PlainText(Call(C_Spell and C_Spell.GetSpellName, worst.spell)) or nil
+  local line = ns.Word("both.fall.offer", { yards = s.dareSaves or 0, health = worst.health or 0 })
+  return spell and (line .. " " .. ns.Word("both.fall.offer.cast", { spell = spell })) or line
 end
 
 local list = Box(card, C.panel, C.dim)
@@ -717,6 +749,16 @@ local function ThenSteps(g, from)
   return lines
 end
 
+function ui.CarriedBy(s, id, o)
+  local text = type(o) == "table" and Plain(o.text)
+  if type(s.carry) ~= "table" or type(text) ~= "string" then return nil end
+  text = text:lower()
+  for _, c in ipairs(s.carry) do
+    if c.q == id and type(c.n) == "string" and text:find(c.n:lower(), 1, true) then return c end
+  end
+  return nil
+end
+
 local function Objectives(s)
   local out, from = {}, {}
   if s.kind == "P" then return out, from end
@@ -727,7 +769,7 @@ local function Objectives(s)
   end
   for _, id in ipairs(s.ids or {}) do
     for k, o in ipairs(ns.QuestObjectives(id)) do
-      if #out < OBJECTIVES_MOST and type(o) == "table" then
+      if #out < OBJECTIVES_MOST and type(o) == "table" and not (s.kind == "D" and ui.CarriedBy(s, id, o)) then
         local n = #out + 1
         out[n], from[n] = o, { id = id, k = k }
       end
@@ -895,8 +937,40 @@ ui.ALONG_TAG = UI.Colored(C.cyan, "Along the way")
 local function AlongItems()
   if ui.AlongItems then ui.AlongItems() end
 end
-function ui.Along(steps, colours, place, width)
-  for _, r in ipairs(ui.alongRows) do r:Hide(); r.badge:Hide(); r.bar:Hide() end
+ui.SCOPE_ART, ui.SCOPE, ui.SCOPE_GAP = 1405818, 12, 4
+function ui.ScopeTip(self)
+  if SetCursor and self.can then SetCursor(ui.HAND) end
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:AddLine(ns.Word("game.card.focus"), C.gold[1], C.gold[2], C.gold[3])
+  if not self.can then GameTooltip:AddLine(ns.Word("game.card.focus-parked"), C.muted[1], C.muted[2], C.muted[3], true) end
+  GameTooltip:Show()
+end
+function ui.ScopeClicked(self)
+  GameTooltip:Hide()
+  if self.can then ns.Arbiter.Focus(self.step) end
+end
+function ui.Scope(parent)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(ui.SCOPE, ui.SCOPE)
+  b.art = b:CreateTexture(nil, "ARTWORK")
+  b.art:SetAllPoints()
+  b.art:SetTexture(ui.SCOPE_ART)
+  b.art:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+  b:SetScript("OnEnter", ui.ScopeTip)
+  b:SetScript("OnLeave", ui.QuestTipGone)
+  b:SetScript("OnClick", ui.ScopeClicked)
+  return b
+end
+function ui.ScopeFor(b, g, s)
+  b.step, b.can = s, ns.Arbiter.CanFocus(g, ns.Arbiter.H, s) and true or false
+  b.art:SetDesaturated(not b.can)
+  b.art:SetAlpha(b.can and 1 or 0.5)
+  b:Show()
+end
+
+function ui.Along(steps, colours, place, width, g)
+  for _, r in ipairs(ui.alongRows) do r:Hide(); r.badge:Hide(); r.bar:Hide(); r.scope:Hide() end
   ui.alongBox:Hide()
   ui.alongShown = {}
   if not place or not steps or #steps == 0 then return AlongItems() end
@@ -913,6 +987,7 @@ function ui.Along(steps, colours, place, width)
       r.box:SetScript("OnEnter", ui.QuestTip)
       r.box:SetScript("OnLeave", ui.QuestTipGone)
       r.box:SetScript("OnMouseUp", ui.QuestClicked)
+      r.scope = ui.Scope(box.child)
       ui.alongRows[n] = r
     end
     local o, id, k = ui.AlongObjective(s)
@@ -923,9 +998,12 @@ function ui.Along(steps, colours, place, width)
     if o then ShowObjective(r.badge, r.bar, o, colours[id .. ":" .. k]) else r.badge:Hide() end
     r.box:ClearAllPoints()
     r.box:SetPoint("TOPLEFT", box.child, "TOPLEFT", 0, -y)
-    r.box:SetWidth(w - 6)
+    r.box:SetWidth(w - 6 - ui.SCOPE - ui.SCOPE_GAP)
     r:Show()
     UI.Line.Fit(r)
+    r.scope:ClearAllPoints()
+    r.scope:SetPoint("LEFT", r.box, "RIGHT", ui.SCOPE_GAP, 0)
+    if g and g == ns.GuideInfo() then ui.ScopeFor(r.scope, g, s) end
     if s.kind == "O" then ui.alongShown[#ui.alongShown + 1] = { s = s, row = r } end
     y = y + Height(r) + 2
     if o then
@@ -1475,6 +1553,11 @@ function ui.RenderStep(g, s, i, lay)
   if small then lay.Place(parts.forQuest, nil, 2, inset) else parts.forQuest:Hide() end
   parts.where:SetText(ui.WhoWhere(g, s))
   lay.Place(parts.where, nil, 3, small and ui.NOW_X or inset)
+  if g.cur == s.i and ns.AutoFlies("e") then
+    lay.Place(parts.autoFly, parts.autoFly:GetHeight(), 3, ui.NOW_X)
+  else
+    parts.autoFly:Hide()
+  end
   if page then
     parts.page.quest, parts.page.name = quest, s.name or s.text
     parts.page:ClearAllPoints()
@@ -1494,6 +1577,14 @@ function ui.RenderStep(g, s, i, lay)
     lay.Place(parts.tuned, nil, 3, ui.NOW_X)
   elseif parts.tuned then
     parts.tuned:Hide()
+  end
+  local ghost = s.dd and (s.npc or s.target)
+  if ghost then
+    parts.dead = parts.dead or Text(cardBody, "GameFontHighlightSmall", C.bone)
+    parts.dead:SetText(ns.Word("both.dead.npc", { npc = ghost }))
+    lay.Place(parts.dead, nil, 3, ui.NOW_X)
+  elseif parts.dead then
+    parts.dead:Hide()
   end
   local cost = ui.CostText(s)
   if cost then
@@ -1582,11 +1673,37 @@ function ui.DoorCheck(g, s)
     end
   end
   local inside = later > 0 and (" " .. ns.Count("game.card.door-inside", later)) or ""
+  local carry, short = ui.DoorCarry(s)
+  carry = carry and (" " .. carry) or ""
   if #missing == 0 then
-    if ready == 0 then return later > 0 and ns.Count("game.card.door-inside", later) or "", C.cyan end
-    return ns.Count("game.card.door-ready", ready, { dungeon = s.name or "" }) .. inside, C.cyan
+    if ready == 0 then return (later > 0 and ns.Count("game.card.door-inside", later) or "") .. carry, short and C.muted or C.cyan end
+    return ns.Count("game.card.door-ready", ready, { dungeon = s.name or "" }) .. inside .. carry, short and C.muted or C.cyan
   end
-  return ns.Count("game.card.door-missing", #missing, { quests = ns.AndList(missing) }) .. inside, C.muted
+  return ns.Count("game.card.door-missing", #missing, { quests = ns.AndList(missing) }) .. inside .. carry, C.muted
+end
+
+function ui.DoorCarry(s)
+  local have, gets = {}, {}
+  for _, c in ipairs(type(s.carry) == "table" and s.carry or {}) do
+    if type(c.n) == "string" and Plain(Call(C_QuestLog.GetLogIndexForQuestID, c.q)) then
+      local held = c.i and (Plain(Call(C_Item and C_Item.GetItemCount or GetItemCount, c.i)) or 0) > 0 or false
+      for _, o in ipairs(ns.QuestObjectives(c.q)) do
+        if ui.CarriedBy({ carry = { c } }, c.q, o) then held = Plain(o.finished) and true or false end
+      end
+      if held then
+        have[#have + 1] = c.n
+      else
+        local where = type(c.w) == "string" and c.w or nil
+        gets[#gets + 1] = where and type(c.b) == "string" and ns.Word("game.card.door-get-npc", { item = c.n, npc = c.b, place = where })
+          or where and ns.Word("game.card.door-get", { item = c.n, place = where })
+          or ns.Word("game.card.door-lacking", { item = c.n })
+      end
+    end
+  end
+  if #have == 0 and #gets == 0 then return nil end
+  local said = #have > 0 and { ns.Word("game.card.door-have", { items = ns.AndList(have) }) } or {}
+  for _, g in ipairs(gets) do said[#said + 1] = g end
+  return table.concat(said, " "), #gets > 0
 end
 
 ui.route = { frame = CreateFrame("Frame", nil, cardBody), stops = {}, RING = 10 }
@@ -1783,8 +1900,17 @@ function ui.GrindText()
   end
   local line = before == 0 and ns.Word("both.wall.level", { level = level })
     or string.format("Grind to %d in %d step%s", level, before, before == 1 and "" or "s")
+  local camp = ui.CampText(s.gc)
   return line, string.format("Grind to level %d %s%s", level, before == 0 and "now, because the next quests open at that level"
-    or string.format("after the next %d step%s", before, before == 1 and "" or "s"), after)
+    or string.format("after the next %d step%s", before, before == 1 and "" or "s"), after) .. (camp and ". " .. camp or "")
+end
+function ui.CampText(camp)
+  if type(camp) ~= "table" or type(camp.name) ~= "string" or camp.name == "" then return nil end
+  local info = type(camp.zone) ~= "string" and camp.map and Call(C_Map.GetMapInfo, camp.map)
+  local zone = type(camp.zone) == "string" and camp.zone or info and Plain(info.name)
+  if type(zone) ~= "string" or zone == "" then return nil end
+  return ns.Word("both.speed.grind.camp", { name = camp.name, zone = zone,
+    mobs = ns.AndList(type(camp.mobs) == "table" and camp.mobs or {}), rate = ns.Auction.Num(tonumber(camp.perHour)) })
 end
 function ui.MissingText(g)
   local n, way, quests, names = #(g.missing or {}), 0, true, {}
@@ -1822,7 +1948,7 @@ local function NoteRow(k)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(self.label, C.gold[1], C.gold[2], C.gold[3], true)
     GameTooltip:AddLine(self.detail, C.ivory[1], C.ivory[2], C.ivory[3], true)
-    GameTooltip:AddLine(ui.noteOpen[self.key] and "Click to collapse it on the card." or "Click to open it on the card.",
+    GameTooltip:AddLine(self.onTip or (ui.noteOpen[self.key] and "Click to collapse it on the card." or "Click to open it on the card."),
       C.muted[1], C.muted[2], C.muted[3], true)
     GameTooltip:Show()
   end)
@@ -1831,22 +1957,61 @@ local function NoteRow(k)
     GameTooltip:Hide()
   end)
   hit:SetScript("OnMouseUp", function(self)
-    ui.noteOpen[self.key] = not ui.noteOpen[self.key] or nil
     GameTooltip:Hide()
+    if self.on then return self.on() end
+    ui.noteOpen[self.key] = not ui.noteOpen[self.key] or nil
     ui.Render()
   end)
   r.hit = hit
   ui.noteMore[k] = Text(cardBody, "GameFontHighlightSmall", C.ivory)
   return r
 end
+function ui.SpeedGrindText(g)
+  local sp = g.speed
+  local grind, to = sp and type(sp.grind) == "table" and sp.grind, sp and tonumber(sp.upTo or sp.to)
+  local level = Plain(Call(UnitLevel, "player"))
+  if not (grind and to and tonumber(grind.xp)) or (level and level >= to) then return nil end
+  local Num = ns.Auction.Num
+  local fill = { xp = Num(tonumber(grind.xp)), to = to }
+  local all, camp = ns.Word("both.speed.grind", fill), ui.CampText(grind)
+  return ns.Word("both.speed.grind.short", fill), camp and all .. " " .. camp or all
+end
+ui.ROUGH_STEPS = { { 5400, 60, "min" }, { 129600, 3600, "h" }, { math.huge, 86400, "days" } }
+function ui.RoughSpan(s)
+  for _, step in ipairs(ui.ROUGH_STEPS) do
+    if s < step[1] then return string.format("%d %s", math.floor(s / step[2] + 0.5), step[3]) end
+  end
+end
+function ui.SpeedEtaText(g)
+  local sp = type(g.speed) == "table" and g.speed or nil
+  local eta, to = sp and tonumber(sp.eta), sp and tonumber(sp.upTo or sp.to)
+  local level = Plain(Call(UnitLevel, "player")) or 0
+  if not (eta and eta > 0 and to) or level >= to then return nil end
+  return ns.Word("both.speed.eta", { time = ui.RoughSpan(eta), to = to })
+end
+function ui.ReachText(g)
+  local r = g.reaches
+  local to, last = r and tonumber(r.to), r and tonumber(r["end"])
+  if not (to and last) or to >= last then return nil end
+  return ns.Word("both.stretch.reaches", { to = to })
+end
 function ui.NoteLines(g, left)
   local lines = {}
-  local function Add(words, color, detail, key) lines[#lines + 1] = { words, color, detail, key or words } end
+  local function Add(words, color, detail, key, on, onTip) lines[#lines + 1] = { words, color, detail, key or words, on, onTip } end
+  local reach = ui.ReachText(g)
+  if reach then Add(reach, C.cyan, nil, "reaches") end
+  local eta = ui.SpeedEtaText(g)
+  if eta then Add(eta, C.cyan, nil, "speedeta") end
   if left then ui.PlanNotes(g, Add) end
+  local grind, grindAll = ui.SpeedGrindText(g)
+  if grind then Add(grind, ui.GRIND, grindAll, "speedgrind") end
   local later = g.later or {}
   for k = 1, math.min(#later, ui.LATER_MOST) do
-    local words, wall = ui.LaterText(later[k])
-    Add(words, wall and C.cyan or C.muted, wall, "later:" .. k)
+    local e = later[k]
+    local words, wall = ui.LaterText(e)
+    local back = type(e) == "table" and e.back and tonumber(e.id)
+    Add(words, wall and C.cyan or C.muted, wall, "later:" .. k,
+      back and function() ns.Director.Replan(6, 0, { back }, e.quest) end, back and ns.Word("game.card.later-back") or nil)
   end
   if #later > ui.LATER_MOST then Add(string.format("and %d more later, listed on the page", #later - ui.LATER_MOST), C.muted) end
   return lines
@@ -1886,7 +2051,7 @@ function ui.RenderNotes(g, lay, left)
     lay.Place(r, nil, open and 2 or 3)
     if line[3] then
       local w = math.min(r:GetStringWidth() or 0, lay.Width())
-      r.hit.label, r.hit.detail, r.hit.key = line[1], line[3], line[4]
+      r.hit.label, r.hit.detail, r.hit.key, r.hit.on, r.hit.onTip = line[1], line[3], line[4], line[5], line[6]
       r.hit:ClearAllPoints()
       r.hit:SetPoint("TOPLEFT", r, "TOPLEFT")
       r.hit:SetSize(w, Height(r) + 2)
@@ -2044,6 +2209,7 @@ function ui.Draw()
   ui.Along()
   ui.Chores(g)
   ui.easyButton:Hide()
+  ui.dareButton:Hide(); ui.dareLine:Hide()
   local party = ns.GuideParty and ns.GuideParty()
   if ns.DirectorCardLine then ns.DirectorCardLine(lay, cardBody) end
   if not s then
@@ -2052,6 +2218,7 @@ function ui.Draw()
     parts.nestedMark:Hide(); parts.nestedShort:Hide(); parts.nestedLong:Hide()
     if parts.group then parts.group:Hide() end
     if parts.tuned then parts.tuned:Hide() end
+    if parts.dead then parts.dead:Hide() end
     for _, r in ipairs(ui.spellRows) do r:Hide() end
     parts.nextLabel:Hide(); parts.partyLabel:Hide(); parts.party:Hide(); parts.door:Hide()
     for _, fs in ipairs({ parts.next, parts.nextAt, parts.next2, parts.next2At }) do fs:Hide() end
@@ -2064,7 +2231,7 @@ function ui.Draw()
     lay.Part()
     ui.Chores(g, lay, true)
     lay.Part()
-    ui.Along(along, colours, lay.Place, lay.Width())
+    ui.Along(along, colours, lay.Place, lay.Width(), g)
     lay.Part()
     ui.Chores(g, lay, false)
     lay.Part()

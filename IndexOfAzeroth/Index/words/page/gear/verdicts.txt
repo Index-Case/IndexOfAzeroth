@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: verdict, who, gains, losses, stats, order, source, fixes, stat, ours, pawn, after
+# placeholders: verdict, who, gains, losses, stats, order, source, fixes, stat, ours, pawn, after, played
 
 head = {verdict} for {who}: {gains}
 weak.offstats = {verdict} for {who}: {gains}, in stats {who} values less than the ones {who} prioritizes
@@ -15,6 +15,7 @@ you = you
 
 prio = The page weighs stats for {who}: {order}.
 prio.leveling = The page weighs stats for {who} (the usual leveling spec until a tree has {after} points): {order}.
+prio.picked = The page weighs stats for {who}, the spec picked in Stat weights: {order}. You play {played}.
 prio.source = The weights come from {source}.
 prio.source.fixed = The weights come from {source}, with our corrections: {fixes}.
 prio.fix = {stat} {ours} (Pawn {pawn})

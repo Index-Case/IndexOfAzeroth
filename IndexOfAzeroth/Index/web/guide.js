@@ -539,7 +539,8 @@ function updatePath() {
   if (!key || !me || g.instance != null && g.instance !== me.inst) { if (!key) app.path = null; return; }
   const have = pathFor(g);
   takeWay(have);
-  const near = have?.easy && offPath(easyOf(have)) < offPath(have) ? easyOf(have) : have;
+  const near = SECOND_WAYS.map((name) => easyOf(have, name)).filter(Boolean)
+    .reduce((a, b) => (offPath(b) < offPath(a) ? b : a), have);
   if (have && offPath(near) < 30 && !roundabout(near, [g.wx, g.wy]) && !shortStale(have) && askedAsNow(have)) return;
   if (pathAsked === key && Date.now() - pathAskedAt < 4000) return;
   const q = new URLSearchParams({ inst: me.inst, fn: me.n.toFixed(1), fw: me.w.toFixed(1), tn: g.wx.toFixed(1), tw: g.wy.toFixed(1) });
@@ -547,6 +548,7 @@ function updatePath() {
   const words = askedFromYou(q);
   modeParams(q, wayMode());
   q.set("easy", "1");
+  q.set("dare", "1");
   const asked = getJson(`/api/path?${q}`, { key: `guide path ${key}` });
   if (!asked) return;
   pathAsked = key; pathAskedAt = Date.now();
@@ -555,43 +557,60 @@ function updatePath() {
   }, () => {}));
 }
 
-const easyOf = (path) => (path?.easy ? { ...path.easy, from: path.from } : null);
+const SECOND_WAYS = ["easy", "dare"];
+const easyOf = (path, name = "easy") => (path?.[name] ? { ...path[name], from: path.from } : null);
+const wayTaken = (path, name) => ({ key: path.key, from: path.from, at: path.at, ...askedWords(path), points: path[name].points,
+  length: path[name].length, covered: path[name].covered, indoor: path[name].indoor, partial: false,
+  ...(path[name].falls?.length ? { falls: path[name].falls } : {}) });
 function takeWay(path) {
-  const easy = easyOf(path);
-  if (!easy || !playerWorld()) return;
-  const kept = DirectorRules.ways(offPath(path), offPath(easy), leftOf(path), leftOf(easy), [path.length, easy.length]);
-  if (kept === "easy") {
-    app.path = { key: path.key, from: path.from, at: path.at, ...askedWords(path), points: easy.points,
-                 length: easy.length, covered: easy.covered, indoor: easy.indoor, partial: false };
-  } else if (kept === "quick") {
-    const kept = { ...path };
-    delete kept.easy;
-    app.path = kept;
+  if (!path || !playerWorld()) return;
+  for (const name of SECOND_WAYS) {
+    const other = easyOf(path, name);
+    if (!other) continue;
+    const kept = DirectorRules.ways(offPath(path), offPath(other), leftOf(path), leftOf(other), [path.length, other.length]);
+    if (kept === "easy") {
+      app.path = wayTaken(path, name);
+      return;
+    }
+    if (kept === "quick") {
+      path = { ...path };
+      delete path[name];
+      app.path = path;
+    }
   }
 }
 
+const FALL_WORDS = wordsOf("both.fall");
 function easyWayKey(path, calc) {
   const off = calc ? " disabled" : "";
-  if (path?.easy) return `<div class="guide-cmd"><button data-easy-way${off}>Take the easy way</button></div>`;
-  if (path?.quick) return `<div class="guide-cmd"><button data-quick-way${off}>Take the quick way</button></div>`;
-  return "";
+  if (path?.quick) {
+    const back = path.picked === "dare" ? FALL_WORDS["offer.back"] : "Take the quick way";
+    return `<div class="guide-cmd"><button data-quick-way${off}>${esc(back)}</button></div>`;
+  }
+  const easy = path?.easy ? `<div class="guide-cmd"><button data-easy-way${off}>Take the easy way</button></div>` : "";
+  return easy + (path?.dare ? `<div class="guide-cmd"><button data-dare-way${off}>${esc(FALL_WORDS["offer.take"])}</button></div>${offerLine(path.dare)}` : "");
+}
+function offerLine(dare) {
+  const drop = (dare.falls || []).filter((f) => f.kind === "dare").reduce((a, f) => (f.health > (a?.health ?? -1) ? f : a), null);
+  if (!drop) return "";
+  const mend = drop.spellName ? ` ${word("both.fall.offer.cast", { spell: drop.spellName })}` : "";
+  return html`<div class="guide-line">${word("both.fall.offer", { yards: dare.saves, health: drop.health })}${mend}${dareLeft(drop.health)}</div>`.markup;
 }
 let easyPicked = null;
-function easyTaken(path) {
+function easyTaken(path, name) {
   const quick = { ...path };
-  delete quick.easy;
-  return { key: path.key, from: path.from, at: path.at, ...askedWords(path), points: path.easy.points,
-           length: path.easy.length, covered: path.easy.covered, indoor: path.easy.indoor, partial: false, quick };
+  delete quick[name];
+  return { ...wayTaken(path, name), quick, picked: name, beside: path[name] };
 }
-const wayPicked = (path) => (path?.easy && easyPicked && easyPicked === path.key ? easyTaken(path) : path);
-function pickWay(easy) {
-  const g = shownGuide(), path = pathFor(legOf(g));
+const wayPicked = (path) => (easyPicked && easyPicked.key === path?.key && path[easyPicked.name] ? easyTaken(path, easyPicked.name) : path);
+function pickWay(pick) {
+  const g = shownGuide(), path = pathFor(legOf(g)), name = pick === true ? "easy" : pick;
   if (!g || !path) return;
-  if (easy && path.easy) {
-    app.path = easyTaken(path);
-    easyPicked = path.key;
-  } else if (!easy && path.quick) {
-    app.path = { ...path.quick, easy: { points: path.points, length: path.length, covered: path.covered, indoor: path.indoor } };
+  if (name && path[name]) {
+    app.path = easyTaken(path, name);
+    easyPicked = { key: path.key, name };
+  } else if (!name && path.quick) {
+    app.path = { ...path.quick, [path.picked]: path.beside };
     easyPicked = null;
   } else return;
   renderGuide();
@@ -857,6 +876,7 @@ function renderGuide() {
         ${g.fromGame ? "" : "<button data-stop>Stop</button>"}`, { mark: lookMarkHtml(guideLook()) })}
       <div class="guide-name"><img src="/icon/${g.icon || poiIcon(g.cat)}.jpg" alt=""> ${esc(g.name)}</div>
       <div class="guide-line">${esc(g.sub || "")}${g.sub && where ? ", " : ""}${where}</div>
+      ${g.limited ? `<div class="guide-line">${esc(word("both.restock.limited", { npc: g.name }))}</div>` : ""}
       ${g.stops?.length ? `<div class="guide-line">Then ${g.stops.length} more stop${g.stops.length > 1 ? "s" : ""}</div>${stopRoutesLine(g)}` : ""}
       ${stopsCutOff(g)}
       ${workingHtml("guide")}
@@ -885,7 +905,8 @@ $("guide").addEventListener("click", (e) => {
   else if (e.target.closest("button[data-safe]")) setPathMode("safe");
   else if (e.target.closest("button[data-fight]")) setPathMode("fight");
   else if (busyFor("guide")) return;
-  else if (e.target.closest("button[data-easy-way]")) pickWay(true);
+  else if (e.target.closest("button[data-easy-way]")) pickWay("easy");
+  else if (e.target.closest("button[data-dare-way]")) pickWay("dare");
   else if (e.target.closest("button[data-quick-way]")) pickWay(false);
   else if (e.target.closest("button[data-copy]") && app.guide) copyText(goCommand(app.guide));
   else if (e.target.closest("button[data-copy-path]")) { const g = shownGuide(); if (g) copyText(goCommand(g), "Copied", false); }

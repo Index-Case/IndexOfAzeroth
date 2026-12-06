@@ -194,6 +194,10 @@ def queue(folder=None, now_ns=None):
     return out
 
 
+def holding(folder=None):
+    return [r for r in queue(folder) if not r.get("idle")]
+
+
 def waits(pid, folder=None):
     if os.environ.get(HELD):
         return False
@@ -220,7 +224,8 @@ def _must_wait(folder, name, room, short):
 
 
 @contextlib.contextmanager
-def turn(what, root=None, folder=None, room=None, short=None, say=print, poll=POLL, sleep=time.sleep, wait=True):
+def turn(what, root=None, folder=None, room=None, short=None, say=print, poll=POLL, sleep=time.sleep, wait=True,
+         idle=False):
     had = _priority(BELOW_NORMAL if wait else None)
     if os.environ.get(HELD):
         try:
@@ -234,7 +239,8 @@ def turn(what, root=None, folder=None, room=None, short=None, say=print, poll=PO
     ticket, going = os.path.join(folder, name + ".ticket"), os.path.join(folder, name + ".going")
     fh = open(ticket, "w+b")
     try:
-        fh.write(jsontext.dumps({"pid": os.getpid(), "what": what, "root": root or os.getcwd()}).encode("utf-8"))
+        fh.write(jsontext.dumps({"pid": os.getpid(), "what": what, "root": root or os.getcwd(),
+                                 **({"idle": True} if idle else {})}).encode("utf-8"))
         fh.flush()
         _lock(fh)
         told, roomy = None, True

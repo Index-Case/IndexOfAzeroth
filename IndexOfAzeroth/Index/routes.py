@@ -9,6 +9,7 @@ from collections import OrderedDict
 
 from facts import RUN_SPEED as RUN
 import geo
+import legcost
 import words
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -171,12 +172,14 @@ class Routes:
         self.reach = None
         self.fly = FLY
         self.networks_kept, self.lock = OrderedDict(), threading.Lock()
+        self.crossings_kept = OrderedDict()
 
     def reload(self):
         self.data = load()
         self.starts = load_starts()
         with self.lock:
             self.networks_kept.clear()
+            self.crossings_kept.clear()
 
     def starting_flights(self, race_id=0, class_id=0):
         have = {n["id"] for n in self.data.get("flights", {}).get("nodes", ())}
@@ -273,6 +276,37 @@ class Routes:
                 out.append((b, a, DOOR_COST))
         return out
 
+    def castable(self, side=None, race=0, **means):
+        bags = means.get("bags")
+        return [p for p in self.data.get("teleports", ()) if yours(p, side, race, **means)
+                and not (bags is not None and any(not bags.get(r) for r in p.get("reagents", ())))]
+
+    def crossings(self, side=None, race=0, speed=RUN, **means):
+        doors, opened, ports = self.extra_doors(), self.opened(side, race, **means), self.castable(side, race, **means)
+        key = (side, race, speed, tuple((p["spell"], p["name"]) for p in ports), opened, repr(doors))
+        with self.lock:
+            got = self.crossings_kept.get(key)
+            if got is not None:
+                self.crossings_kept.move_to_end(key)
+                return got
+        net = self.network_of(side, race, speed, False, None, None, ports, set(), doors, opened)
+        at = lambda k: tuple(net.points[k][1][:3]) if k else None
+        links = [(i, j, cost, leg) for i, row in enumerate(net.links_from) for j, cost, leg, _ in row
+                 if (i > 1 or leg["kind"] == "teleport") and j > 1]
+        stops = {at(k)[0] for i, j, _, leg in links if leg["kind"] == "ride" for k in (i, j)}
+        out = {}
+        for i, j, cost, leg in links:
+            if leg["kind"] in ("ride", "teleport") or at(i)[0] in stops and at(j)[0] in stops:
+                priced = legcost.link(cost, leg, speed)
+                if priced[1] < out.get((at(i), at(j)), (math.inf, math.inf))[1]:
+                    out[at(i), at(j)] = priced
+        got = tuple((a, b, clock, felt) for (a, b), (clock, felt) in out.items())
+        with self.lock:
+            self.crossings_kept[key] = got
+            while len(self.crossings_kept) > NETWORKS_KEPT:
+                self.crossings_kept.popitem(last=False)
+        return got
+
     def landings(self, side=None, taxi=None, binds=(), nodes=(), race=0, spells=None, bags=None, done=None, skills=None,
                  level=None):
         means = {"spells": spells, "bags": bags, "done": done, "skills": skills, "level": level}
@@ -339,9 +373,7 @@ class Routes:
                 done=None, skills=None, level=None):
         means = {"spells": spells, "bags": bags, "done": done, "skills": skills, "level": level}
         inn = hearth and not ghost and self.inn(hearth)
-        ports = [] if ghost else [
-            p for p in self.data.get("teleports", ())
-            if yours(p, side, race, **means) and not (bags is not None and any(not bags.get(r) for r in p.get("reagents", ())))]
+        ports = [] if ghost else self.castable(side, race, **means)
         known = set() if ghost else self.known_flights(taxi, side)
         doors = self.extra_doors()
         opened = self.opened(side, race, **means)

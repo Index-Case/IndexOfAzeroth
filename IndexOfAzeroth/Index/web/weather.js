@@ -22,7 +22,12 @@ function weatherHere(status, state, live, maps) {
 const WEATHER_LOOKS = {
   rain: { rain: true, dark: true, clouds: true },
   snow: { rain: true, dark: false, clouds: false,
-    fall: { life: 1.8, blur: [2, 3, 4.5], colour: "light-snow" }, haze: { most: 0.16, even: 0.55, colour: "light-snow-haze" } },
+    fall: { life: 4, near: 1.2, per: 28, longest: 0, paces: [0.55, 0.75, 1, 1.35],
+      paths: [{ share: 0.3, way: 90, drift: 30 }, { share: 0.25, way: 70, drift: 32 }, { share: 0.25, way: 110, drift: 32 },
+        { share: 0.2, way: 90, drift: 24, sway: 8, swing: 2 }],
+      sized: 1, rings: [0.62, 0.92], blur: [1.2, 2.4, 4.2], fade: [0.4, 0.8, 0.5], soft: { wide: [1, 1, 3.4] },
+      colour: "light-snow" },
+    haze: { most: 0.16, even: 0.55, colour: "light-snow-haze" } },
   other: { rain: false, dark: true, clouds: true },
 };
 const WEATHER_MASK = { feather: 200, scale: 0.25, cover: 0.6, band: 0.15 };

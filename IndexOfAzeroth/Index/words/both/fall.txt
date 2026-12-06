@@ -1,0 +1,14 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: spell, health, yards
+
+cast = Cast {spell}, then jump down here.
+cooldown = {spell} is on cooldown. Take the easy way round.
+wait = {spell} is on cooldown. Wait until it's ready, then jump down here.
+hurt = Jump down here. It costs about {health}% of your health.
+jump = Jump down here.
+dare = Jump down here if you dare. It costs about {health}% of your health.
+dare.cast = Cast {spell} to top up your health, then jump down here if you dare. It costs about {health}% of your health.
+offer.take = Take the jump
+offer.back = Take the safe way
+offer = The jump saves you {yards} yards. The drop costs about {health}% of your health, so take it from full health.
+offer.cast = Cast {spell} before you jump to top up your health.

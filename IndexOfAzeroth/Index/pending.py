@@ -75,6 +75,8 @@ def render_one(guide):
     named = ("id", "line") + tuple(k for k in CHAR_FIELDS if k in guide)
     fields = [f"{k} = {lua_string(str(guide.get(k) or ''))}" for k in named]
     fields.append(f"at = {int(guide.get('at') or 0)}")
+    if guide.get("pasteCheck") is not None:
+        fields.append(f"pasteCheck = {int(guide['pasteCheck'])}")
     return "{ " + ", ".join(fields) + " }"
 
 
@@ -128,13 +130,15 @@ class Pending:
                 store.save_json(self.state_path, self.guides)
             return True
 
-    def set(self, line, who=None, title="", page="", what=""):
+    def set(self, line, who=None, title="", page="", what="", paste=""):
         slot = slot_of(line)
         if not slot:
             return False
         now = time.time()
         guide = {"id": str(int(now * 1000)), "line": line, "at": now, **{k: (who or {}).get(k) or "" for k in CHAR_FIELDS},
                  "title": title, "page": page, "what": what, "check": line_check(line)}
+        if paste and paste != line and line_check(paste) is not None:
+            guide["pasteCheck"] = line_check(paste)
         return self._write(lambda g: g.__setitem__(slot, guide))
 
     def brief(self):
@@ -147,6 +151,8 @@ class Pending:
             out[slot] = {"kind": LOOP_WORDS.get(k, "gold"), "what": g.get("what") or "", "title": g.get("title") or "",
                          "at": g.get("at"), "page": g.get("page") or "", **{f: g[f] for f in CHAR_FIELDS if f in g},
                          "check": g.get("check")}
+            if g.get("pasteCheck") is not None:
+                out[slot]["pasteCheck"] = g["pasteCheck"]
             look = line_look(g.get("line"))
             if look:
                 out[slot]["look"] = look

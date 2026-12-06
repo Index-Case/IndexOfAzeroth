@@ -25,6 +25,19 @@ SKIPS = {
     "unsourced": "No source says where the item comes from.",
 }
 FAILING = ("unplaced", "unsourced")
+BROUGHT = ("from the giver", "earlier quest")
+START_WHYS = {
+    "rare": "the quest starts from {item}, which drops too rarely to plan round: once in {n} kills at best",
+    "rare mob": "the quest starts from {item}, which only a rare mob drops often enough to plan round",
+    "unknown": "the quest starts from {item}, and no source says how often it drops",
+    "dungeon drop": "the quest starts from {item}, which comes only from inside a dungeon, a raid or a battleground",
+    "unplaced": "the quest starts from {item}, and no source places what gives it out in the world",
+    "unsourced": "the quest starts from {item}, and no source says where it comes from",
+    "pp": "the quest starts from {item}, which a rogue picks from a pocket",
+    "m": "the quest starts from {item}, which a profession makes",
+    "i": "the quest starts from {item}, which comes inside {container}",
+    "fished": "the quest starts from {item}, which is caught by fishing",
+}
 
 
 def shut():
@@ -154,7 +167,7 @@ class Items:
         return [{"kind": "pickpocket", "name": name, "count": count, "spots": spots, GET_FIRST: int(item), "mobs": list(npcs),
                  "text": f"Pick {who}'s pocket for {name}" if len(npcs) == 1 and who else f"Pick pockets for {name}"}], None
 
-    def found(self, q, item, rec, count):
+    def found(self, q, item, rec, count, keep=None):
         targets = q.get("targets") or []
         sources = self.index.item_sources(item)
         npcs = [int(i) for kind, i in sources if kind == "npc"]
@@ -166,6 +179,9 @@ class Items:
         fights = [m for m in npcs if str(m) in self.mobs and not self.mobs[str(m)][FRIEND_MASK] & self.bit]
         friends = [m for m in npcs if m not in fights]
         sold = {int(i) for i in rec.get("v") or ()}
+        if keep:
+            fights, friends = [m for m in fights if keep("npc", m)], [m for m in friends if keep("talk", m)]
+            objects, sold = [o for o in objects if keep("object", o)], {m for m in sold if keep("talk", m)}
         inside, whose, spots = 0, [], []
         for fights, objects, friends in ((fights, objects, []), ([], [], friends), ([], [], sorted(sold))):
             whose = [("npc", m) for m in fights + friends] + [("object", o) for o in objects]
@@ -195,6 +211,50 @@ class Items:
         if t["kind"] == "talk":
             t["names"] = {str(m): self.name("npc", m) for m in mob_ids if self.name("npc", m)}
         return [{**t, **({"mobs": mob_ids} if mob_ids else {}), **({"objects": objects} if objects else {})}], None
+
+    def start_way(self, q):
+        from itemsources import COUNT_ON
+        from layers import RARE_RANKS
+        starts = q.get("start") or []
+        items = [g for g in starts if g.get("item")]
+        if not items or any(g.get("map") is not None for g in starts):
+            return None, None
+        whys = []
+        for g in items:
+            item, name = g["item"], g.get("name") or f"item {g['item']}"
+            for p in sorted(before(self.quests, q)):
+                o = self.quests[p]
+                if item in hands(o) | rewards(o):
+                    return {"quest": p}, None
+            rec = self.index.items.get(str(item)) or {}
+            chance = g.get("drops") or {}
+            rare = lambda m: (self.mobs.get(str(m)) or [None] * 4)[3] in RARE_RANKS
+            sure = {k for k, c in chance.items() if c >= COUNT_ON and not (k.startswith("npc:") and rare(k[4:]))}
+            if any(rec.get(k) for k in ("d", "o", "v")):
+                bare = {**q, "targets": []}
+                placed, why = self.found(bare, item, rec, 1)
+                if not placed:
+                    whys.append(START_WHYS["dungeon drop" if why == "dungeon drop" else "unplaced"].format(item=name))
+                    continue
+                sold = {int(i) for i in rec.get("v") or ()}
+                got, _ = self.found(bare, item, rec, 1, keep=lambda kind, i: kind == "talk" and i in sold
+                                    or f"{'object' if kind == 'object' else 'npc'}:{i}" in sure)
+                if got:
+                    return got[0], None
+                common = [c for k, c in chance.items() if not (k.startswith("npc:") and rare(k[4:]))]
+                whys.append(START_WHYS["dungeon drop"].format(item=name) if sure else
+                            START_WHYS["rare"].format(item=name, n=f"{round(1 / max(common)):,}") if common and max(common) else
+                            START_WHYS["rare mob"].format(item=name) if chance else START_WHYS["unknown"].format(item=name))
+                continue
+            kinds = [k for k in ("pp", "m", "i") if rec.get(k)]
+            if kinds:
+                inside = (self.index.items.get(str(rec["i"][0])) or {}).get("n") if kinds[0] == "i" else None
+                whys.append(START_WHYS[kinds[0]].format(item=name, container=inside or "another item"))
+            elif self.fished(item, name, 1):
+                whys.append(START_WHYS["fished"].format(item=name))
+            else:
+                whys.append(START_WHYS["unsourced"].format(item=name))
+        return None, whys[0] if whys else None
 
     def get_targets(self, q):
         out = []
@@ -239,6 +299,32 @@ def grouped(q, targets):
 
 def get_targets(index, q, side, mobs=None, quests=None):
     return Items(index, side, mobs, quests).get_targets(q)
+
+
+def got_outside(t):
+    return bool(t.get("spots")) and not t.get(GET_FIRST) and not t.get("inside") and not t.get("unsure")
+
+
+def carried(world, q, in_run):
+    out, seen = [], set()
+    starts = {g["item"] for g in q.get("start") or () if g.get("item")}
+    for i in sorted(hands(q) - starts):
+        rec = world.index.items.get(str(i)) or {}
+        if rec.get("n"):
+            out.append({"item": i, "name": rec["n"], "got": None, "why": "from the giver"})
+            seen.add(i)
+    for i in q.get("items") or ():
+        if i in seen:
+            continue
+        got, why = world.classify(q, i)
+        name = (world.index.items.get(str(i)) or {}).get("n")
+        if name and (got or why in BROUGHT):
+            out.append({"item": i, "name": name, "got": next((t for t in got if t.get(GET_FIRST) == i), got[0] if got else None),
+                        "why": why})
+    for t in q.get("targets") or () if in_run else ():
+        if t.get("kind") == "loot" and got_outside(t):
+            out.append({"item": None, "name": t["name"], "got": t, "why": None})
+    return out
 
 
 def kept_out(t, bags):

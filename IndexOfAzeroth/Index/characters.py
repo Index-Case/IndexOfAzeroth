@@ -227,6 +227,8 @@ class Characters:
         self.starting_taxi = lambda race, faction, class_id: set()
         self.leveled = None
         self.fresh = set()
+        self.moved = 0
+        self.speeds = None
 
     def load(self):
         d = store.load_json(playerstores.standing(STATE), {})
@@ -266,6 +268,7 @@ class Characters:
             if key != self.current:
                 self.pending = dict(record) if record.get("lastSeen") and now - record["lastSeen"] > CALIBRATE_AFTER else None
                 self.current, self.fresh = key, set()
+                self.moved += 1
             self.held = False
             record.update(name=ch["name"], surname=ch.get("surname", ""), realm=ch.get("realm", ""), race=ch.get("race", ""),
                           professions=ch.get("professions", []), **({"guid": ch["guid"]} if ch.get("guid") else {}))
@@ -380,6 +383,12 @@ class Characters:
             return {k: {"legacy": copy.deepcopy(c["legacy"])}
                     for k, c in {**self.data.get("removed", {}), **self.data["chars"]}.items() if c.get("legacy")}
 
+    def sides(self):
+        with self.lock:
+            every = {**self.data.get("removed", {}), **self.data["chars"]}.values()
+            return {(c["realm"], c["faction"], realm_number(c.get("guid"))) for c in every
+                    if c.get("realm") and c.get("faction") and realm_number(c.get("guid"))}
+
     def playing(self):
         with self.lock:
             return copy.deepcopy(self.data["chars"].get(self.current)) if self.current else None
@@ -445,6 +454,9 @@ class Characters:
                 return
             record = self.data["chars"][self.current]
             ids = sorted(set(int(i) for i in ids))
+            if record.get("spells") != ids or "spells" not in self.fresh:
+                self.fresh.add("spells")
+                self.moved += 1
             if record.get("spells") != ids:
                 record["spells"], record["spellsAt"] = ids, round(now or time.time())
                 self.save()
@@ -549,6 +561,15 @@ class Characters:
             c = self.data["chars"].get(self.current, {}) if self.current else {}
             return set(c["spells"]) if c.get("spells") is not None else None
 
+    def moves_said(self):
+        with self.lock:
+            me = self.confirmed()
+            if not me or "spells" not in self.fresh:
+                return None, None
+            bags = {int(i): n for i, n in ((me.get("bags") or {}).get("items") or {}).items()} \
+                if "bags" in self.fresh else None
+            return list(me.get("spells") or ()), bags
+
     def completed_ids(self):
         with self.lock:
             c = self.data["chars"].get(self.current, {}) if self.current else {}
@@ -574,10 +595,14 @@ class Characters:
             else:
                 if not self.confirmed():
                     return
+                if where == "bags" and where not in self.fresh:
+                    self.moved += 1
                 self.fresh.add(where)
                 record = self.data["chars"][self.current]
                 if record.get(where) == snap or (record.get(where) or {}).get("at", 0) > snap["at"]:
                     return
+                if where == "bags":
+                    self.moved += 1
                 record[where] = snap
             self.save()
 
@@ -623,7 +648,9 @@ class Characters:
 
     def travel_speed(self):
         with self.lock:
-            return travel_of(self.data["chars"].get(self.current) if self.current else None)
+            habit = travel_of(self.data["chars"].get(self.current) if self.current else None)
+        speeds = self.speeds
+        return habit if habit > RUN_SPEED or speeds is None else max(RUN_SPEED, speeds.speed)
 
     def travel(self, c, state, flags, now):
         last, self.frame = self.frame, (self.current, now)

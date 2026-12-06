@@ -76,16 +76,52 @@ function coverRuns(pts) {
 function riseToken(pts, top, { under = false, height = null, cover = false } = {}) {
   const said = height != null, r = riseFrom(pts, said ? height : top, said);
   const mark = (under ? UNDER_MARK : "") + (said ? HEIGHT_MARK + heightLetters(height) : "");
-  const runs = cover ? coverRuns(pts) : "";
+  const runs = (cover ? coverRuns(pts) : "") + fallText(pts);
   if (!r) return (mark || runs) && `!${mark}${runs}`;
   return "!" + mark + pts.slice(r.from).map((p) => B64[riseValue(p[2], r.top)]).join("") + runs;
 }
 const riseLength = (pts, top, { under = false, height = null, cover = false } = {}) => {
   const said = height != null, r = riseFrom(pts, said ? height : top, said);
-  const mark = (under ? UNDER_MARK.length : 0) + (said ? HEIGHT_MARK.length + 3 : 0) + (cover ? coverRuns(pts).length : 0);
+  const mark = (under ? UNDER_MARK.length : 0) + (said ? HEIGHT_MARK.length + 3 : 0) + (cover ? coverRuns(pts).length : 0)
+    + fallText(pts).length;
   return r ? 1 + mark + pts.length - r.from : mark && 1 + mark;
 };
-const coverToken = (pts) => { const runs = coverRuns(pts); return runs && `!${runs}`; };
+const coverToken = (pts) => { const runs = coverRuns(pts) + fallText(pts); return runs && `!${runs}`; };
+
+
+const FALL_MARK = "/";
+const FALL_LETTERS = { guard: "g", safe: "s", hurt: "h", dare: "h" };
+const FALL_SPELLED = new Set(["g", "s"]);
+const heldBend = (p) => !!(p?.fall || p?.foot);
+function fallsOn(way, start = null) {
+  const at = new Map();
+  for (const f of way?.falls || []) {
+    if (!FALL_LETTERS[f.kind] || f.yards == null) continue;
+    const top = f.top < 0 ? start : way.points?.[f.top], end = way.points?.[f.end];
+    if (end && !at.has(end)) at.set(end, null);
+    if (top) at.set(top, f);
+  }
+  return at;
+}
+function fallCopy(falls, p, q) {
+  if (falls.has(p)) {
+    const f = falls.get(p);
+    if (f) q.fall = f; else q.foot = true;
+  }
+  return q;
+}
+function fallText(pts) {
+  let out = "";
+  pts.forEach((p, i) => {
+    const kind = FALL_LETTERS[p?.fall?.kind];
+    if (!kind) return;
+    const n = (v, most) => Math.max(0, Math.min(most, Math.round(Number(v) || 0)));
+    out += kind + b64Letters(n(i + 1, 4095), 2) + b64Letters(n(p.fall.yards, 4095), 2) + b64Letters(n(p.fall.health, 4095), 2)
+      + (FALL_SPELLED.has(kind) ? b64Letters(n(p.fall.spell, 64 ** 4 - 1), 4) : "");
+  });
+  return out && FALL_MARK + out;
+}
+const fallToken = (pts) => { const t = fallText(pts); return t && `!${t}`; };
 
 
 const RISE_SHOW = 40, ON_WAY = 12, WAY_BACK = 20, WAY_AHEAD = 45;
@@ -162,19 +198,45 @@ function rideWords(leg) {
   return { code: RIDE_CODES[leg.vehicle] || "B", text: leg.name.replace(/^.*? to /, "") };
 }
 
-function leastBend(pts, { from = 1, to = pts.length - 2, kept = null, ring = false, before = null } = {}) {
+const BEND_TOLERANCE = 3;
+function bendShift(a, b, c) {
+  if (a[2] == null || b[2] == null || c[2] == null) return stretchYards(b, a, c);
+  const d = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], len = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+  const u = len ? Math.max(0, Math.min(1, ((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1] + (b[2] - a[2]) * d[2]) / len)) : 0;
+  return Math.hypot(b[0] - a[0] - u * d[0], b[1] - a[1] - u * d[1], b[2] - a[2] - u * d[2]);
+}
+
+function leastBend(pts, { from = 1, to = pts.length - 2, kept = null, ring = false, before = null, within = null, whole = null, at = null,
+                          far = false } = {}) {
   const n = pts.length;
+  to = Math.min(to, ring ? n - 1 : n - 2);
+  if (far) {
+    while (to >= from && kept?.(to)) to--;
+    if (to < from) return -1;
+    let k = to;
+    while (k > from && !kept?.(k - 1)) k--;
+    from = k;
+  }
+  const shift = (a, b, c) => {
+    const ia = at?.get(a), ic = at?.get(c);
+    if (ia == null || ic == null) return bendShift(a, b, c);
+    let most = 0;
+    for (let k = (ia + 1) % whole.length; k !== ic; k = (k + 1) % whole.length) most = Math.max(most, bendShift(a, whole[k], c));
+    return most;
+  };
   let drop = -1, least = Infinity;
   for (let i = from; i <= to; i++) {
-    if (kept?.(i)) continue;
+    if (kept?.(i) || heldBend(pts[i])) continue;
     const a = ring ? pts[(i - 1 + n) % n] : pts[i - 1] || before || pts[i], b = pts[i], c = ring ? pts[(i + 1) % n] : pts[i + 1];
-    const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
-    if (area < least) { least = area; drop = i; }
+    const cost = within != null ? shift(a, b, c) : Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
+    if (cost < least && (within == null || cost < within)) { least = cost; drop = i; }
   }
   return drop;
 }
 
 function trimToFit(pts, fits, bends = {}) {
+  const whole = pts.slice(), at = new Map(whole.map((p, i) => [p, i]));
+  for (let drop; (drop = leastBend(pts, { ...bends, far: false, within: BEND_TOLERANCE, whole, at })) >= 0;) pts.splice(drop, 1);
   while (!fits()) {
     const drop = leastBend(pts, bends);
     if (drop < 0) return false;
@@ -296,9 +358,10 @@ function tradeLines(picks, check = null) {
 if (typeof module === "object") {
   module.exports = { CHAT_MAX, B64, packPoint, WAY_STEP, wayCodes, packWay, packedLength, RISE_REACH, RISE_LEAST, riseFrom,
                      UNDER_MARK, HEIGHT_MARK, heightLetters, RISE_STEP, riseValue, COVER_MARK, RUN_MOST, coverRuns, coverToken,
-                     riseToken, riseLength, RISE_SHOW, ON_WAY,
+                     riseToken, riseLength, FALL_MARK, FALL_LETTERS, FALL_SPELLED, heldBend, fallsOn, fallCopy, fallText,
+                     fallToken, RISE_SHOW, ON_WAY,
                      WAY_BACK, WAY_AHEAD, wayRises, onStretch, heightAlong, riseHere, riseWords, heightWords, stepHeight, groundHeight, RIDE_CODES,
-                     rideWords, leastBend, trimToFit,
+                     rideWords, BEND_TOLERANCE, bendShift, leastBend, trimToFit,
                      CAREFUL_MOST, CAREFUL_BENDS, ELITE_WORDS, stretchYards, stretchOf, wayNotes, carefulPick, carefulForms,
                      carefulText, carefulToken, carefulLength,
                      TRADE_LEAD, TRADE_LETTER, TRADE_CHECK_LETTER, TRADE_HOURS_LETTER, TRADE_SUFFIX_LETTER, TRADE_HEAD,

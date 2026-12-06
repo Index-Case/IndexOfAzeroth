@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import itertools
 import re
 
 import planreport
@@ -76,16 +77,8 @@ def bounds(out, s, levels=None):
     return (lo, hi) if lo <= hi else None
 
 
-def waits(s):
-    return (s.get("min") or 0) if code(s) == "P" else 0
-
-
-def suits(s):
-    return (s.get("suits") or 0) if code(s) == "O" else 0
-
-
 def leveled(out, s, lo, hi, levels=None):
-    need = max(waits(s), suits(s))
+    need = plansteps.order_level(s)
     if not need:
         return lo
     lv = [level_at(o, levels, k) for k, o in enumerate(out)]
@@ -160,7 +153,15 @@ def repair(left, planned, start, log=None, levels=None, level=None, was=None, wa
     fresh = {id(s) for s in new} | {id(s) for s in dinged(out, level, was)}
     out = open_givers(out, start, levels, floor, legs={(id(a), id(b)) for a, b in zip(out, out[1:])} - walked,
                       fresh=fresh, ways=ways)
+    if unheld(out, levels):
+        return None
     return offered_last(out), [plain(s) for s in new], gone
+
+
+def unheld(steps, levels=None):
+    lv = levels(steps) if levels else None
+    return any(code(s) not in ("P", "S") and plansteps.game_level(s) > (level_at(s, lv, k) or 0)
+               for k, s in enumerate(steps))
 
 
 def dinged(steps, level=None, was=None):
@@ -292,7 +293,8 @@ def must_before(stretch, level=None):
             anys = [j for j, o in enumerate(stretch) if j != k and o.get("kind") == "turnin" and o.get("quest") in set(s["any"])]
             if anys:
                 out[k].add(min(anys))
-        if waits(s) and (level is None or waits(s) > level):
+        held = plansteps.game_level(s)
+        if held and (level is None or held > level):
             out[k] |= set(range(k))
     return out
 
@@ -320,39 +322,48 @@ def shortest(stretch, before, start, end, fits=None):
 MOVES = 24
 
 
-def needs(steps, levels=None):
+def needs(steps, levels=None, prefer=True):
     before = must_before(steps, float("inf"))
     lv = levels(steps) if levels else [level_at(s, None, k) for k, s in enumerate(steps)]
+    ups = list(itertools.accumulate((v or 0 for v in lv), max))
     out = {}
     for k, s in enumerate(steps):
         got = {id(steps[j]) for j in before[k]}
         if code(s) in (None, "S") and k:
             got.add(id(steps[k - 1]))
-        if waits(s):
-            t = next((j for j, v in enumerate(lv) if v is not None and v >= waits(s)), None)
-            if t is None:
+        wait = plansteps.order_level(s) if prefer else plansteps.game_level(s)
+        if wait:
+            t = plansteps.reached(ups, wait)
+            if t >= len(steps) - 1:
                 got |= {id(o) for o in steps[:k]}
-            elif t:
-                got.add(id(steps[t - 1]))
+            elif t >= 0:
+                got.add(id(steps[t]))
         out[id(s)] = got
     return out
 
 
-def feel_of(steps, start, need, ways=None):
+def feel_of(steps, start, need, ways=None, gap=None, held=None, line=None, homes=None, xp=None, far=None):
     spots, ready, kinds, runs = laid_out(steps, start, need)
     lead = [None] if start else []
-    return planunits.feel(spots, ready, kinds, plansteps.gap, None, runs,
+    xp = (xp[0][:1] * len(lead) + list(xp[0]), [0] * len(lead) + list(xp[1])) if xp else None
+    return planunits.feel(spots, ready, kinds, gap or plansteps.gap, None, runs,
                           lead + [takes(s) and spot(s) is not None for s in steps],
-                          lead + [bool((s.get("hearth") or {}).get("p")) for s in steps], ways)
+                          lead + [bool((s.get("hearth") or {}).get("p")) for s in steps], ways,
+                          held=lead + list(held) if held else None, line=line, homes=homes, xp=xp,
+                          far_ready=ready_by(steps, start, far) if far is not None else None)
 
 
 def laid_out(steps, start, need):
     lead = [start] if start else []
     spots = lead + [spot(s) for s in steps]
-    pos = {id(s): k + len(lead) for k, s in enumerate(steps)}
-    ready = [-1] * len(lead) + [max((pos[i] for i in need.get(id(s), ()) if i in pos), default=-1) for s in steps]
     kinds = ["here"] * len(lead) + [s.get("kind") for s in steps]
-    return spots, ready, kinds, planunits.runs_at(spots)
+    return spots, ready_by(steps, start, need), kinds, planunits.runs_at(spots)
+
+
+def ready_by(steps, start, need):
+    lead = 1 if start else 0
+    pos = {id(s): k + lead for k, s in enumerate(steps)}
+    return [-1] * lead + [max((pos[i] for i in need.get(id(s), ()) if i in pos), default=-1) for s in steps]
 
 
 def beside_later(steps, start, need, vs, passed=()):
@@ -368,7 +379,12 @@ def beside_later(steps, start, need, vs, passed=()):
                  if m >= lead and spots[m] and ready[m] <= i and takes(steps[m - lead])
                  and planunits.apart(spots[i], spots[m]) <= near]
         out += [(k, m) for _, m in sorted(found)]
+    return out + [p for p in passed_into(vs, passed) if p not in out]
+
+
+def passed_into(vs, passed):
     visit_of = {m: v for v, visit in enumerate(vs) for m in visit}
+    out = []
     for leg, m, *_ in passed:
         k = visit_of.get(leg - 1) if leg >= 1 else None
         if k is not None and visit_of.get(m, -1) > k and (k, m) not in out:
@@ -376,15 +392,9 @@ def beside_later(steps, start, need, vs, passed=()):
     return out
 
 
-def log_load(steps, held=None):
-    if held is None:
-        picked = {s.get("quest") for s in steps if s.get("kind") == "pickup"}
-        held = len({s.get("quest") for s in steps if s.get("kind") == "turnin" and s.get("quest") not in picked})
-    out, n = [], held
-    for s in steps:
-        out.append(n)
-        n += {"pickup": 1, "turnin": -1}.get(s.get("kind"), 0)
-    return out + [n]
+def least_held(steps):
+    picked = {s.get("quest") for s in steps if s.get("kind") == "pickup"}
+    return len({s.get("quest") for s in steps if s.get("kind") == "turnin" and s.get("quest") not in picked})
 
 
 def takes(s):
@@ -392,7 +402,7 @@ def takes(s):
         and not s.get("aside")
 
 
-def taken_in(out, start, need, vs, k, m, log_most):
+def taken_in(out, start, need, vs, k, m, room, held):
     lead = 1 if start else 0
     j = m - lead
     there = next(v for v in vs if m in v)
@@ -422,25 +432,26 @@ def taken_in(out, start, need, vs, k, m, log_most):
         return None
     p = got[1]
     trial = rest[:p] + moving + rest[p:]
-    if max(log_load(trial, log_load(out)[0])[min(p, j):max(p, j) + len(moving) + 1]) > log_most:
+    if max(plansteps.log_load(trial, held)[min(p, j):max(p, j) + len(moving) + 1]) > room:
         return None
     return trial
 
 
-def while_there(steps, start, levels=None, log_most=None, ways=None):
-    if log_most is None:
-        import questplan
-        log_most = questplan.LOG_MOST
+def while_there(steps, start, levels=None, log_most=None, ways=None, held=None):
+    held = least_held(steps) if held is None else held
+    room = plansteps.log_room(log_most, held)
     out = list(steps)
     for _ in range(MOVES):
         need = needs(out, levels)
         current = feel_of(out, start, need, ways)
         moved = None
         vs = current[3]
+        passed = set(passed_into(vs, current[4]))
         for k, m in beside_later(out, start, need, vs, current[4]):
             planreport.weighing(out, m - (1 if start else 0))
-            trial = taken_in(out, start, need, vs, k, m, log_most)
-            if trial is not None and feel_of(trial, start, need, ways)[0] < current[0] - plansteps.TIE:
+            trial = taken_in(out, start, need, vs, k, m, room, held)
+            if trial is not None and ((k, m) in passed
+                                      or feel_of(trial, start, need, ways)[0] < current[0] - plansteps.TIE):
                 moved = trial
                 break
         if moved is None:

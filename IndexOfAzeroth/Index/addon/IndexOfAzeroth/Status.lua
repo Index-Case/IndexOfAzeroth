@@ -1,7 +1,7 @@
 -- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 local ADDON, ns = ...
 
-ns.LINE_FORMAT = 23
+ns.LINE_FORMAT = 25
 
 local N = {
   money = 1, moneyStart = 2, bagFree = 3, bagSlots = 4, specialFree = 5, durability = 6, hearth = 7,
@@ -52,6 +52,7 @@ local W = {
 }
 local LOW, OUT = 1, 2
 local QUIET = 4
+local SKILL_ACTIVE = 1
 local OPTION_BITS = { warningSound = 1 }
 ns.StatusKeys = { N = N, S = S, W = W }
 
@@ -223,6 +224,19 @@ local function WeaponSkills(byName)
       end
     end
   end
+  local form, forms, formRows, shifted = PlainNumber(Call(GetShapeshiftFormID)), ns.FormSkills or {}, {}, false
+  for name, info in pairs(byName) do
+    local usedIn = forms[PlainNumber(info.skillID) or 0]
+    if usedIn and not seen[name] then
+      local row = { name = name, rank = Plain(info.rank) or 0, max = Plain(info.maxRank) or 0, active = false }
+      for _, id in ipairs(usedIn) do row.active = row.active or id == form end
+      shifted = shifted or row.active
+      formRows[#formRows + 1] = row
+    end
+  end
+  for _, row in ipairs(out) do row.active = not shifted end
+  table.sort(formRows, function(a, b) return a.name < b.name end)
+  for _, row in ipairs(formRows) do out[#out + 1] = row end
   return out
 end
 
@@ -1706,6 +1720,7 @@ function ns.EncodeStatus(s)
     for _, skill in ipairs(skills) do w:str(skill.name, 24); w:u16(skill.rank); w:u16(skill.max) end
     w:u8(#s.warns)
     for _, warn in ipairs(s.warns) do w:u8(warn.key); w:u8(warn.level + (warn.quiet and QUIET or 0)) end
+    for _, skill in ipairs(skills) do w:u8(skill.active == false and 0 or SKILL_ACTIVE) end
     return w.bytes
   end
   local bytes = Build(true)
