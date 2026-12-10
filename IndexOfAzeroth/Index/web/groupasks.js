@@ -20,7 +20,26 @@ function gaClick(e) {
   renderDrawer();
 }
 
+const gaOthers = (p) => (p.group.members || []).map((m) => m.name)
+  .filter((name) => name.split("-")[0] !== p.playing?.name);
+function gaJointLine(snap) {
+  const p = snap.plan, a = p?.advice, loaded = snap.status?.nums?.sharedVersion || 0;
+  if (p?.group && planIsMine(p) && a?.joint && a.version === p.version && (a.loaded || 0) === loaded) {
+    return { ready: true, text: word("page.group.joint.ready", { names: andList(gaOthers(p)) }) };
+  }
+  const m = (snap.groupMaking || [])[0];
+  return m ? { ready: false, text: word("page.group.joint.making", { names: andList(m.names) }) } : null;
+}
+function gaShowJoint(line) {
+  const box = $("joint-line");
+  if (!box) return;
+  box.hidden = !line;
+  box.classList.toggle("joint-ready", !!line?.ready);
+  box.textContent = line ? line.text : "";
+}
+
 on("snapshot", (snap) => {
+  gaShowJoint(gaJointLine(snap));
   const asks = snap.groupAsks || [];
   if (sameData(asks, gaAsks)) return;
   gaAsks = asks;

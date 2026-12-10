@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 ON_CLOSE = {"dev": "keep", "release": "stop"}
 FINISH_LOOK = 2.0
 GRACE = 15.0
+FIRST_PAGE = 120.0
 PORT = 8765
 ANSWER = 15.0
 FREED = 10.0
@@ -89,7 +90,7 @@ def take_port(port=PORT, answer=answers, taken=port_taken, holder=listener, comm
 def start_server(port=PORT, popen=subprocess.Popen):
     pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     with open(os.path.join(ROOT, "data", "server.log"), "a", encoding="utf-8") as log:
-        popen([pythonw if os.path.exists(pythonw) else sys.executable, os.path.join(ROOT, "server.py"), "--port", str(port)],
+        return popen([pythonw if os.path.exists(pythonw) else sys.executable, os.path.join(ROOT, "server.py"), "--port", str(port)],
               cwd=ROOT, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
               creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
               | getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -190,13 +191,22 @@ def window_flags(place=None):
     return [f"--window-size={w},{h}", f"--window-position={x},{y}"]
 
 
-def open_window(url=None, browser=None, popen=subprocess.Popen, tab=webbrowser.open, place=None):
+def shell_tab(url, popen=subprocess.Popen):
+    if sys.platform != "win32":
+        return webbrowser.open(url)
+    popen(["explorer.exe", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
+def open_window(url=None, browser=None, popen=subprocess.Popen, tab=shell_tab, place=None):
+    import workers
     url = url or page_url()
     b = browser or default_browser()
     if b["chromium"] and b["exe"] and os.path.isfile(b["exe"]):
         try:
             popen([b["exe"], f"--app={url}", *window_flags(place)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                  creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                  creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                  | (workers.BREAKAWAY if sys.platform == "win32" else 0))
             return "app"
         except OSError:
             pass
@@ -206,18 +216,24 @@ def open_window(url=None, browser=None, popen=subprocess.Popen, tab=webbrowser.o
 
 class Pages:
 
-    def __init__(self, stop=None, grace=GRACE, timer=threading.Timer, busy=None, tray=None, sleep=time.sleep):
+    def __init__(self, stop=None, grace=GRACE, timer=threading.Timer, busy=None, sleep=time.sleep, first=None,
+                 closing=None):
         self.stop, self.grace, self.timer = stop, grace, timer
-        self.busy, self.tray, self.sleep = busy, tray, sleep
+        self.busy, self.sleep, self.closing = busy, sleep, closing
         self.open = 0
-        self.seen = False
         self.lock = threading.Lock()
         self.waiting = None
+        if stop:
+            self._wait(FIRST_PAGE if first is None else first)
+
+    def _wait(self, seconds):
+        self.waiting = self.timer(seconds, self.gone)
+        self.waiting.daemon = True
+        self.waiting.start()
 
     def opened(self):
         with self.lock:
             self.open += 1
-            self.seen = True
             if self.waiting:
                 self.waiting.cancel()
                 self.waiting = None
@@ -227,80 +243,20 @@ class Pages:
             self.open = max(0, self.open - 1)
             if self.open or not self.stop or self.waiting:
                 return
-            self.waiting = self.timer(self.grace, self.gone)
-            self.waiting.daemon = True
-            self.waiting.start()
+            self._wait(self.grace)
 
     def gone(self):
         with self.lock:
             self.waiting = None
-            if self.open or not self.seen:
+            if self.open:
                 return
-        self.finish(closing=True)
-
-    def for_update(self):
-        if self.stop:
-            self.finish(closing=False)
-
-    def finish(self, closing):
-        shown = False
-        try:
-            while self.busy and self.busy():
-                if closing and not shown and self.tray:
-                    shown = self.tray.show()
-                self.sleep(FINISH_LOOK)
-                if closing:
-                    with self.lock:
-                        if self.open:
-                            return
-        finally:
-            if shown:
-                self.tray.hide()
+        if self.closing:
+            self.closing()
         self.stop()
 
-
-class Tray:
-
-    def __init__(self, tip, icon):
-        self.tip, self.icon, self.window, self.data = tip, icon, None, None
-
-    def show(self):
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class NotifyIconData(ctypes.Structure):
-                _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT),
-                            ("uFlags", wintypes.UINT), ("uCallbackMessage", wintypes.UINT), ("hIcon", wintypes.HICON),
-                            ("szTip", wintypes.WCHAR * 128), ("dwState", wintypes.DWORD), ("dwStateMask", wintypes.DWORD),
-                            ("szInfo", wintypes.WCHAR * 256), ("uVersion", wintypes.UINT), ("szInfoTitle", wintypes.WCHAR * 64),
-                            ("dwInfoFlags", wintypes.DWORD), ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wintypes.HICON)]
-
-            user32, shell32 = ctypes.windll.user32, ctypes.windll.shell32
-            user32.CreateWindowExW.restype = wintypes.HWND
-            user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int,
-                                               ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU,
-                                               wintypes.HINSTANCE, wintypes.LPVOID]
-            user32.LoadImageW.restype = wintypes.HANDLE
-            user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int,
-                                          wintypes.UINT]
-            shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.c_void_p]
-            self.window = user32.CreateWindowExW(0, "STATIC", "", 0, 0, 0, 0, 0, wintypes.HWND(-3), None, None, None)
-            data = NotifyIconData(cbSize=ctypes.sizeof(NotifyIconData), hWnd=self.window, uID=1, uFlags=0x2 | 0x4)
-            data.hIcon = user32.LoadImageW(None, self.icon, 1, 0, 0, 0x10 | 0x40)
-            data.szTip = self.tip[:127]
-            self.data = data
-            return bool(self.window and shell32.Shell_NotifyIconW(0, ctypes.byref(data)))
-        except (OSError, AttributeError, ImportError, ValueError):
-            return False
-
-    def hide(self):
-        try:
-            import ctypes
-            if self.data is not None:
-                ctypes.windll.shell32.Shell_NotifyIconW(2, ctypes.byref(self.data))
-            if self.window:
-                ctypes.windll.user32.DestroyWindow(self.window)
-        except (OSError, AttributeError, ImportError):
-            pass
-        self.window = self.data = None
+    def for_update(self, held=None):
+        if not self.stop:
+            return
+        while (self.busy and self.busy()) or (held and held()):
+            self.sleep(FINISH_LOOK)
+        self.stop()

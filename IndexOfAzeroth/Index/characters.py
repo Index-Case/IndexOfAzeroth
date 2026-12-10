@@ -566,7 +566,9 @@ class Characters:
     def known_spells(self):
         with self.lock:
             c = self.data["chars"].get(self.current, {}) if self.current else {}
-            return set(c["spells"]) if c.get("spells") is not None else None
+            if c.get("spells") is None:
+                return None
+            return set(c["spells"]) | {int(s) for b in (c.get("recipes") or {}).values() for s in b.get("known") or ()}
 
     def moves_said(self):
         with self.lock:

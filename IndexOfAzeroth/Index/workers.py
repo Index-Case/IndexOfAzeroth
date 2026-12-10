@@ -143,8 +143,15 @@ def _priority(cls=None):
 
 
 KILL_ON_JOB_CLOSE = 0x2000
+BREAKAWAY_OK = 0x800
+BREAKAWAY = 0x01000000
 _EXTENDED_LIMITS = 9
+_ACCOUNTING = 1
+_JOB_QUERY = 0x0004
 _held_job = []
+_held_all = []
+_handed = {}
+HANDON = os.path.join(ROOT, "data", "handon")
 
 
 def _kernel32():
@@ -152,13 +159,18 @@ def _kernel32():
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateJobObjectW.restype = ctypes.c_void_p
     k.CreateJobObjectW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+    k.OpenJobObjectW.restype = ctypes.c_void_p
+    k.OpenJobObjectW.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p)
     k.SetInformationJobObject.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
+    k.QueryInformationJobObject.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32,
+                                            ctypes.c_void_p)
     k.AssignProcessToJobObject.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    k.GetCurrentProcess.restype = ctypes.c_void_p
     k.CloseHandle.argtypes = (ctypes.c_void_p,)
     return k
 
 
-def job():
+def job(name=None, breakaway=False):
     if sys.platform != "win32":
         return None
     import ctypes
@@ -172,15 +184,132 @@ def job():
         _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("process_memory", ctypes.c_size_t),
                     ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
     k = _kernel32()
-    held = k.CreateJobObjectW(None, None)
+    held = k.CreateJobObjectW(None, name)
     if not held:
         return None
     limits = Extended()
-    limits.basic.flags = KILL_ON_JOB_CLOSE
+    limits.basic.flags = KILL_ON_JOB_CLOSE | (BREAKAWAY_OK if breakaway else 0)
     if not k.SetInformationJobObject(held, _EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)):
         k.CloseHandle(held)
         return None
     return held
+
+
+def hold_all():
+    if _held_all:
+        return True
+    if sys.platform != "win32":
+        return False
+    held = job(breakaway=True)
+    k = _kernel32()
+    if held and k.AssignProcessToJobObject(held, k.GetCurrentProcess()):
+        _held_all.append(held)
+        return True
+    import ctypes
+    from serverlog import Expected, log_error
+    log_error("putting the Index in its job",
+              Expected(f"Windows refused it (error {ctypes.get_last_error()}): what it starts may outlive it"))
+    if held:
+        k.CloseHandle(held)
+    return False
+
+
+def broken_away(args, **popen):
+    import subprocess
+    if sys.platform != "win32":
+        return subprocess.Popen(args, **popen)
+    flags = popen.pop("creationflags", 0)
+    try:
+        return subprocess.Popen(args, creationflags=flags | BREAKAWAY, **popen)
+    except PermissionError:
+        from serverlog import Expected, log_error
+        log_error(f"starting {os.path.basename(str(args[0]))} outside the Index's job",
+                  Expected("a job round the Index refuses it: the process ends with the Index's job"))
+        return subprocess.Popen(args, creationflags=flags, **popen)
+
+
+def hand_on(args, what, folder=None, **popen):
+    folder = folder or HANDON
+    proc = broken_away(args, **popen)
+    if sys.platform != "win32":
+        return proc
+    _sweep(folder)
+    name = f"Local\\wcc-hand-{os.getpid()}-{time.time_ns()}"
+    held = job(name)
+    if not held or not _kernel32().AssignProcessToJobObject(held, int(proc._handle)):
+        import ctypes
+        from serverlog import Expected, log_error
+        log_error(f"putting {what} in its job", Expected(f"Windows refused it (error {ctypes.get_last_error()}): it "
+                                                         "may outlive the Index"))
+        return proc
+    _handed[name] = held
+    with contextlib.suppress(OSError):
+        os.makedirs(folder, exist_ok=True)
+        store.save_json(os.path.join(folder, _record_name(name)), {"job": name, "pid": proc.pid, "what": what,
+                                                                   "by": os.getpid(), "at": round(time.time())},
+                        indent=None)
+    return proc
+
+
+def _record_name(name):
+    return name.rsplit("\\", 1)[-1] + ".json"
+
+
+def _records(folder):
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        got = store.load_json(os.path.join(folder, n), None)
+        if isinstance(got, dict) and isinstance(got.get("job"), str):
+            out.append((os.path.join(folder, n), got))
+    return out
+
+
+def _empty(held):
+    import ctypes
+
+    class Accounting(ctypes.Structure):
+        _fields_ = [("times", ctypes.c_int64 * 4), ("faults", ctypes.c_uint32), ("processes", ctypes.c_uint32),
+                    ("active", ctypes.c_uint32), ("ended", ctypes.c_uint32)]
+    got = Accounting()
+    if not _kernel32().QueryInformationJobObject(held, _ACCOUNTING, ctypes.byref(got), ctypes.sizeof(got), None):
+        return False
+    return got.active == 0
+
+
+def _sweep(folder):
+    for name, held in list(_handed.items()):
+        if _empty(held):
+            _kernel32().CloseHandle(held)
+            del _handed[name]
+            _remove(os.path.join(folder, _record_name(name)))
+
+
+def take_over(folder=None):
+    folder = folder or HANDON
+    if sys.platform != "win32":
+        return []
+    _sweep(folder)
+    taken = []
+    for path, rec in _records(folder):
+        name = rec["job"]
+        if name in _handed:
+            taken.append(rec)
+            continue
+        held = _kernel32().OpenJobObjectW(_JOB_QUERY, False, name)
+        if not held:
+            _remove(path)
+            continue
+        if _empty(held):
+            _kernel32().CloseHandle(held)
+            _remove(path)
+            continue
+        _handed[name] = held
+        taken.append(rec)
+    return taken
 
 
 def end_with_me(handle, held=None):

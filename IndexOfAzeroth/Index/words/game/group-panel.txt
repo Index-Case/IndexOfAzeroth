@@ -36,3 +36,9 @@ offer.kind.quest = quest plan
 offer.kind.route = route
 offer.kind.loop = grinding loop
 offer.kind.plan = plan
+
+making.title = Making the plan for you and {names}
+making.text = The Index page shows when the plan is ready. Then press Reload or type /reload to load it.
+making.again = The plan is not in the game yet. The Index page shows when it is ready. Then press Reload or type /reload.
+making.reload = Reload
+making.close = Close

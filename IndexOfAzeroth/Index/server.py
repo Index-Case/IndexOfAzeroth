@@ -33,14 +33,13 @@ import storewriter
 from serverlog import ASK_WAIT, log_error, log_note, log_threads, start_thread, watch_answers
 from planning import (QuestPicks, covered_points, ground_sides, indoor_points, dress_epic, ends_finder, epic_context, plan_epic, reward_finder,
                       plan_ways, group_levels, shared_ground_finder, shared_route_finder, shared_way_finder, spells_building,
-                      table_spawns, unknown_giver, warm_paths, resume_stretches, stretch_end, go_on)
+                      table_spawns, unknown_giver, warm_paths, resume_stretches, stretch_end, go_on, planning_busy)
 from strip import strip_loop
 from npcs import warm_npcs
 from handler import TYPES, PageServer, make_handler, whole
 from hub import Hub, reload_data, share_nodes, share_prices, share_watch
 from layers import lay_gathered
 import nav
-import words
 from navfill import Fill
 import walksahead
 import workers
@@ -99,7 +98,7 @@ def start_dots(hub):
 
 
 
-PIPELINE, SERVING, RELEASE, PLAYED = "pipeline", "serving", "release", "played"
+PIPELINE, SERVING, RELEASE, PLAYED, KEYED = "pipeline", "serving", "release", "played", "keyed"
 JOBS = {
     "patch notes": PIPELINE,
     "rebuild": PIPELINE,
@@ -112,7 +111,7 @@ JOBS = {
     "NPC book": SERVING,
     "developer's additions": SERVING,
     "auction scans saved": SERVING,
-    "prices service": SERVING,
+    "prices service": KEYED,
     "group server": SERVING,
     "level ups saved": SERVING,
     "talent ranks saved": SERVING,
@@ -133,9 +132,9 @@ def pipeline_on(dev, asked=False, root=None, env=None):
     return bool(dev) and (game.writes_game(root) or bool(asked) or env.get(PIPELINE_ENV) == "1")
 
 
-def jobs_on(pipeline, release=False, played=False):
+def jobs_on(pipeline, release=False, played=False, keyed=False):
     return {job for job, kind in JOBS.items() if kind == SERVING or (kind == PIPELINE and pipeline)
-            or (kind == RELEASE and release) or (kind == PLAYED and played)}
+            or (kind == RELEASE and release) or (kind == PLAYED and played) or (kind == KEYED and keyed)}
 
 
 def start_job(on, job, target, args=(), kwargs=None):
@@ -169,6 +168,8 @@ class StartClock:
 
 
 def main():
+    workers.hold_all()
+    workers.take_over()
     clock = StartClock()
     jobs = []
     later = lambda *job: jobs.append(job)
@@ -206,7 +207,7 @@ def main():
     applied = apply_staged()
     nav.wm.serve_built()
     pipeline = pipeline_on(dev, args.pipeline)
-    on = set() if stand_in else jobs_on(pipeline, release=not dev, played=walksahead.on())
+    on = set() if stand_in else jobs_on(pipeline, release=not dev, played=walksahead.on(), keyed=game.writes_game())
     clock.mark("before the data")
     hub = Hub()
     clock.mark("the data")
@@ -217,7 +218,8 @@ def main():
     hub.moves = WarnMoves()
     hub.moves.took(load_todo())
     hub.updates = Updates(hub, lambda: addon_folder(game.addons_dir), log_error,
-                          version=updatenews.running_version(game.RELEASE_LIST), stop=lambda: hub.pages.for_update())
+                          version=updatenews.running_version(game.RELEASE_LIST),
+                          stop=lambda: hub.pages.for_update(held=lambda: planning_busy(hub)))
     hub.updates.start()
     hub.pack = Pack(applied, log_error)
     hub.dev = load_dev(hub, dev)
@@ -252,8 +254,7 @@ def main():
             hub.dev.started(hub, log_error, pipeline=pipeline)
         clock.mark("the developer's parts")
         later("auction scans saved", hub.auction.watch_saved, (wtf_or_none, log_error))
-        if game.writes_game():
-            later("prices service", pricesclient.watch, (hub, hub.prices))
+        later("prices service", pricesclient.watch, (hub, hub.prices))
         later("group server", hub.groupserver.run)
         later("money record saved", hub.ledger.watch_saved, (wtf_or_none, log_error))
         later("level ups saved", hub.levelreports.watch_saved, (wtf_or_none, log_error),
@@ -291,6 +292,7 @@ def main():
                 log_error(f"setting up {name}")
         clock.mark("the game's files set up")
         hub.moves.shared = hub.shared
+        hub.groupsync.take_up()
         try:
             hub.shared.set_quiet(quiet_table(load_todo()))
         except OSError:
@@ -337,15 +339,22 @@ def main():
     log_note(clock.line())
     start_job(on, "answer watch", watch_answers, (lambda: appwindow.answers(args.port, 4 * ASK_WAIT),))
     hub.pages = appwindow.Pages(stop=(lambda: server.shutdown()) if args.on_close == "stop" else None,
-                                busy=lambda: background_work(hub),
-                                tray=appwindow.Tray(words.say("page.tray.finishing"),
-                                                    os.path.join(ROOT, "assets", "index.ico")))
+                                busy=lambda: background_work(hub), closing=lambda: updatenews.tell_closed(ROOT))
     if args.window:
         start_thread("app window", appwindow.open_window, (appwindow.page_url(args.port),))
     print(f"The Index of Azeroth on http://localhost:{args.port}" + (" and your LAN address" if args.lan else ""))
     server.serve_forever()
+    ended(hub)
+
+
+def ended(hub, flush=storewriter.flush_later, leave=os._exit):
     if getattr(hub, "ahead", None):
         hub.ahead.stop()
+    try:
+        flush()
+    finally:
+        log_note("the Index stopped")
+        leave(0)
 
 
 if __name__ == "__main__":

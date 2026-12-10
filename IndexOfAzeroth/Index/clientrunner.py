@@ -62,18 +62,26 @@ class ClientRunner:
 
     def stages(self, installed, built):
         fresh_log(rebuild.LOG)
+        kept = self.through(installed)
         with open(rebuild.LOG, "a", encoding="utf-8") as log:
             log.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} the client build stages for build {installed} "
-                      f"({f'they last ran for {built}' if built else 'their first run here'})\n")
+                      f"({f'they last ran for {built}' if built else 'their first run here'})"
+                      + (f", going on after {', '.join(rebuild.COMMANDS[s][0] for s in kept)}" if kept else "") + "\n")
             log.flush()
-            needs, through, failed, held = rebuild.upstream(STEPS), [], [], []
+            needs, through, failed, held, ran = rebuild.upstream(STEPS), list(kept), [], [], False
             for step in STEPS:
+                if step in kept:
+                    continue
                 if needs[step] - set(through):
                     log.write(f"-- {rebuild.COMMANDS[step][0]} held back: it reads what "
                               f"{', '.join(rebuild.COMMANDS[s][0] for s in STEPS if s in needs[step] and s not in through)} makes\n")
                     held.append(step)
+                elif self.run(step, log):
+                    through.append(step)
+                    ran = True
+                    store.save_json(BUILT, {"build": built, "through": {"build": installed, "steps": through}})
                 else:
-                    (through if self.run(step, log) else failed).append(step)
+                    failed.append(step)
         if failed:
             self.tried = installed
             log_error("the client build stages", RuntimeError(
@@ -81,9 +89,15 @@ class ClientRunner:
                 + (f", {', '.join(rebuild.COMMANDS[s][0] for s in held)} held back" if held else "")))
         else:
             store.save_json(BUILT, {"build": installed})
-        if through:
+        if ran:
             self.reload()
         return not failed
+
+    def through(self, installed):
+        got = (store.load_json(BUILT, {}) or {}).get("through") or {}
+        if got.get("build") != installed:
+            return []
+        return [s for s in STEPS if s in (got.get("steps") or ())]
 
     def watch(self):
         while True:

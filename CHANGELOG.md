@@ -1,6 +1,25 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.22-alpha
+
+### Playing together
+- New: When a plan for your group is being made, a window in the middle of the screen says so, with a Reload key. The Index page says at its top when the plan is ready.
+- Fixed: A synced plan asks every member for its /reload. Before, nobody was told and no game loaded it.
+- Fixed: An offer to sync and a synced plan are kept when the Index restarts.
+
+### Updates
+- Updates go in while the game is running. The Index restarts by itself, the page reloads by itself and a /reload in game loads the new add-on.
+- The Index looks for an update every 10 minutes.
+- Fixed: An update asked for a full restart of the game when a /reload was enough.
+
+### Auction House
+- New: Once a player has matched a realm's auction house, the Index server tells every other Index on that realm, so a new install there gets prices without a scan.
+
+### The Index
+- Closing the Index window ends the Index within 15 seconds, with nothing left running. The tray icon is gone.
+- Fixed: A rogue's Poisons and the poisons you have learned no longer show as spells to train.
+
 ## 0.1.21-alpha
 
 ### Playing together

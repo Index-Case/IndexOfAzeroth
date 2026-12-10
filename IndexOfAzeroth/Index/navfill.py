@@ -647,8 +647,9 @@ def fill_running(path=LOCK):
 
 class Fill:
 
-    def __init__(self, log=None, popen=subprocess.Popen, state_path=STATE, wanted_path=WANTED, running=fill_running,
+    def __init__(self, log=None, popen=None, state_path=STATE, wanted_path=WANTED, running=fill_running,
                  clock=time.time, prune=None):
+        popen = popen or (lambda cmd, **kw: workers.hand_on(cmd, "the navigation fill", **kw))
         self.log, self.popen, self.state_path, self.wanted_path = log, popen, state_path, wanted_path
         self.held, self.clock = running, clock
         self.prune = prune or nav.prune_cache

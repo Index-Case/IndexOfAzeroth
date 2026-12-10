@@ -348,8 +348,20 @@ local function LearnedMounts(ids, seen)
     end
   end
 end
+function ns.SpellKnown(id)
+  return (ns.Plain(Call(C_SpellBook and C_SpellBook.IsSpellKnown, id, BANK)) or ns.Plain(Call(IsSpellKnown, id))) and true or false
+end
+local function OffBook(ids, seen, names)
+  local class = ns.Plain(select(3, Call(UnitClass, "player")))
+  local data = ns.ClassTrainers and ns.ClassTrainers.classes and class and ns.ClassTrainers.classes[class]
+  for _, row in pairs(data and data.levels or {}) do
+    for _, s in ipairs(row) do
+      if not seen[s.id] and not names[s.n] and ns.SpellKnown(s.id) then seen[s.id] = true; ids[#ids + 1] = s.id end
+    end
+  end
+end
 local function BuildSpells(again)
-  local ids, seen = {}, {}
+  local ids, seen, names = {}, {}, {}
   for line = 1, Call(C_SpellBook.GetNumSpellBookSkillLines) or 0 do
     local info = Call(C_SpellBook.GetSpellBookSkillLineInfo, line)
     if info then
@@ -359,10 +371,13 @@ local function BuildSpells(again)
         local base = id and ns.PlainNumber(Call(FindBaseSpellByID, id))
         if base and base > 0 then id = base end
         if id and not seen[id] then seen[id] = true; ids[#ids + 1] = id end
+        local name = id and ns.PlainText(item.name)
+        if name then names[name] = true end
       end
     end
   end
   if #ids == 0 then return false end
+  OffBook(ids, seen, names)
   LearnedMounts(ids, seen)
   table.sort(ids)
   spells.Offer(ids, table.concat(ids, ","), again)
@@ -371,7 +386,8 @@ end
 spells.refill = BuildSpells
 ns.SpellsPending, ns.NextSpellsFrame = spells.Pending, spells.Next
 local spellAsked = false
-ns.On({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "NEW_MOUNT_ADDED", "COMPANION_LEARNED" },
+ns.On({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "NEW_MOUNT_ADDED", "COMPANION_LEARNED",
+        "NEW_RECIPE_LEARNED" },
       function(event, login, reload)
   if event == "PLAYER_ENTERING_WORLD" and not (login or reload) then return end
   if spellAsked then return end

@@ -3,11 +3,13 @@ import os
 import threading
 import time
 
+import store
 import updatenews
 from serverlog import start_thread
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
+LOADED = os.path.join(ROOT, "data", "addon_loaded.json")
 LOOK_EVERY = 5.0
 SLACK = 2.0
 NOT_ADDON = {"pending.lua", "shared.lua"}
@@ -47,8 +49,19 @@ def newest(folder, pick):
         return 0.0
 
 
+def toc_files(folder):
+    toc = os.path.join(folder, os.path.basename(os.path.normpath(folder)) + ".toc")
+    try:
+        with open(toc, encoding="utf-8-sig") as f:
+            lines = [line.strip() for line in f]
+    except OSError:
+        return set()
+    return {name for name in (line.replace("\\", "/").lower() for line in lines if line and not line.startswith("#"))
+            if name not in NOT_ADDON}
+
+
 class Updates:
-    def __init__(self, hub, addon_folder, log=None, version="", stop=None, root=ROOT):
+    def __init__(self, hub, addon_folder, log=None, version="", stop=None, root=ROOT, loaded=None):
         self.hub = hub
         self.addon_folder = addon_folder
         self.loaded_at = None
@@ -56,6 +69,7 @@ class Updates:
         self.log = log
         self.version = version
         self.stop, self.root = stop, root
+        self.loaded = loaded or LOADED
 
     def note_status(self, nums):
         seconds = nums.get("sessionSeconds")
@@ -65,14 +79,22 @@ class Updates:
                 self.loaded_at = at
                 self.wake.set()
 
+    def loaded_files(self, folder):
+        kept = store.load_json(self.loaded, None)
+        if isinstance(kept, dict) and isinstance(kept.get("at"), (int, float)) and isinstance(kept.get("files"), list) \
+                and abs(kept["at"] - self.loaded_at) <= SLACK:
+            return set(kept["files"])
+        files = toc_files(folder)
+        store.save_json(self.loaded, {"at": self.loaded_at, "files": sorted(files)})
+        return files
+
     def look(self):
         out = {"web": round(newest(WEB, lambda n: n.endswith((".js", ".css", ".html")))), "addon": None}
         folder = self.addon_folder()
         if folder and self.loaded_at:
-            since = self.loaded_at + SLACK
-            if newest(folder, lambda n: n.endswith(".toc")) > since:
+            if toc_files(folder) - self.loaded_files(folder):
                 out["addon"] = "restart"
-            elif newest(folder, lambda n: n.endswith((".lua", ".xml")) and n not in NOT_ADDON) > since:
+            elif newest(folder, lambda n: n.endswith((".lua", ".xml", ".toc")) and n not in NOT_ADDON) > self.loaded_at + SLACK:
                 out["addon"] = "reload"
         if self.version:
             if self.stop and updatenews.stop_asked(self.root):

@@ -174,6 +174,7 @@ K.KINDS = {
     end
     return { owner = owner, kind = kind, name = name }
   end },
+  A = { sync = false, Read = function(f) if #f == 1 and (f[1] == "1" or f[1] == "0") then return { yes = f[1] == "1" } end end },
 }
 
 K.heard = {}
@@ -221,6 +222,7 @@ K.On = {
   S = function(who, st) K.seen[who] = true; K.heard[who] = { state = st } end,
   L = function(who) K.heard[who] = K.heard[who] or {}; K.heard[who].left = true end,
   O = function(who, o) if o.owner == who then K.Offered(o) end end,
+  A = function(who, a) K.AnswerHeard(who, a) end,
 }
 
 
@@ -258,10 +260,86 @@ function K.ShowOffer()
   local function Answer(yes)
     Answered()[o.plan] = true
     ns.GroupOfferAnswer(o.plan, o.owner, yes)
+    K.out.A = K.Write("A", o.plan, yes and "1" or "0")
+    if yes then K.Making(o.plan, { o.owner }) end
   end
   K.asking = ns.UI.Ask({ title = ns.Word("game.group-panel.offer.title", fill), text = ns.Word("game.group-panel.offer.text", fill),
     keys = { { label = ns.Word("game.group-panel.offer.yes"), on = function() Answer(true) end },
              { label = ns.Word("game.group-panel.offer.no"), on = function() Answer(false) end } } })
+end
+
+
+local function MakingKept()
+  local sv = ns.GuideSaved()
+  return type(sv.groupMaking) == "table" and PlanId(sv.groupMaking.plan) and sv.groupMaking or nil
+end
+local MAKING_W, MAKING_PAD = 440, 14
+function K.MakingWindow()
+  if K.makingWin then return K.makingWin end
+  local UI, C = ns.UI, ns.UI.C
+  local f = UI.Panel(CreateFrame("Frame", "IndexOfAzerothGroupMaking", UIParent, "BackdropTemplate"))
+  f:SetFrameStrata("DIALOG")
+  f:SetPoint("CENTER", UIParent, "CENTER", 0, 220)
+  f:SetWidth(MAKING_W)
+  f:EnableMouse(true)
+  f:Hide()
+  f.title = UI.Text(f, "GameFontNormalLarge", C.gold)
+  f.text = UI.Text(f, "GameFontHighlight", C.ivory)
+  f.reload = UI.FlatButton(f, ns.Word("game.group-panel.making.reload"), 88)
+  f.reload:SetScript("OnClick", function() ns.Reload() end)
+  f.reload:SetScript("OnMouseDown", function() ns.ReloadPressed() end)
+  f.close = UI.FlatButton(f, ns.Word("game.group-panel.making.close"), 88)
+  f.close:SetScript("OnClick", function()
+    ns.GuideSaved().groupMaking = nil
+    f:Hide()
+  end)
+  K.makingWin = f
+  return f
+end
+function K.ShowMaking(again)
+  local m = MakingKept()
+  if not m then return end
+  local f = K.MakingWindow()
+  local y = MAKING_PAD
+  f.title:ClearAllPoints()
+  f.title:SetPoint("TOPLEFT", f, "TOPLEFT", MAKING_PAD, -y)
+  f.title:SetWidth(MAKING_W - 2 * MAKING_PAD)
+  f.title:SetText(ns.Word("game.group-panel.making.title", { names = K.Names(m.names) }))
+  y = y + math.ceil(f.title:GetStringHeight() or 16) + 8
+  f.text:ClearAllPoints()
+  f.text:SetPoint("TOPLEFT", f, "TOPLEFT", MAKING_PAD, -y)
+  f.text:SetWidth(MAKING_W - 2 * MAKING_PAD)
+  f.text:SetText(ns.Word(again and "game.group-panel.making.again" or "game.group-panel.making.text"))
+  y = y + math.ceil(f.text:GetStringHeight() or 12) + 16
+  y = y + ns.UI.LayKeys({ f.reload, f.close }, f, MAKING_PAD, y, MAKING_W - 2 * MAKING_PAD, 88, 6, 28) + 24
+  f:SetHeight(y + MAKING_PAD)
+  f:Show()
+end
+function K.Making(plan, names)
+  plan = PlanId(plan)
+  if not plan then return end
+  local m = MakingKept()
+  local list = (m and m.plan == plan) and m.names or {}
+  for _, name in ipairs(names) do
+    local seen = false
+    for _, n in ipairs(list) do if n == name then seen = true end end
+    if not seen then list[#list + 1] = name end
+  end
+  ns.GuideSaved().groupMaking = { plan = plan, names = list }
+  K.ShowMaking(false)
+end
+function K.AnswerHeard(who, a)
+  if a.yes and K.myOffer == a.plan then K.Making(a.plan, { who }) end
+end
+function K.MakingLoaded()
+  local m = MakingKept()
+  if not m then return end
+  local record = K.Record()
+  if record and record.id == m.plan then
+    ns.GuideSaved().groupMaking = nil
+  else
+    K.ShowMaking(true)
+  end
 end
 
 
@@ -296,6 +374,7 @@ function K.Leave(plan)
 end
 function K.Offer(o)
   if type(o) ~= "table" or not PlanId(o.id) or K.Status() == "invisible" then return end
+  K.myOffer = o.id
   local roster, any = K.Roster(), false
   for _, name in ipairs(type(o.waiting) == "table" and o.waiting or {}) do
     if roster[K.Short(name)] then any = true end
@@ -323,7 +402,7 @@ function K.Tick()
     end
   end
   if now - K.sent.at < K.PACE then return end
-  for _, kind in ipairs({ "L", "O", "H", "S" }) do
+  for _, kind in ipairs({ "L", "A", "O", "H", "S" }) do
     local text = K.out[kind]
     if text and (kind ~= "S" or now - (K.changedAt or 0) >= K.GATHER) then
       if K.Send(text) then
@@ -466,6 +545,7 @@ ns.On("PLAYER_LOGIN", function()
   if K.Status() == "invisible" and record then K.Leave(record.id) end
   if K.Sync() then K.Ask(); K.ReplySoon() end
   K.RosterChanged()
+  K.MakingLoaded()
 end)
 K.ticker = CreateFrame("Frame")
 ns.OnTick(K.ticker, ns.Word("game.group-panel.chat-name"), 0.5, function() K.Tick() end)

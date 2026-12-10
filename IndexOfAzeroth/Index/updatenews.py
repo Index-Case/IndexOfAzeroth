@@ -5,10 +5,10 @@ import os
 import store
 
 WORK = ".update"
-NEWS, CHOICE, STOP, ADDON = "news.json", "choice.json", "stop", "addon.json"
+NEWS, CHOICE, STOP, ADDON, CLOSED = "news.json", "choice.json", "stop", "addon.json", "closed"
 CHOICES = ("update", "later")
-STEPS = ("offer", "downloading", "waiting", "installer")
-ADDON_WORDS = ("waiting", "new")
+STEPS = ("offer", "downloading", "installing", "updated", "installer")
+ADDON_WORDS = ("new", "new-running")
 
 
 def _path(root, name):
@@ -69,6 +69,14 @@ def stop_asked(root):
     return _take(root, STOP) is True
 
 
+def tell_closed(root):
+    _write(root, CLOSED, True)
+
+
+def closed(root):
+    return _read(root, CLOSED) is True
+
+
 def tell_addon(root, word):
     word = word if word in ADDON_WORDS else None
     if addon(root) != word:
@@ -81,7 +89,7 @@ def addon(root):
 
 
 def clear(root):
-    for name in (NEWS, CHOICE, STOP, ADDON):
+    for name in (NEWS, CHOICE, STOP, ADDON, CLOSED):
         try:
             os.remove(_path(root, name))
         except OSError:

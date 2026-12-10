@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, level, n, have, need, thing, zone, dungeon, step, who, epic
+# placeholders: name, level, n, have, need, thing, zone, dungeon, step, who, epic, names
 key = Group
 key.tip = Group shows who is logged in to your group server, where each of them is and what each one in your game group is doing
 title = Group
@@ -34,3 +34,5 @@ ask.line = {name} asks you to plan {epic} together. Say yes and your Index takes
 ask.yes = Yes
 ask.no = No
 ask.failed = The answer to plan together couldn't be sent
+joint.making = Making the plan for you and {names}. It shows here when it is ready.
+joint.ready = The plan with {names} is ready. Type /reload in game now.

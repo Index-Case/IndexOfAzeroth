@@ -923,6 +923,18 @@ span.look-mark { width: auto; color: var(--gold); font: 700 0.95em var(--sans); 
 .plan-reload-lead { font-size: 14px; font-weight: 700; }
 .reload-panel { background: var(--hud-bg-art, var(--hud-bg)); box-shadow: 0 4px 14px color-mix(in srgb, var(--black) 55%, transparent); }
 .reload-panel .plan-reload { margin: 0; }
+.joint-line {
+  position: fixed; top: 6px; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: 92vw; z-index: 91;
+  padding: 10px 22px; font: 20px var(--serif); color: var(--gold); text-shadow: var(--carve); text-align: center;
+  background: var(--panel-deep-art, var(--panel-deep)); border: 1px solid var(--black);
+  box-shadow: inset 0 0 0 1px var(--gold), 0 8px 26px color-mix(in srgb, var(--black) 70%, transparent);
+  pointer-events: none;
+}
+.joint-line[hidden] { display: none; }
+.joint-line.joint-ready {
+  font-size: 24px; color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--zero), 0 0 22px var(--zero), 0 8px 26px color-mix(in srgb, var(--black) 70%, transparent);
+}
 .ready-box {
   position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 88; width: min(520px, 92vw);
   padding: 14px 18px; background: var(--panel-deep-art, var(--panel-deep)); color: var(--text); cursor: var(--cursor-open, pointer);

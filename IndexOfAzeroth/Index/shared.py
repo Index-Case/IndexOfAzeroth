@@ -131,6 +131,7 @@ TAIL_PARTS = ("prices",)
 PLAN_LINE = re.compile(r"^  version = \d+,$", re.M)
 SAVED_DIR = "plans"
 JOINT_DIR = "joint"
+SYNC_FILE = "_sync.json"
 SAVED_BRIEF = ("key", "name", "char", "plan", "written", "line", "prof", "ic", "mode", "anchor", "anchorIndoors",
                "questLevels", "questColours", "dungeonsOut", "reaches")
 
@@ -999,6 +1000,7 @@ class Shared:
         self.saved = {}
         self.saved_bodies = {}
         self.joint_bodies = {}
+        self.sync_record = None
         self.find_ground = None
         self.find_danger = None
         self.find_covered = None
@@ -1137,6 +1139,20 @@ class Shared:
             if got is not None:
                 self.joint_bodies[plan_id] = got
         return self.joint_bodies.get(plan_id)
+
+    def sync_path(self):
+        return self.state_path and os.path.join(os.path.dirname(self.state_path), JOINT_DIR, SYNC_FILE)
+
+    def keep_sync(self, record):
+        path = self.sync_path()
+        if path:
+            store.save_json(path, record, indent=None)
+        else:
+            self.sync_record = record
+
+    def kept_sync(self):
+        path = self.sync_path()
+        return store.load_json(path, None) if path else self.sync_record
 
     def saved_running(self, brief):
         if self.main_of(brief) and not self.main_of(brief).get("closed"):
@@ -1759,6 +1775,7 @@ class Shared:
                 "rating": epic.get("rating"), "reasons": epic.get("reasons"), "against": epic.get("against"),
                 "written": epic.get("written"), "fresh": epic.get("fresh"), "start": self.run_start, "unbuilt": epic.get("unbuilt"), "progress": self.progress_now(),
                 "closed": epic.get("closed"), "opened": epic.get("opened"), "broke": self.broke,
+                "group": {k: v for k, v in epic["group"].items() if k != "steps"} if epic.get("group") else None,
                 "left": len(epic.get("steps") or ()),
                 "asked": epic.get("asked"),
                 "aside": self.aside_brief(),

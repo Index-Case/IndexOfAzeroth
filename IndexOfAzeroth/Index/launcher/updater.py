@@ -52,10 +52,6 @@ class UpdateRefused(Exception):
     pass
 
 
-class GameRunning(Exception):
-    pass
-
-
 class Manifest:
     def __init__(self, version, changes, files, raw, signature, packs, installer=None):
         self.version = version
@@ -315,9 +311,7 @@ def _move(src, dst):
     os.replace(src, dst)
 
 
-def apply_update(install_dir, manifest, game_running, public_key=PUBLIC_KEY):
-    if game_running():
-        raise GameRunning("the game is running")
+def apply_update(install_dir, manifest, public_key=PUBLIC_KEY):
     if _read_state(install_dir):
         raise UpdateRefused("an earlier update waits for confirm_update or rollback_update")
     incoming = files_to_fetch(install_dir, manifest, public_key)

@@ -687,7 +687,7 @@ function C.Teaches()
   return C.teaches
 end
 function C.Knows(id)
-  return (Plain(Call(C_SpellBook and C_SpellBook.IsSpellKnown, id, 0)) or Plain(Call(IsSpellKnown, id))) and true or false
+  return ns.SpellKnown(id)
 end
 
 function C.Plain(s)

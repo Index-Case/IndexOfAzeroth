@@ -713,6 +713,15 @@ class EpicWatch:
         sync = epic.get("group")
         return self.shared.joint_body(sync["id"]) if sync and self.shared else None
 
+    def joint_waits(self, c, sync):
+        if not sync:
+            return False
+        return ((self.game_plan(c) or {}).get("group") or {}).get("id") != sync["id"]
+
+    @staticmethod
+    def group_reason(c, sync):
+        return words.say("page.epic.newer.group.made" if sync["owner"] == c.get("member") else "page.epic.newer.group")
+
     def compares(self, c, epic):
         game = self.game_plan(c)
         return not game or game.get("key") == epic.get("key")
@@ -834,11 +843,14 @@ class EpicWatch:
             reasons = reasons + [named("picks", up)]
         if fly:
             rating, reasons = rating if rating == "needed" else "worth", reasons + [words.say("both.flights.replan")]
-        if followed:
-            reasons = reasons + [words.say("page.epic.newer.group.made" if owned else "page.epic.newer.group")]
+        waits = self.joint_waits(c, place.joint)
+        if followed or waits:
+            reasons = reasons + [self.group_reason(c, place.joint)]
+        if waits:
+            rating = rating if rating == "needed" else "worth"
         wrote = self.write(epic, fresh, where, rating or "minor", reasons or (["has changed steps"] if compared else []),
                            kept, mode, switched=mode != was and not (new or gone or chores),
-                           against=c.get("loaded") if compared and self.game_steps(c) else None, place=place)
+                           against=c.get("loaded") if (compared and self.game_steps(c)) or waits else None, place=place)
         if side and wrote is not None:
             place.side_wrote = stay
         if short_due and wrote is not None:
@@ -945,8 +957,9 @@ class EpicWatch:
 
     def with_ways(self, advice, c, place=None):
         game = self.game_plan(c) if advice else None
-        mode = ((place or self.main).epic(self.shared) or {}).get("mode") or "any"
-        if not game or (game.get("mode") or "any") == mode:
+        epic = (place or self.main).epic(self.shared) or {}
+        mode = epic.get("mode") or "any"
+        if not game or game.get("key") != epic.get("key") or (game.get("mode") or "any") == mode:
             return advice
         return {**advice, "rating": "worth" if advice["rating"] == "minor" else advice["rating"],
                 "reasons": [r for r in advice["reasons"] if r != SMALL] + [WAYS[mode]]}
@@ -999,17 +1012,24 @@ class EpicWatch:
         place = place or self.main
         latest_v, loaded_v = place.version(self.shared), c.get("loaded")
         epic = place.epic(self.shared)
-        if not epic or not loaded_v or loaded_v == latest_v or not self.compares(c, epic):
+        if not epic or loaded_v == latest_v:
             return None
-        game = self.game_steps(c)
+        waits = self.joint_waits(c, epic.get("group"))
+        compared = bool(loaded_v) and self.compares(c, epic)
+        if not compared and not waits:
+            return None
+        game = self.game_steps(c) if compared else None
+        if game is None and not waits:
+            return {"rating": "worth", "reasons": ["replaces an old plan in the game"], "version": latest_v, "loaded": loaded_v, "at": now}
         done, log = c.get("done") or set(), c.get("log") or {}
         latest = [s for s in epic["steps"] if not step_done(s, done, log)]
-        if game is None:
-            return {"rating": "worth", "reasons": ["replaces an old plan in the game"], "version": latest_v, "loaded": loaded_v, "at": now}
-        rating, reasons = self.judge(game, latest, live, c)
+        rating, reasons = self.judge(game, latest, live, c) if game is not None else (None, [])
+        if waits:
+            rating, reasons = rating if rating == "needed" else "worth", reasons + [self.group_reason(c, epic["group"])]
         if not rating:
             rating, reasons = "minor", [SMALL]
-        return {"rating": rating, "reasons": reasons, "version": latest_v, "loaded": loaded_v, "at": now}
+        return {"rating": rating, "reasons": reasons, "version": latest_v, "loaded": loaded_v, "at": now,
+                **({"joint": True} if waits else {})}
 
     def hold(self, advice, blind=False, place=None):
         place = place or self.main

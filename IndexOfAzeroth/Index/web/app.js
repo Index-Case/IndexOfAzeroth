@@ -386,7 +386,8 @@ const newCanvas = (w, h) => Object.assign(document.createElement("canvas"), { wi
 const clouds = new Clouds({ canvas: newCanvas, picture: () => new Image(), drawn: () => redraw(), settled: () => viewSettled(), address: pictureSrc });
 
 
-const pageFresh = new Fresh({ reload: () => location.reload(), editing: () => typingIn(document.activeElement) });
+const pageFresh = new Fresh({ reload: () => location.reload(),
+  editing: () => typingIn(document.activeElement) || !!document.querySelector('[role="dialog"]:not([hidden])') });
 document.addEventListener("focusout", () => pageFresh.idle());
 $("btn-reload").addEventListener("click", () => pageFresh.reload());
 
@@ -430,7 +431,8 @@ function apply(snap) {
     app.updates = snap.updates;
     app.webLoaded ??= snap.updates.web;
     app.indexLoaded ??= snap.updates.index?.version;
-    if (!snap.updates.index) step("page reload", () => pageFresh.heard(snap.updates.web, app.webLoaded));
+    const ix = snap.updates.index;
+    step("page reload", () => (ix ? pageFresh.heard(ix.version, app.indexLoaded) : pageFresh.heard(snap.updates.web, app.webLoaded)) && pageFresh.idle());
   }
   if (snap.character && snap.character !== app.character) {
     if (app.character && !(snap.was || []).includes(app.character)) step("leave character", () => leaveCharacter());
@@ -591,8 +593,8 @@ const HINTS = [
 const indexSilent = () => !app.lastEvent || Date.now() - app.lastEvent > SERVER_SILENT_MS;
 function addonAwaited() {
   const a = app.updates?.index?.addon;
-  if (a === "waiting") return word("page.launcher.addon-waiting");
-  return a === "new" && !app.character ? word("page.launcher.addon-new") : null;
+  if (app.character) return null;
+  return a === "new" ? word("page.launcher.addon-new") : a === "new-running" ? word("page.launcher.addon-new-running") : null;
 }
 function linkProblem() {
   if (indexSilent()) return app.lastEvent ? "The Index isn't answering" : "Connecting to the Index";
@@ -640,11 +642,8 @@ function newerReason(name, newer) {
 }
 function reloadReasons() {
   const u = app.updates || {}, out = [];
-  if (app.updates?.index?.addon === "waiting") {
-    out.push({ kind: "addon", restart: true, text: "The Index's addon isn't in the game yet, and the Index puts it in once World of Warcraft is closed" });
-  }
-  if (u.addon === "restart") out.push({ kind: "addon", restart: true, text: "The Index's addon has a new file list, and the game reads a new file list only when it starts" });
-  else if (u.addon === "reload") out.push({ kind: "addon", text: "The Index's addon changed since the game loaded it" });
+  if (u.addon === "restart") out.push({ kind: "addon", restart: true, text: word("page.update.addon-restart"), how: word("page.update.addon-restart-how") });
+  else if (u.addon === "reload") out.push({ kind: "addon", text: word("page.update.addon-reload"), how: word("page.update.addon-reload-how") });
   else if (lineTooNew()) out.push({ kind: "addon", text: "The addon in game is older than the page" });
   const newer = newerPlan(app.tracks?.epic);
   if (newer && newer.rating !== "minor") out.push(newerReason(newer.name || "The quest epic", newer));
@@ -694,7 +693,7 @@ function renderReload() {
   const flags = app.state?.flags || {};
   const when = flags.combat ? " once you're out of combat" : flags.taxi ? " now, while you fly" : "";
   const pasted = rs.filter((r) => r.paste), paste = pasted.length === rs.length;
-  const lead = restart ? "Restart the game" : `Reload the interface (/reload)${paste ? ` or paste ${pasted.length > 1 ? "the lines" : "the line"}` : ""}${when}`;
+  const lead = restart ? word("page.update.addon-restart-how") : `Reload the interface (/reload)${paste ? ` or paste ${pasted.length > 1 ? "the lines" : "the line"}` : ""}${when}`;
   const panels = pasted.filter((r) => r.kind !== "target").length, targets = pasted.length - panels;
   const panel = pasted.find((r) => r.kind !== "target")?.kind === "loop" ? "the loop's panel" : "the guide's panel";
   const copy = !targets ? (panels > 1 ? "Press Copy on each panel, paste each line" : `Press Copy on ${panel}, paste the line`)
@@ -762,6 +761,7 @@ function indexAsks() {
   if (!ix) return null;
   if (app.indexLoaded && ix.version !== app.indexLoaded) return "updated";
   if (ix.news?.step === "installer") return app.indexSeen !== ix.news.version ? "installer" : null;
+  if (ix.news?.step === "updated") return app.installedSeen !== ix.news.version ? "installed" : null;
   return ix.news?.step === "offer" && app.indexAnswered !== ix.news.version ? "offer" : null;
 }
 
@@ -780,7 +780,12 @@ function indexUpdateHtml() {
       + `<button class="key small" data-index-update="update">${esc(word("page.launcher.update"))}</button>`
       + `<button class="key small" data-index-update="later">${esc(word("page.launcher.later"))}</button></div></section>`;
   }
-  const line = n.step === "downloading" ? n.line : word("page.launcher.wait-game");
+  if (n.step === "updated") {
+    app.installedSeen = n.version;
+    return `<section class="index-update"><p>${esc(word("page.update.installed", { version: n.version }))}</p>`
+      + `${n.changes ? `<p class="muted">${esc(n.changes)}</p>` : ""}</section>`;
+  }
+  const line = n.step === "downloading" ? n.line : word("page.update.installing", { version: n.version });
   return `<section class="index-update"><p>${esc(line)}</p></section>`;
 }
 
@@ -795,7 +800,7 @@ function updateReasons() {
   if (indexAsks() === "updated") out.push(word("page.update.updated"));
   else if (u.web && app.webLoaded && u.web !== app.webLoaded) out.push("The page has an update. Press Ctrl+F5 to load the update");
   for (const r of reloadReasons()) {
-    out.push(`${r.text}. ${r.restart ? "Restart the game" : r.paste ? "Type /reload in game or paste the line into the game's chat" : "Type /reload in game"}`);
+    out.push(`${r.text}. ${r.how || (r.paste ? "Type /reload in game or paste the line into the game's chat" : "Type /reload in game")}`);
   }
   for (const p of stoppedHereOnly()) {
     out.push(p === app.plan ? "The quest epic is closed on the page but its guide still runs in game. To close the guide there, close its card or the blue arrow, or type /reload"
@@ -850,10 +855,11 @@ function checkAlert() {
       return;
     }
     const serverDown = /Index/.test(problem), addon = !serverDown && addonAwaited();
-    $("alert").classList.remove("info");
-    $("alert-title").textContent = serverDown ? "The Index is offline" : "The pixel strip can't be read";
-    $("alert-text").textContent = addon || problem.charAt(0).toUpperCase() + problem.slice(1);
-    $("alert-hint").textContent = addon ? "" : wordsOf("page.alert")[(HINTS.find(([re]) => re.test(problem)) || [null, "default"])[1]];
+    const updating = serverDown && app.updates?.index?.news?.step === "installing";
+    $("alert").classList.toggle("info", updating);
+    $("alert-title").textContent = updating ? word("page.update.restarting") : serverDown ? "The Index is offline" : "The pixel strip can't be read";
+    $("alert-text").textContent = updating ? word("page.update.restarting-text") : addon || problem.charAt(0).toUpperCase() + problem.slice(1);
+    $("alert-hint").textContent = addon || updating ? "" : wordsOf("page.alert")[(HINTS.find(([re]) => re.test(problem)) || [null, "default"])[1]];
   }
   $("alert").hidden = false;
   document.body.style.setProperty("--alert-h", `${$("alert").offsetHeight}px`);

@@ -826,7 +826,10 @@ def take_refused(hub, r, data):
 def take_recipes(hub, r, data):
     pages = r.recipes.add((hub.characters.current, data["gen"]), data["page"], data["pages"], data)
     if pages:
+        known = hub.characters.known_spells()
         hub.characters.recipes({**pages[0], "recipes": [x for page in pages for x in page["recipes"]]})
+        if known != hub.characters.known_spells() and getattr(hub, "watch", None):
+            hub.watch.poke()
 
 
 @handles("auction")

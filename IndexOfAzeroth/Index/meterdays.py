@@ -158,10 +158,11 @@ def opened(f):
 
 
 class MeterDays:
-    def __init__(self, record, reports=None, folder=STORE, popen=subprocess.Popen, queue=workers.queue,
+    def __init__(self, record, reports=None, folder=STORE, popen=None, queue=workers.queue,
                  clock=time.time, log_error=None, place=None, rank=None):
         self.record, self.reports, self.folder = record, reports, folder
         self.place, self.rank = place or (lambda zone: None), rank or (lambda npc: None)
+        popen = popen or (lambda cmd, **kw: workers.hand_on(cmd, "the fight history's builder", **kw))
         self.popen, self.queue, self.clock, self.log_error = popen, queue, clock, log_error
         self.lock = threading.Lock()
         self.kept = {}

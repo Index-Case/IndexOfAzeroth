@@ -280,6 +280,7 @@ class Hub:
                                   "advice": getattr(getattr(self, "watch", None), "advice", None),
                                   "sideAdvice": getattr(getattr(self, "watch", None), "side_advice", dict)()}
                                  if sh else None,
+                         "groupMaking": self.groupsync.making() if getattr(self, "groupsync", None) else [],
                          "pending": pd.brief() if pd else None,
                          "realign": realign.state(body.get("data")),
                          "navfill": nf.brief() if nf else None,

@@ -76,10 +76,12 @@ class Prices:
             raw = gzip.decompress(raw)
         return status, got, raw
 
-    def _signed(self, path):
+    def _signed(self, path, method="GET"):
+        if not self.data.get("key") or not self.data.get("secret"):
+            self.register()
         stamp = str(int(self.now()))
         return {"X-Index-Key": self.data["key"], "X-Index-Time": stamp,
-                "X-Index-Sign": sign(self.data["secret"], "GET", path, stamp)}
+                "X-Index-Sign": sign(self.data["secret"], method, path, stamp)}
 
     def register(self):
         status, got, raw = self._open("POST", "/v1/register", {"Content-Type": "application/json"}, b"{}")
@@ -91,8 +93,6 @@ class Prices:
             self.save()
 
     def ask(self, region, ruleset, house, fresh=False):
-        if not self.data.get("key") or not self.data.get("secret"):
-            self.register()
         query = urllib.parse.urlencode({"region": region, "ruleset": int(ruleset), "house": int(house)})
         path = f"/v1/prices?{query}"
         headers = self._signed(path)
@@ -102,15 +102,23 @@ class Prices:
         status, got, raw = self._open("GET", path, headers)
         if status == 304:
             return "same"
-        if status != 200:
-            what = _error(raw)
-            raise Refused(f"{status} {what}".strip(), _retry(got),
-                          forget=status == 403 or (status == 401 and what != "time out of range"))
+        _refused(status, got, raw)
         answer = json.loads(raw)
         if answer.get("format") != 2:
             raise Refused(f"an answer of format {answer.get('format')}")
         answer["etag"] = got.get("ETag")
         return answer
+
+    def realm_house(self, region, ruleset, name, kind, house=None):
+        query = {"region": region, "ruleset": int(ruleset), "cluster": name, "kind": kind}
+        if house is not None:
+            query["house"] = int(house)
+        path = "/v1/house?" + urllib.parse.urlencode(query)
+        method = "GET" if house is None else "POST"
+        status, got, raw = self._open(method, path, self._signed(path, method), b"" if house is not None else None)
+        _refused(status, got, raw)
+        told = json.loads(raw).get("house")
+        return None if told is None else int(told)
 
 
     def due(self, hid):
@@ -140,16 +148,38 @@ class Prices:
         with self.lock:
             return {k: v["place"] for k, v in (self.data.get("clusters") or {}).items() if v.get("place") is not None}
 
+    def told(self):
+        with self.lock:
+            return {k: v["told"] for k, v in (self.data.get("clusters") or {}).items() if v.get("told") is not None}
+
+    def places(self):
+        return {**self.told(), **self.learned()}
+
+    def keep_told(self, name, place):
+        with self.lock:
+            self.data.setdefault("clusters", {}).setdefault(name, {})["told"] = place
+            self.save()
+
+    def unreported(self):
+        with self.lock:
+            return {k: (v["place"], v.get("kind")) for k, v in (self.data.get("clusters") or {}).items()
+                    if v.get("place") is not None and v.get("reported") != v["place"]}
+
+    def keep_reported(self, name, place):
+        with self.lock:
+            self.data.setdefault("clusters", {}).setdefault(name, {})["reported"] = place
+            self.save()
+
     def tried(self, name):
         with self.lock:
             return ((self.data.get("clusters") or {}).get(name) or {}).get("scan")
 
-    def keep_match(self, name, scan, place, alone):
+    def keep_match(self, name, scan, place, alone, kind=None):
         with self.lock:
             kept = self.data.setdefault("clusters", {}).setdefault(name, {})
             kept.update(scan=scan, alone={str(p): n for p, n in alone.items()})
             if place is not None:
-                kept["place"] = place
+                kept.update(place=place, kind=kind)
             self.save()
 
     def status(self, hid):
@@ -194,8 +224,8 @@ def cluster_name(cluster):
 
 
 def house_of(realm, faction, learned=None):
-    c = cluster_of(realm)
-    if c is None or faction not in HOUSES or c[0] not in REGIONS or c[1] not in RULESETS:
+    c = side_ok(realm, faction)
+    if c is None:
         return None
     at = CLUSTER_HOUSE.get(c)
     if at is None:
@@ -240,8 +270,8 @@ def newest_scan(hub, realm, faction, cluster):
 
 
 def learn(hub, client, realm, faction):
-    c = cluster_of(realm)
-    if c is None or faction not in HOUSES or c[0] not in REGIONS or c[1] not in RULESETS:
+    c = side_ok(realm, faction)
+    if c is None:
         return None
     name = cluster_name(c)
     scan = newest_scan(hub, realm, faction, c)
@@ -258,8 +288,52 @@ def learn(hub, client, realm, faction):
             client.note(f"match-{name}", refused=Refused(f"an answer that can't be read: {e}"))
             return None
     place, alone = match(mine, sets)
-    client.keep_match(name, scan.id, place, alone)
+    client.keep_match(name, scan.id, place, alone, faction)
     return place
+
+
+def side_ok(realm, faction):
+    c = cluster_of(realm)
+    return c if c is not None and faction in HOUSES and c[0] in REGIONS and c[1] in RULESETS else None
+
+
+def ask_told(client, realm, faction):
+    c = side_ok(realm, faction)
+    if c is None or c in CLUSTER_HOUSE:
+        return False
+    name, hid = cluster_name(c), f"told-{cluster_name(c)}"
+    if not client.due(hid):
+        return False
+    try:
+        house = client.realm_house(REGIONS[c[0]], RULESETS[c[1]], name, faction)
+    except Refused as e:
+        client.note(hid, refused=e)
+        return True
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        client.note(hid, refused=Refused(f"an answer that can't be read: {e}"))
+        return True
+    client.note(hid)
+    client.keep_told(name, HOUSES[faction].index(house) if house in HOUSES[faction] else None)
+    return True
+
+
+def report(client, faction):
+    for name, (place, kind) in client.unreported().items():
+        hid = f"report-{name}"
+        c = tuple(name.split("|"))
+        kind = kind if kind in HOUSES else faction
+        if kind not in HOUSES or len(c) != 3 or c[0] not in REGIONS or c[1] not in RULESETS or not client.due(hid):
+            continue
+        try:
+            client.realm_house(REGIONS[c[0]], RULESETS[c[1]], name, kind, HOUSES[kind][place])
+        except Refused as e:
+            client.note(hid, refused=e)
+            continue
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+            client.note(hid, refused=Refused(f"an answer that can't be read: {e}"))
+            continue
+        client.note(hid)
+        client.keep_reported(name, place)
 
 
 
@@ -275,15 +349,22 @@ def look(hub, client, settings=None):
     got = wanted(hub)
     if not got or not asks_on(settings):
         return None
-    where = house_of(got[1], got[2], client.learned())
-    if where is None and learn(hub, client, got[1], got[2]) is not None:
-        where = house_of(got[1], got[2], client.learned())
+    realm, faction = got[1], got[2]
+    if house_of(realm, faction, client.learned()) is None:
+        learn(hub, client, realm, faction)
+    report(client, faction)
+    where = house_of(realm, faction, client.learned())
+    if where is None:
+        asked = ask_told(client, realm, faction)
+        where = house_of(realm, faction, client.places())
+        if where is None and asked:
+            hub.publish(auction=hub.auction.brief())
     if where is None:
         return None
     was = client.status(house_id(*where)).get("error")
     answer = client.fetch(*where)
     if answer is not None:
-        hub.auction.take_served(got[1], got[2], answer)
+        hub.auction.take_served(realm, faction, answer)
     elif client.status(house_id(*where)).get("error") != was:
         hub.publish(auction=hub.auction.brief())
     return answer
@@ -303,15 +384,24 @@ def watch(hub, client, stop=None, every=LOOK_EVERY):
 
 def brief(hub, client, settings=None):
     got = wanted(hub)
-    where = house_of(got[1], got[2], client.learned()) if got else None
+    where = house_of(got[1], got[2], client.places()) if got else None
     out = {"on": asks_on(settings), "house": got[0] if got else None, "known": where is not None}
     if where is not None:
         out.update(client.status(house_id(*where)))
     elif got:
-        c = cluster_of(got[1])
-        out["why"] = "name" if c is None else "unclear" if client.tried(cluster_name(c)) else "scan"
+        c = side_ok(got[1], got[2])
+        name = cluster_name(c) if c else None
+        out["why"] = ("name" if c is None else "unclear" if client.tried(name)
+                      else "scan" if client.status(f"told-{name}").get("asked") else "asking")
     out.setdefault("credit", CREDIT)
     return out
+
+
+def _refused(status, got, raw):
+    if status != 200:
+        what = _error(raw)
+        raise Refused(f"{status} {what}".strip(), _retry(got),
+                      forget=status == 403 or (status == 401 and what != "time out of range"))
 
 
 def _error(raw):

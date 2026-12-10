@@ -63,7 +63,7 @@ import talentplan
 import youtube
 from serverlog import log_error, log_note
 from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, mend, save_todo, spell_facts, spell_icons, stat_weights, statistics, stored_icon, todo_answer, todo_lock
-from planning import (NoRoom, asked_epic, open_saved, saved_plans, asked_now, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
+from planning import (NoRoom, asked_epic, open_saved, saved_plans, planning_busy, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
                       profession_summary, quest_marks, quest_zones, quests_done, round_or_through, start_fresh, wanted, way_danger, weigh_route, camp_opens,
                       camp_state, class_chains, planned_blind, quest_levels_of, route_travel, skips_held, speed_offer, your_spec, UNDER_ROCK,
                       quest_epic, dungeons_out_of, quest_colours_of, Playing)
@@ -433,7 +433,7 @@ def get_shared_progress(h, hub):
 
 @serves("GET", "/api/activity")
 def get_activity(h, hub):
-    return h.send_json({**nav.ACTIVITY.now(), "asked": asked_now(hub)})
+    return h.send_json({**nav.ACTIVITY.now(), "asked": planning_busy(hub)})
 
 
 @serves("GET", "/api/navfill")

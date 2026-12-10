@@ -4,7 +4,6 @@ import http.server
 import json
 import os
 import re
-import shutil
 import sys
 import threading
 import time
@@ -17,9 +16,11 @@ for _p in (HERE, INSTALL):
 import appwindow
 import layout
 import shortcuts
+import store
 import updatenews
 import updater
 import words
+import workers
 
 PORT = 8766
 ADDON = "IndexOfAzeroth"
@@ -30,7 +31,8 @@ FIRST_ASK = 120.0
 SHOW = 3.0
 MB = 1 << 20
 AUTO = 200 * MB
-CHECK = 3600.0
+CHECK = 600.0
+ENDING = 30.0
 PACE = 30.0
 SETTLE = 5.0
 PAGE = os.path.join(HERE, "page.html")
@@ -93,6 +95,7 @@ class Launch:
         self.install, self.get, self.sleep, self.public_key = install, get, sleep, public_key
         self.game = game
         self.start = start or (lambda: appwindow.start_server(PORT))
+        self.server = None
         self.answer = answer or (lambda: appwindow.answers(PORT, 1))
         self.port_free = port_free or (lambda: appwindow.take_port(PORT) == "free")
         self.ready = None
@@ -103,8 +106,7 @@ class Launch:
         self.pace = Pace()
         self.say("page.launcher.checking")
         self.choice, self.chosen = None, threading.Event()
-        self.addon_waits = False
-        self.addon_new = False
+        self.addon_new = None
         self.news = None
         self.news_seen = False
         self.clock = time.monotonic
@@ -199,16 +201,6 @@ class Launch:
     def running(self):
         return self.load_game().running()
 
-    def put_in(self, manifest, first):
-        while True:
-            try:
-                updater.apply_update(self.install, manifest, (lambda: False) if first else self.running, self.public_key)
-                return True
-            except updater.GameRunning:
-                self.say("page.launcher.wait-game")
-                if self.chosen_within(POLL) == "later":
-                    return False
-
     def chosen_within(self, seconds=None):
         end = None if seconds is None else self.clock() + seconds
         while not self.chosen.wait(1):
@@ -247,14 +239,10 @@ class Launch:
                     return False
                 self.cannot(e)
                 continue
-            if not alone:
-                return self.put_in(manifest, first=installed is None)
-            try:
-                updater.apply_update(self.install, manifest, self.running, self.public_key)
-            except updater.GameRunning:
-                return False
-            with self.lock:
-                self.news = {"version": manifest.version, "changes": manifest.changes}
+            updater.apply_update(self.install, manifest, self.public_key)
+            if alone:
+                with self.lock:
+                    self.news = {"version": manifest.version, "changes": manifest.changes}
             self.say("page.launcher.starting")
             return True
 
@@ -289,21 +277,17 @@ class Launch:
     def addon(self):
         held = os.path.join(self.install, "addon", ADDON)
         if not os.path.isdir(held):
-            return True
+            return
         target = os.path.join(self.load_game().game_addons_dir(), ADDON)
-        if self.running():
-            updatenews.tell_addon(self.install, None if toc_version(target) else "waiting")
-            return False
         if not toc_version(target):
-            self.addon_new = True
+            self.addon_new = "new-running" if self.running() else "new"
         put_addon(held, target)
-        updatenews.tell_addon(self.install, "new" if self.addon_new else None)
-        return True
+        updatenews.tell_addon(self.install, self.addon_new)
 
     def serve(self):
         for attempt in range(2):
             self.say("page.launcher.starting")
-            self.start()
+            self.server = self.start()
             for _ in range(int(appwindow.START)):
                 if self.answer():
                     updater.confirm_update(self.install)
@@ -342,7 +326,7 @@ class Launch:
                 while not self.window_gone():
                     self.sleep(1)
             return False
-        self.addon_waits = not self.addon()
+        self.addon()
         return True
 
 
@@ -354,10 +338,12 @@ class Launch:
     def watch(self):
         due, last = self.clock(), [self.clock()]
         while self.serving(last):
-            if self.addon_waits:
-                self.addon_waits = not self.addon()
-            if self.ready and not self.running():
-                self.put_in_running(*self.ready)
+            if updatenews.closed(self.install):
+                self.ended()
+                return
+            if self.ready:
+                if self.put_in_running(self.ready):
+                    return
                 last[0] = self.clock()
             elif self.offered:
                 self.answered()
@@ -366,14 +352,21 @@ class Launch:
                 self.look()
             self.sleep(POLL)
 
+    def ended(self):
+        if self.server is None:
+            return
+        try:
+            self.server.wait(ENDING)
+        except Exception:
+            pass
+
     def look(self):
         try:
             manifest = updater.fetch_manifest(self.get, self.public_key)
         except (OSError, updater.UpdateRefused):
             return
         installed = updater.installed_manifest(self.install, self.public_key)
-        waiting = self.ready[0].version if self.ready else None
-        if not installed or manifest.version in (installed.version, self.declined, waiting):
+        if not installed or manifest.version in (installed.version, self.declined):
             return
         if updater.too_old(self.install, manifest):
             updatenews.tell(self.install, {"step": "installer", "version": manifest.version, "link": updater.INSTALLER_URL})
@@ -408,10 +401,10 @@ class Launch:
             if told:
                 updatenews.tell(self.install, None)
             return
-        self.ready = (manifest, told)
-        updatenews.tell(self.install, {"step": "waiting", "version": manifest.version})
+        self.ready = manifest
 
-    def put_in_running(self, manifest, told):
+    def put_in_running(self, manifest):
+        updatenews.tell(self.install, {"step": "installing", "version": manifest.version})
         updatenews.ask_stop(self.install)
         while self.answer():
             self.sleep(1)
@@ -419,22 +412,22 @@ class Launch:
             if self.port_free():
                 break
             self.sleep(1)
+        if updatenews.closed(self.install):
+            return True
         updatenews.clear(self.install)
         self.ready = None
         try:
-            updater.apply_update(self.install, manifest, self.running, self.public_key)
-        except updater.GameRunning:
-            self.ready = (manifest, told)
+            updater.apply_update(self.install, manifest, self.public_key)
         except (OSError, updater.UpdateRefused):
             updater.rollback_update(self.install)
-            self.declined = manifest.version
         self.serve()
         installed = updater.installed_manifest(self.install, self.public_key)
-        if self.ready:
-            updatenews.tell(self.install, {"step": "waiting", "version": manifest.version})
-        elif not self.ready and (not installed or installed.version != manifest.version):
+        if installed and installed.version == manifest.version:
+            updatenews.tell(self.install, {"step": "updated", "version": manifest.version, "changes": manifest.changes})
+        else:
             self.declined = manifest.version
-        self.addon_waits = not self.addon()
+        self.addon()
+        return False
 
 
 def toc_version(folder):
@@ -454,10 +447,8 @@ def put_addon(held, target):
     for top, _, files in os.walk(held):
         for name in files:
             src = os.path.join(top, name)
-            dst = os.path.join(target, os.path.relpath(src, held))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            with open(src, "rb") as f, open(dst, "wb") as out:
-                shutil.copyfileobj(f, out)
+            with open(src, "rb") as f:
+                store.write_bytes(os.path.join(target, os.path.relpath(src, held)), f.read())
     for name in layout.SERVER_WRITTEN:
         dst = os.path.join(target, name)
         if not os.path.exists(dst):
@@ -519,6 +510,7 @@ def say_alone(text):
 
 
 def main():
+    workers.hold_all()
     got = appwindow.take_port(PORT)
     if got == "up":
         appwindow.open_window(appwindow.page_url(PORT))

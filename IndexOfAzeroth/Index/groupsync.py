@@ -6,7 +6,7 @@ import groupplan
 import members
 from characters import same_char
 from groupserver import groupwire as wire
-from serverlog import log_error
+from serverlog import log_error, log_note
 
 ASK_SECONDS = 60.0
 STATE_EVERY = 1.0
@@ -14,10 +14,18 @@ HELD_SECONDS = 60.0
 KINDS = ("quest",)
 
 
+def whom(m):
+    return f"{m.get('name') or ''}-{m.get('realm') or ''}"
+
+
+def gone_from(roster, key):
+    return roster is not None and isinstance(key, str) and bool(wire.GUID.fullmatch(key)) and key not in roster
+
+
 class Sync:
 
-    def __init__(self, hub, client, now=time.monotonic):
-        self.hub, self.client, self.now = hub, client, now
+    def __init__(self, hub, client, now=time.monotonic, wall=time.time):
+        self.hub, self.client, self.now, self.wall = hub, client, now, wall
         self.lock = threading.Lock()
         self.made = {}
         self.asked = {}
@@ -26,13 +34,25 @@ class Sync:
         self.answers_seen = None
         self.ready_id, self.shown_ready = groupplan.new_id(), None
         client.listeners.append(self.heard)
-        client.ticks += [self.send_state, self.share_ready]
+        client.ticks += [self.send_state, self.share_ready, self.settle, self.share_offer, self.catch_up]
+
+    def members_now(self):
+        with self.client.lock:
+            ids = {whom(m): mid for mid, m in self.client.members.items()}
+            group = {whom(m) for mid, m in self.client.members.items() if mid in self.client.group} \
+                if self.client.state == "connected" else None
+        return ids, group
+
+    def who_of(self, mid):
+        with self.client.lock:
+            m = self.client.members.get(mid)
+        return whom(m) if m else None
 
 
     def offer(self, key, name, char):
         with self.client.lock:
             group = set(self.client.group)
-            asked = {mid: m.get("name") or "" for mid, m in self.client.members.items()
+            asked = {mid: m for mid, m in self.client.members.items()
                      if mid in group and m.get("planFormat") == groupplan.FORMAT}
         if not asked:
             return None
@@ -42,8 +62,10 @@ class Sync:
         if not self.client.send({"t": "offer", "v": wire.V["offer"], "plan": plan, "to": sorted(asked), "body": body}):
             return None
         with self.lock:
-            self.made = {plan: {"key": key, "name": name, "char": char, "at": self.now(), "asked": asked, "yes": set(),
-                                "no": set(), "states": {}}}
+            self.made = {plan: {"key": key, "name": name, "char": char, "at": self.now(), "wall": self.wall(),
+                                "asked": {whom(m): m.get("name") or "" for m in asked.values()}, "yes": set(),
+                                "no": set(), "states": {}, "handed": {}}}
+            self.keep()
         self.share_offer()
         timer = threading.Timer(ASK_SECONDS, self.poke)
         timer.daemon = True
@@ -61,6 +83,14 @@ class Sync:
         with self.lock:
             running = bool(self.joined) or any(m["states"] for m in self.made.values())
             return {"id": self.ready_id, "waiting": names} if names and not running else None
+
+    def busy(self):
+        self.settle()
+        now = self.now()
+        with self.lock:
+            inside = {p for p, m in self.made.items() if now - m["at"] < ASK_SECONDS}
+        open_ask = self.waiting()
+        return bool(open_ask and open_ask["id"] in inside)
 
     def share_ready(self):
         got = self.ready()
@@ -88,7 +118,7 @@ class Sync:
     def owned(self, epic, c):
         with self.lock:
             for plan, m in self.made.items():
-                states = [m["states"][mid] for mid in sorted(m["states"]) if mid in m["yes"]]
+                states = [m["states"][w][:2] for w in sorted(m["states"]) if w in m["yes"]]
                 ready = set(m["asked"]) <= set(m["states"]) | m["no"] or self.now() - m["at"] >= ASK_SECONDS
                 if m["key"] == epic.get("key") and states and ready and same_char(m["char"], epic.get("char")):
                     me = c.get("me") or {}
@@ -96,19 +126,51 @@ class Sync:
                             "owner": (c.get("member"), me.get("name") or "", (c.get("who") or {}).get("level") or 1)}
         return None
 
+    def making(self):
+        sh = getattr(self.hub, "shared", None)
+        with self.lock:
+            out = [(plan, [m["asked"][mid] for mid in sorted(m["yes"])]) for plan, m in self.made.items() if m["yes"]]
+            out += [(plan, [self.asked[plan]["name"]]) for plan in self.joined if plan in self.asked]
+        kept = getattr(sh, "joint_bodies", {})
+        return [{"plan": plan, "names": names} for plan, names in out if plan not in kept]
+
     def hand_out(self, body):
         with self.lock:
             m = self.made.get(body["id"])
-            to = sorted(m["yes"]) if m else []
-        if to and not self.client.carry("plan", body["id"], to, body):
+            yes = sorted(m["yes"]) if m else []
+        ids, _ = self.members_now()
+        self.carry_plan(body, {w: ids[w] for w in yes if w in ids})
+
+    def carry_plan(self, body, to):
+        if not to:
+            return
+        if not self.client.carry("plan", body["id"], sorted(to.values()), body):
             log_error("a joint plan too big for the group server")
+            return
+        with self.lock:
+            m = self.made.get(body["id"])
+            if m is not None:
+                m["handed"].update(to)
+
+    def catch_up(self):
+        sh = getattr(self.hub, "shared", None)
+        with self.lock:
+            plans = {plan: (sorted(m["yes"]), dict(m["handed"])) for plan, m in self.made.items() if m["yes"]}
+        if not plans or sh is None:
+            return
+        ids, _ = self.members_now()
+        for plan, (yes, handed) in plans.items():
+            due = {w: ids[w] for w in yes if w in ids and handed.get(w) != ids[w]}
+            body = sh.joint_body(plan) if due else None
+            if body is not None:
+                self.carry_plan(body, due)
 
     def waiting(self):
-        with self.client.lock:
-            group = set(self.client.group)
+        _, group = self.members_now()
         with self.lock:
             for plan, m in self.made.items():
-                left = [name for mid, name in sorted(m["asked"].items()) if mid not in m["yes"] | m["no"] and mid in group]
+                left = [name for w, name in sorted(m["asked"].items())
+                        if w not in m["yes"] | m["no"] and (group is None or w in group)]
                 if left:
                     return {"key": m["key"], "char": m["char"], "id": plan, "kind": "quest", "name": m["name"],
                             "waiting": left}
@@ -131,12 +193,17 @@ class Sync:
                 return False
             if a["answer"] is not None:
                 return False
+        to = self.members_now()[0].get(a["owner"])
+        if to is None:
+            return False
+        with self.lock:
             a["answer"] = bool(yes)
-            owner = a["owner"]
-        self.client.send({"t": "answer", "v": wire.V["answer"], "plan": plan, "to": owner, "yes": bool(yes)})
+            if yes:
+                self.joined[plan] = {"owner": a["owner"], "char": a["char"], "began": False, "sent": None,
+                                     "at": self.now() - STATE_EVERY}
+            self.keep()
+        self.client.send({"t": "answer", "v": wire.V["answer"], "plan": plan, "to": to, "yes": bool(yes)})
         if yes:
-            with self.lock:
-                self.joined[plan] = {"owner": owner, "sent": None, "at": self.now() - STATE_EVERY}
             self.send_state()
         self.publish()
         return True
@@ -153,11 +220,15 @@ class Sync:
             due = [(p, j) for p, j in self.joined.items() if self.now() - j["at"] >= STATE_EVERY]
         if not due:
             return
-        body = members.state(Playing(self.hub))
+        ids, body = self.members_now()[0], None
         for plan, j in due:
-            if body != j["sent"] and self.client.carry("planstate", plan, [j["owner"]], body):
+            to = ids.get(j["owner"])
+            if to is None:
+                continue
+            body = members.state(Playing(self.hub)) if body is None else body
+            if (body, to) != j["sent"] and self.client.carry("planstate", plan, [to], body):
                 with self.lock:
-                    j["sent"], j["at"] = body, self.now()
+                    j["sent"], j["at"] = (body, to), self.now()
 
     def asks(self):
         with self.lock:
@@ -166,7 +237,7 @@ class Sync:
 
     def known(self):
         with self.lock:
-            out = {m.name: (m.done, m.log or {}) for made in self.made.values() for m, _ in made["states"].values()}
+            out = {s[0].name: (s[0].done, s[0].log or {}) for made in self.made.values() for s in made["states"].values()}
             plans = list(self.joined)
         sh = getattr(self.hub, "shared", None)
         with self.client.lock:
@@ -201,42 +272,185 @@ class Sync:
         if body.get("planFormat") != groupplan.FORMAT or body.get("kind") not in KINDS:
             return
         with self.client.lock:
-            name = (self.client.members.get(msg["from"]) or {}).get("name") or ""
+            m = self.client.members.get(msg["from"])
+        if m is None:
+            return
+        owner, char = whom(m), self.playing()
         with self.lock:
             if msg["plan"] in self.asked:
                 return
-            self.asked[msg["plan"]] = {"owner": msg["from"], "name": name, "body": body, "at": self.now(), "answer": None}
+            ended = ([p for p, j in self.joined.items() if j["owner"] == owner],
+                     [p for p, a in self.asked.items() if a["owner"] == owner])
+        if any(ended):
+            self.end(joined=ended[0], asked=ended[1])
+        with self.lock:
+            self.asked[msg["plan"]] = {"owner": owner, "name": m.get("name") or "", "body": body, "at": self.now(),
+                                       "answer": None, "char": char}
             held = self.held.pop(msg["plan"], None)
+            self.keep()
         if held and self.now() - held[1] <= HELD_SECONDS:
             self.answer(msg["plan"], held[0])
         self.publish()
 
     def answered(self, msg):
+        who = self.who_of(msg["from"])
         with self.lock:
             m = self.made.get(msg["plan"])
-            if m is None or msg["from"] not in m["asked"]:
+            if m is None or who not in m["asked"]:
                 return
-            (m["yes"] if msg["yes"] else m["no"]).add(msg["from"])
-            (m["no"] if msg["yes"] else m["yes"]).discard(msg["from"])
+            (m["yes"] if msg["yes"] else m["no"]).add(who)
+            (m["no"] if msg["yes"] else m["yes"]).discard(who)
+            if not msg["yes"]:
+                m["states"].pop(who, None)
+            self.keep()
         self.share_offer()
         self.poke()
 
     def state_came(self, msg):
-        state = members.of_state(msg["body"])
+        state, who = members.of_state(msg["body"]), self.who_of(msg["from"])
         with self.lock:
             m = self.made.get(msg["plan"])
-            if m is None or msg["from"] not in m["yes"]:
+            if m is None or who not in m["yes"]:
                 return
-            m["states"][msg["from"]] = (state, m["asked"][msg["from"]])
+            m["states"][who] = (state, m["asked"][who], msg["body"])
+            self.keep()
         self.poke()
 
     def plan_came(self, msg):
         from planning import take_joint
         with self.lock:
             j = self.joined.get(msg["plan"])
-        if j is None or j["owner"] != msg["from"]:
+        if j is None or j["owner"] != self.who_of(msg["from"]):
             return
         take_joint(self.hub, msg["body"])
+
+
+    def record(self):
+        return {"made": {plan: {"key": m["key"], "name": m["name"], "char": m["char"], "wall": m["wall"],
+                                "asked": m["asked"], "yes": sorted(m["yes"]), "no": sorted(m["no"]),
+                                "states": {w: [s[2], s[1]] for w, s in m["states"].items()}}
+                         for plan, m in self.made.items()},
+                "joined": {plan: {"owner": j["owner"], "char": j["char"], "began": j["began"]}
+                           for plan, j in self.joined.items()},
+                "asked": {plan: {"owner": a["owner"], "name": a["name"], "body": a["body"], "char": a["char"]}
+                          for plan, a in self.asked.items() if a["answer"] is None}}
+
+    def keep(self):
+        keep = getattr(getattr(self.hub, "shared", None), "keep_sync", None)
+        if keep is None:
+            return
+        try:
+            keep(self.record())
+        except OSError:
+            log_error("keeping the joint plans' sync")
+
+    def take_up(self):
+        sh = getattr(self.hub, "shared", None)
+        try:
+            got = sh.kept_sync() if sh is not None else None
+            made, joined, asked = self.read_record(got) if got else ({}, {}, {})
+        except (AttributeError, KeyError, TypeError, ValueError):
+            log_error("the joint plans' kept sync dropped")
+            made, joined, asked = {}, {}, {}
+        with self.lock:
+            self.made, self.joined, self.asked = made, joined, asked
+        for m in made.values():
+            left = ASK_SECONDS - (self.now() - m["at"])
+            if left > 0:
+                timer = threading.Timer(left, self.poke)
+                timer.daemon = True
+                timer.start()
+        ended = self.settle()
+        if ended:
+            log_note(f"the joint plans' sync: {ended} kept across the restart ended with their plans")
+        self.share_offer()
+        self.publish()
+        self.poke()
+
+    def read_record(self, got):
+        def plan_id(p):
+            if not groupplan.PLAN_ID.fullmatch(p):
+                raise ValueError(f"a plan id {p!r}")
+            return p
+        now, wall = self.now(), self.wall()
+        made = {}
+        for plan, m in got["made"].items():
+            asked = {str(w): str(name) for w, name in m["asked"].items()}
+            yes, no = set(m["yes"]) & set(asked), set(m["no"]) & set(asked)
+            made[plan_id(plan)] = {
+                "key": str(m["key"]), "name": str(m["name"]), "char": dict(m["char"]), "wall": float(m["wall"]),
+                "at": now - max(0.0, wall - float(m["wall"])), "asked": asked, "yes": yes, "no": no,
+                "states": {w: (members.of_state(body), asked[w], body) for w, (body, _) in m["states"].items() if w in yes},
+                "handed": {}}
+        joined = {plan_id(plan): {"owner": str(j["owner"]), "char": j["char"], "began": bool(j["began"]), "sent": None,
+                                  "at": now - STATE_EVERY} for plan, j in got["joined"].items()}
+        asked = {plan_id(plan): {"owner": str(a["owner"]), "name": str(a["name"]), "body": dict(a["body"]), "at": now,
+                                 "answer": None, "char": a["char"]} for plan, a in got["asked"].items()}
+        return made, joined, asked
+
+    def playing(self):
+        from planning import playing_char
+        return playing_char(self.hub)
+
+    def roster(self):
+        got = (getattr(self.hub, "extra", None) or {}).get("roster")
+        guids = got.get("guids") if isinstance(got, dict) else None
+        return set(guids) if isinstance(guids, list) else None
+
+    def settle(self):
+        sh = getattr(self.hub, "shared", None)
+        epic = ((getattr(sh, "data", None) or {}).get("epic")) or {}
+        working = getattr(sh, "working", None)
+        me, roster = self.playing(), self.roster()
+        _, group = self.members_now()
+        on = not epic.get("closed")
+
+        def other(char):
+            return me is not None and char is not None and not same_char(me, char)
+
+        def copy_of(p, char):
+            return on and (epic.get("group") or {}).get("id") == p and same_char(epic.get("char"), char)
+
+        def owner_key(p):
+            return ((sh.joint_body(p) if sh is not None else None) or {}).get("owner")
+        with self.lock:
+            made = [p for p, m in self.made.items() if other(m["char"])
+                    or not (on and epic.get("key") == m["key"] and same_char(epic.get("char"), m["char"])
+                            or working == m["key"])
+                    or not m["yes"] and all(w in m["no"] or (group is not None and w not in group) for w in m["asked"])]
+            left = {p: [w for w, s in m["states"].items() if gone_from(roster, s[0].name)]
+                    for p, m in self.made.items() if p not in made}
+            left = {p: ws for p, ws in left.items() if ws}
+            began = [p for p, j in self.joined.items() if not j["began"] and copy_of(p, j["char"])]
+            for p in began:
+                self.joined[p]["began"] = True
+            joined = [p for p, j in self.joined.items() if other(j["char"])
+                      or j["began"] and not copy_of(p, j["char"]) or gone_from(roster, owner_key(p))]
+            asked = [p for p, a in self.asked.items() if a["answer"] is None and other(a["char"])]
+            if began and not (made or joined or asked or left):
+                self.keep()
+        if made or joined or asked or left:
+            self.end(made, joined, asked, left)
+        return len(made) + len(joined) + len(asked)
+
+    def end(self, made=(), joined=(), asked=(), left=None):
+        with self.lock:
+            for p in made:
+                self.made.pop(p, None)
+            for p in joined:
+                self.joined.pop(p, None)
+            for p in asked:
+                self.asked.pop(p, None)
+            for p, ws in (left or {}).items():
+                m = self.made.get(p)
+                for w in ws if m else ():
+                    m["yes"].discard(w)
+                    m["no"].add(w)
+                    m["states"].pop(w, None)
+            self.keep()
+        self.share_offer()
+        self.publish()
+        self.poke()
 
     def poke(self):
         watch = getattr(self.hub, "watch", None)

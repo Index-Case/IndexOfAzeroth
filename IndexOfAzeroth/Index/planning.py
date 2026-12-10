@@ -133,6 +133,11 @@ def asked_now(hub=None):
     return busy or bool(getattr(getattr(hub, "shared", None), "working", None))
 
 
+def planning_busy(hub):
+    sync = getattr(hub, "groupsync", None)
+    return asked_now(hub) or bool(sync is not None and sync.busy())
+
+
 def log_most(hub):
     return ((hub.status or {}).get("nums") or {}).get("questsMax")
 
