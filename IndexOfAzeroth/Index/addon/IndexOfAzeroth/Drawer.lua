@@ -312,6 +312,7 @@ function W.Render()
   if W.open and not box:IsShown() then W.out = 0; box:Show() end
   if not W.open then box:Hide(); W.out = 0 end
   if #lines > 0 then W.Place() end
+  if ns.GroupPanel and ns.GroupPanel.tab:IsShown() then ns.GroupPanel.Place() end
 end
 ns.OnTick(box, "the card's menu", nil, function(_, dt)
   if W.out >= 1 then return end

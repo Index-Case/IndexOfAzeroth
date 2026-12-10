@@ -1,0 +1,36 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: name, level, n, have, need, thing, zone, dungeon, step, who, epic
+key = Group
+key.tip = Group shows who is logged in to your group server, where each of them is and what each one in your game group is doing
+title = Group
+none = Nobody else is logged in to the group server.
+off = The Index is not connected to a group server. Options, Group server holds the address and the Connect key.
+members = {n} members
+members.one = {n} member
+label = {name} {level}
+label.inside = in {dungeon}
+busy = Busy
+away = Away
+ingroup = In your game group
+fight = In a fight
+dead = Dead
+corpse = Corpse
+corpse.tip = Guides you to where the corpse lies
+corpse.guide = {name}'s corpse
+corpse.sub = Where the corpse lies
+show = {thing}: {who}
+where = {zone}
+inside = In {dungeon}
+inside.unknown = In a dungeon
+nowhere = Other faction, place not shared
+other.version = Runs another version of the Index, so the two of you cannot plan together
+progress = {name}: {have} of {need} {thing}
+progress.step = {name}: {step}
+progress.done = {name}: the step is done
+came = {name} came online
+left = {name} went offline
+ask.title = Asked to plan together
+ask.line = {name} asks you to plan {epic} together. Say yes and your Index takes the plan {name}'s Index makes for your game group.
+ask.yes = Yes
+ask.no = No
+ask.failed = The answer to plan together couldn't be sent

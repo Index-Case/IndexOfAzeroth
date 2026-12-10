@@ -294,6 +294,20 @@ def quest_xp(q, level, cap=MAX_LEVEL):
     return full if d <= 5 else math.ceil(full * {6: 0.8, 7: 0.6, 8: 0.4, 9: 0.2}.get(d, 0.1))
 
 
+PARTY_RATES = {1: 1.0, 2: 1.0, 3: 1.166, 4: 1.3, 5: 1.4}
+
+
+def party_rate(count):
+    return PARTY_RATES.get(count, max(1.0 - count * 0.05, 0.01))
+
+
+def kill_share(level, party=()):
+    if not party:
+        return 1.0
+    levels = [level or 1] + [p or 1 for p in party]
+    return party_rate(len(levels)) * (level or 1) / sum(levels)
+
+
 def objective_kills(kind, count, reckoned=None):
     if reckoned:
         return reckoned
@@ -407,6 +421,7 @@ class QuestPlan(Epic):
     far_held = False
     holdings = None
     held_in = frozenset()
+    member, members = None, ()
 
     def __init__(self, key, name, wanted, book_, to_world, level, xp, side, race, class_id, skills, done, log, anchor,
                  parked=(), faces=None, follow=False, kill_xp=None, mob_level=None, bags=(), dungeon_of=None,
@@ -415,13 +430,14 @@ class QuestPlan(Epic):
                  raids=False, found_in=None, runs=(), spells=None, log_most=None, closed=None, kept=(),
                  heights_of=None, ways=None, levels=None, seconds=None, mob_rank=None, guards_near=None, zone_side=None,
                  towns=None, holdings=None, dungeons_out=(), colours=None, trivial=None, start_from=None, speed=None,
-                 homes=None, step_busy=None):
+                 homes=None, step_busy=None, member=None, members=()):
         book_ = book_.for_side(side, class_id)
         super().__init__({"key": key, "name": name, "quests": list(extra)}, book_.quests, to_world, level, side, class_id,
                          done, log, anchor, None, parked, faces, spawns_of=spawns_of, danger_of=danger_of,
                          mob_level=mob_level, counts=counts, offered=offered, with_gets=with_gets, objectives=objectives,
                          book=book_.quests if extra else None, heights_of=heights_of, levels=levels, zone_side=zone_side)
         self.book, self.follow, self.stops = book_, follow, list(stops)
+        self.member, self.members, self.who = member, list(members), {}
         self.band_of = "zone" if key.startswith("zone:") else "dungeon"
         self.zone = epic_zone(key)
         self.wanted = list(wanted) + self.lead_ins(wanted)
@@ -481,7 +497,10 @@ class QuestPlan(Epic):
         self.walked = {}
 
     def gap(self, a, b, held=None):
-        return travel_gap(self.travel, self.walks, a, b, held) if self.travel else Epic.gap(a, b)
+        own = travel_gap(self.travel, self.walks, a, b, held) if self.travel else Epic.gap(a, b)
+        if not self.members:
+            return own
+        return max([own] + [m.gap(a, b, held) for m in self.members if m.travel])
 
     def held_of(self, route):
         if not self.holdings:
@@ -631,8 +650,36 @@ class QuestPlan(Epic):
 
     def closure(self):
         plan, later = self.taken()
+        if self.members:
+            plan, later = self.joined(plan, later)
         planreport.report(picked=plan, crumbs=self.passed)
         return plan, later
+
+    def group(self):
+        return [self] + self.members
+
+    def joined(self, plan, later):
+        self.who = {i: {self.member} for i in plan}
+        for m in self.members:
+            got, _ = m.taken()
+            for i, q in got.items():
+                plan.setdefault(i, q)
+                self.who.setdefault(i, set()).add(m.member)
+            for i, name in m.leads.items():
+                self.leads.setdefault(i, name)
+        return plan, [(q, why) for q, why in later if q["id"] not in plan]
+
+    def who_of(self, n):
+        if n.get("who"):
+            return n["who"]
+        quests = [*(n.get("works") or ()), *(n.get("quests") or ())]
+        return set().union(*(self.who.get(q) or () for q in quests)) or {m.member for m in self.group()}
+
+    def members_of(self, q):
+        if not self.members:
+            return [self]
+        names = self.who.get(q["id"]) or {self.member}
+        return [m for m in self.group() if m.member in names]
 
     def taken(self):
         plan, later, seen, wanted = {}, [], set(), set(self.wanted)
@@ -808,8 +855,12 @@ class QuestPlan(Epic):
                 out.append(((i, "T"), (q["breadcrumbFor"], "P")))
         return out
 
+    def short_handed(self, q):
+        return group_work(q, self.mob_rank, self.guards_near) and (
+            not self.members or len(self.group()) < (q.get("group") or 2))
+
     def late_quests(self, plan):
-        late = {i for i, q in plan.items() if group_work(q, self.mob_rank, self.guards_near)}
+        late = {i for i, q in plan.items() if self.short_handed(q)}
         after = {i: set(self.pre_of(q)) for i, q in plan.items()}
         for a, b in self.links:
             after[b[0]].add(a[0])
@@ -934,7 +985,7 @@ class QuestPlan(Epic):
         return next((p - 1 for p in range(len(levels)) if self.greyed(q, levels[p])), len(rest))
 
     def greyed(self, q, level):
-        return quest_xp(q, level, self.cap) < quest_xp(q, self.level, self.cap)
+        return quest_xp(q, level, self.cap) < quest_xp(q, self.level_now(), self.cap)
 
     def put_off(self, route, q, n):
         need = prefers(n)
@@ -1181,18 +1232,26 @@ class QuestPlan(Epic):
         return lo, hi
 
 
+    def for_members(self, node, ms):
+        if self.members:
+            node["who"] = {m.member for m in ms}
+        return node
+
     def quest_nodes(self, q):
+        mine = self.members_of(q)
+        pickers = [m for m in mine if q["id"] not in m.log]
+        working = [m for m in mine if not m.log.get(q["id"])]
         nodes, near = [], None
-        if q["id"] not in self.log:
+        if pickers:
             at, who = self.place(q.get("start"))
-            item = self.start_item(q) if at is None else None
+            item = next((g for g in (m.start_item(q) for m in pickers) if g), None) if at is None else None
             got = None if at is not None or item else self.start_got(q)[0]
             text = stepwords.pickup(q["name"], who, self.thing(q.get("start")), item=item and item["name"])
             if got:
                 (at, text), who = self.start_place(q, got), None
-            nodes.append({"kind": "pickup", "step": self.mapped(self.step("pickup", q, text, at, npc=who, min=offered_at(q),
-                                                                          face=self.face(self.giver(q.get("start"))),
-                                                                          **self.giver_ids(q.get("start"))), q.get("start"))})
+            nodes.append(self.for_members({"kind": "pickup", "step": self.mapped(self.step(
+                "pickup", q, text, at, npc=who, min=offered_at(q), face=self.face(self.giver(q.get("start"))),
+                **self.giver_ids(q.get("start"))), q.get("start"))}, pickers))
             givers = self.pickup_givers(q)
             if len(givers) > 1:
                 nodes[-1]["givers"] = givers
@@ -1205,39 +1264,50 @@ class QuestPlan(Epic):
             giver_at, at_end = at_end and [round(v, 1) for v in at_end[:3]], marks["end"]
         near = near or at_end
         inside = self.dungeon_of(q) if self.dungeon_of else None
-        need_items = self.wants_gets(q)
         target_of = {}
-        if not self.log.get(q["id"]) and not inside:
+
+        def doing(t, outside=True):
+            return [m for m in working if (m.wants_gets(q) if t.get("get") else outside and not m.left_out(q["id"], t))]
+
+        def work(t, ms):
+            s = self.objective_at(q, t, near, self.level_now(), loop=False)
+            if not s:
+                return None
+            kills = self.kills_of(t, s, len(ms))
+            if kills and len(ms) > 1 and t["kind"] == "loot":
+                s["planKills"] = kills[0]
+            nodes.append(self.for_members({"kind": "objective", "step": s, "kills": kills, "min": self.suits(q, t)}, ms))
+            return nodes[-1]
+        if working and not inside:
             for t in q.get("targets", []):
-                if (not need_items) if t.get("get") else self.left_out(q["id"], t):
-                    continue
-                s = self.objective_at(q, t, near, loop=False)
-                if s:
-                    nodes.append({"kind": "objective", "step": s, "kills": self.kills_of(t, s), "min": self.suits(q, t)})
+                ms = doing(t)
+                if ms and work(t, ms):
                     target_of[id(nodes[-1])] = t
-        if q["id"] in self.log and not self.log[q["id"]] and not inside and \
-                not any(n["kind"] == "objective" and not n["step"].get("get") for n in nodes):
-            mark = (self.pois.get(q["id"]) or {}).get("obj")
+        holders = [m for m in working if q["id"] in m.log]
+        if holders and not inside and not any(n["kind"] == "objective" and not n["step"].get("get") for n in nodes):
+            h = holders[0]
+            mark = (h.pois.get(q["id"]) or {}).get("obj")
             words = [re.sub(r"^\s*\d+\s*/\s*\d+\s*|:\s*\d+\s*/\s*\d+\s*$", "", w or "").strip()
-                     for w, finished, *_ in self.game_objectives.get(q["id"], ()) if not finished and "(optional)" not in (w or "").casefold()]
+                     for w, finished, *_ in h.game_objectives.get(q["id"], ()) if not finished and "(optional)" not in (w or "").casefold()]
             if mark and words:
-                on = ((self.pois.get(q["id"]) or {}).get("maps") or {}).get("obj")
+                on = ((h.pois.get(q["id"]) or {}).get("maps") or {}).get("obj")
                 s = self.step("objective", q, stepwords.game_objective(q, words, quest_sentence), mark, target=words[0],
                               count=1, game=True, map=on)
-                nodes.append({"kind": "objective", "step": s, "kills": None, "min": self.suits(q)})
-        if inside and not self.log.get(q["id"]):
-            before = not self.met_inside(q)
+                nodes.append(self.for_members({"kind": "objective", "step": s, "kills": None, "min": self.suits(q)},
+                                              working))
+        if inside and working:
+            before = not any(m.met_inside(q) for m in mine)
             for t in q.get("targets", []):
-                if not (need_items if t.get("get") else before and questitems.got_outside(t) and not self.left_out(q["id"], t)):
-                    continue
-                s = self.objective_at(q, t, near, loop=False)
-                if s:
-                    nodes.append({"kind": "objective", "step": s, "kills": self.kills_of(t, s), "min": self.suits(q, t)})
-            nodes.append(run_level({"kind": "dungeon", "dungeon": inside, "works": {q["id"]: opens_at(q)}}))
-        nodes.append({"kind": "turnin", "step": self.mapped(self.step("turnin", q, stepwords.turnin(q["name"], who_end, self.thing(q.get("end"))),
-                                                                      at_end, npc=who_end, face=self.face(self.giver(q.get("end"))),
-                                                                      giverAt=giver_at, **self.giver_ids(q.get("end"))), q.get("end"))})
-        if opens_at(q) > 1 and not self.log.get(q["id"]) and not any(n["kind"] in ("objective", "dungeon") for n in nodes):
+                ms = doing(t, before and questitems.got_outside(t))
+                if ms:
+                    work(t, ms)
+            nodes.append(self.for_members(run_level({"kind": "dungeon", "dungeon": inside, "works": {q["id"]: opens_at(q)}}),
+                                          mine))
+        nodes.append(self.for_members({"kind": "turnin", "step": self.mapped(self.step(
+            "turnin", q, stepwords.turnin(q["name"], who_end, self.thing(q.get("end"))), at_end, npc=who_end,
+            face=self.face(self.giver(q.get("end"))), giverAt=giver_at, **self.giver_ids(q.get("end"))), q.get("end"))},
+            mine))
+        if opens_at(q) > 1 and working and not any(n["kind"] in ("objective", "dungeon") for n in nodes):
             nodes[-1]["min"] = opens_at(q)
         gets = [n for n in nodes if n["kind"] == "objective" and n["step"].get("get")]
         summons = {id(n): set(target_of[id(n)]["summons"]) for n in nodes if (target_of.get(id(n)) or {}).get("summons")}
@@ -1370,7 +1440,7 @@ class QuestPlan(Epic):
                 return not finished and have is not None and int(have.group(1)) > 0
         return False
 
-    def kills_of(self, t, s=None):
+    def kills_of(self, t, s=None, each=1):
         mobs = (s or {}).get("mobs") or t.get("mobs")
         if t["kind"] not in ("kill", "loot") or not mobs or not self.mob_level or (s or {}).get("inst") in self.inside:
             return None
@@ -1378,7 +1448,7 @@ class QuestPlan(Epic):
         if not levels:
             return None
         need = self.drop_need(t, s)
-        kills = objective_kills(t["kind"], t.get("count"), need and need[3])
+        kills = objective_kills(t["kind"], t.get("count"), need and need[3]) * (each if t["kind"] == "loot" else 1)
         return kills, sum(levels) / len(levels), tuple(mobs), need
 
     def drop_need(self, t, s=None):
@@ -1422,6 +1492,15 @@ class QuestPlan(Epic):
         return self.xp_walk(route)[0]
 
     def xp_walk(self, route):
+        if not self.members:
+            return self.walk_of(route)
+        group = self.group()
+        walks = [m.walk_of(route, kill_share(m.level, [p.level for p in group if p is not m])) for m in group]
+        low = [min(range(len(walks)), key=lambda w: walks[w][0][k]) for k in range(len(route) + 1)]
+        return ([walks[w][0][k] for k, w in enumerate(low)], [walks[w][1][k] for k, w in enumerate(low)],
+                [walks[w][2][k] for k, w in enumerate(low[:-1])])
+
+    def walk_of(self, route, party=1.0):
         level, xp, rested, out, need, gains = self.level, self.xp_now, self.rested, [], [], []
         kills = self.kills_along(route)
         for k, n in enumerate(route):
@@ -1438,10 +1517,11 @@ class QuestPlan(Epic):
                 continue
             gain = 0
             if n["kind"] == "turnin":
-                gain = quest_xp(self.by_id[n["quest"]], level, self.cap)
+                if self.member in (n.get("who") or {self.member}):
+                    gain = quest_xp(self.by_id[n["quest"]], level, self.cap)
             elif kills[k] and self.kill_xp:
                 count, mob = kills[k][:2]
-                gain = count * self.kill_xp(level, mob)
+                gain = count * self.kill_xp(level, mob) * party
                 more = min(gain, rested)
                 gain, rested = gain + more, rested - more
             gains.append(gain)
@@ -1455,14 +1535,20 @@ class QuestPlan(Epic):
         return out, need, gains
 
     def reach(self, route, need, lo):
-        if not need or need <= self.level:
+        if not need or need <= self.level_now():
             return lo
         levels = self.levels(route)
         return next((i for i in range(lo, len(route) + 1) if levels[i] >= need), len(route) + 1)
 
+    def lowest(self):
+        return min(self.group(), key=lambda m: m.level or 1) if self.members else self
+
+    def level_now(self):
+        return self.lowest().level
+
     def suited(self, route, n, lo, hi):
         need = prefers(n) if n.get("min") else 0
-        if not need or need <= self.level:
+        if not need or need <= self.level_now():
             return lo
         levels = self.levels(route)
         hi = min(hi, len(route))
@@ -1476,7 +1562,8 @@ class QuestPlan(Epic):
         return at
 
     def ticked(self, q, level):
-        return self.colours is None or colour(q, level, self.trivial if level == self.level else None) in self.colours
+        low = self.lowest()
+        return self.colours is None or colour(q, level, low.trivial if level == low.level else None) in self.colours
 
     def open_at(self, q, level):
         return level <= (q.get("maxLevel") or self.cap) and (q["id"] not in self.held_in or self.ticked(q, level))
@@ -1493,7 +1580,7 @@ class QuestPlan(Epic):
 
     def skill_short(self, q):
         need = q.get("skillTo")
-        return (need[0], need[1]) if need and self.skills.get(need[0], 0) < need[1] else None
+        return (need[0], need[1]) if need and all(m.skills.get(need[0], 0) < need[1] for m in self.members_of(q)) else None
 
     def skill_said(self, q):
         short = self.skill_short(q)
@@ -2020,7 +2107,8 @@ class QuestPlan(Epic):
                 if route[k]["spot"] is None:
                     continue
                 planreport.weighing(route, k)
-                trial = self.moved(route, k, runs, feel) or self.led(route, k, tried, feel)
+                trial = self.moved(route, k, runs, feel) or self.led(route, k, tried, feel) \
+                    or (self.homed(route, k, current) if feel else None)
                 if trial is None:
                     continue
                 if feel:
@@ -2032,6 +2120,27 @@ class QuestPlan(Epic):
                 better = True
             if not better:
                 break
+
+    def homed(self, route, k, current):
+        n = route[k]
+        if not self.ways_home() or self.put(n) or len(self.unit(route, n)) > 1:
+            return None
+        before = next((m["spot"] for m in reversed(route[:k]) if m.get("spot")), self.anchor)
+        if not before or before[0] == n["spot"][0]:
+            return None
+        w = self.window(route, k, hold_late=True)
+        if not w:
+            return None
+        rest = route[:k] + route[k + 1:]
+        i = k
+        while i < len(rest) and i < w[1] and (rest[i].get("spot") is None or rest[i]["spot"][0] == before[0]):
+            i += 1
+        if i == k or not any(m.get("spot") for m in rest[k:i]):
+            return None
+        trial = rest[:i] + [n] + rest[i:]
+        if not self.feasible(trial) or self.feel(trial)[0] >= current - plansteps.TIE:
+            return None
+        return trial
 
     def moved(self, route, k, runs, feel=False):
         n = route[k]
@@ -2309,7 +2418,13 @@ class QuestPlan(Epic):
         return out
 
     def log_load(self, route):
-        return plansteps.log_load(route, len(self.log) - len(self.dropping))
+        if not self.members:
+            return plansteps.log_load(route, len(self.log) - len(self.dropping))
+        room, loads = self.log_room(), []
+        for m in self.group():
+            theirs = [n if m.member in (n.get("who") or {m.member}) else {} for n in route]
+            loads.append([v + room - m.log_room() for v in plansteps.log_load(theirs, len(m.log) - len(m.dropping))])
+        return [max(vs) for vs in zip(*loads)]
 
     def log_spare(self, plan):
         if not self.speed:
@@ -2436,8 +2551,8 @@ class QuestPlan(Epic):
                               xp=(need, gains), far_ready=self.ready_of(route, prefer=False, levels=levels))
 
     def homes_of(self, route):
-        travel = self.travel
-        if not self.homes or not travel or not hasattr(travel, "seconds"):
+        travel, ways = self.travel, self.ways_home()
+        if not ways or not travel or not hasattr(travel, "seconds"):
             return None
         busy = []
         for n in route:
@@ -2456,9 +2571,17 @@ class QuestPlan(Epic):
             def seconds(a, b, k):
                 got = travel.seconds(a, b, held[k] if held else None)
                 return 0.0 if got is None else got
-            return hearth.homeward(spots, start, felt, seconds, busy, self.homes, legcost.ride(hearth.CAST, 1.0) * rate,
+            return hearth.homeward(spots, start, felt, seconds, busy, ways, legcost.ride(hearth.CAST, 1.0) * rate,
                                    hearth.LEAST * rate)
         return homes
+
+    def ways_home(self):
+        if not self.members:
+            return self.homes
+        first = [m.homes[0] if m.homes else None for m in self.group()]
+        if any(h is None or tuple(h[0]) != tuple(first[0][0]) for h in first):
+            return []
+        return [(first[0][0], max(h[1] for h in first), first[0][2])]
 
     def prune(self, route, plan, waiting):
         if self.follow or not waiting:
@@ -2541,7 +2664,7 @@ class QuestPlan(Epic):
         after = self.after_timed(plan)
         quests = [q for q in everything if q["id"] not in after]
         waiting = self.place_all(route, [q for q in quests if q["id"] not in self.late], placed, plan, nodes)
-        self.place_all(route, [q for q in quests if group_work(q, self.mob_rank, self.guards_near)], placed, plan, nodes)
+        self.place_all(route, [q for q in quests if self.short_handed(q)], placed, plan, nodes)
         waiting += self.place_all(route, [q for q in quests if q["id"] in self.late and q["id"] not in placed], placed, plan, nodes)
         dropped = self.place_far(route)
         placed -= {q["id"] for q in dropped}
@@ -2597,7 +2720,7 @@ class QuestPlan(Epic):
         doing = [n for q in dict.fromkeys(n["quest"] for n in doing) for n in doing if n["quest"] == q]
         first = {id(n) for n in running + doing}
         for n in running + doing:
-            self.hold_to(n, self.level)
+            self.hold_to(n, self.level_now())
             n["hand"] = True
         route[:] = running + doing + [n for n in route if id(n) not in first]
         return running + doing
@@ -3231,7 +3354,7 @@ class QuestPlan(Epic):
                     stepwords.give(s, "inside", dungeon=run[1])
                 if early_at(steps, k):
                     stepwords.give(s, "early", npc=s.get("npc"))
-            if q["id"] in self.late and group_work(q, self.mob_rank, self.guards_near):
+            if q["id"] in self.late and self.short_handed(q):
                 stepwords.give(s, "group")
 
     def asks_for(self, q):
@@ -3286,7 +3409,7 @@ class QuestPlan(Epic):
             self.wanted += crumbs
             planreport.ordering("reorder")
             plan, later, route, waiting = self.ordered(*self.closure())
-        top = self.levels(route)[-1] if route else self.level
+        top = self.levels(route)[-1] if route else self.level_now()
         waited = self.waiting_why(waiting, plan, top, ahead=sum(n["kind"] != "grind" for n in route))
         later += waited
         why_of = {q["id"]: why for q, why in waited}
@@ -3335,6 +3458,8 @@ class QuestPlan(Epic):
             n["step"].pop("leadsTo", None)
             if n["step"].get("quest") in self.leads:
                 n["step"]["leadsTo"] = self.leads[n["step"]["quest"]]
+            if self.members:
+                n["step"]["members"] = sorted(self.who_of(n))
             steps.append(n["step"])
             if n["step"].get("at"):
                 near = (n["step"]["inst"], *n["step"]["at"][:2])

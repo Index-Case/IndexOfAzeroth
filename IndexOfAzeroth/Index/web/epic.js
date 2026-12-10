@@ -1175,6 +1175,7 @@ function planProgress(steps, states, cur, live, g, before, staged) {
   return { done, all, d, stage, fills };
 }
 function runOrder(steps, states, cur, moves = [], chores = []) {
+  states = states.map((s) => (s === "held" ? "done" : s));
   const placed = new Map(), front = new Map(), at = [];
   for (const m of moves || []) if (m.step > 0 && m.step <= steps.length) placed.set(m.step, m);
   if (!placed.size) return ownChores({ steps, states, cur, at: steps.map((_, k) => k + 1) }, chores);
@@ -1469,7 +1470,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
     .join(" | "))].filter(Boolean).join(" | ");
   return `${head}<div class="guide-name plan-caption"><span class="plan-caption-name">${esc(p.name || t.name)}</span><span class="plan-count">${
     word("page.epic.count", { n: done, of: all })}</span>${before ? `<span>${esc(wordCount("page.epic.before", before))}</span>` : ""}${
-    level ? `<span>${level}</span>` : ""}${tag}</div>${reachesLine(p)}${epicWorking(t)}
+    level ? `<span>${level}</span>` : ""}${tag}</div>${reachesLine(p)}${walksLine(p)}${epicWorking(t)}
     ${live?.cardHidden ? `<div class="guide-line muted">${word("page.epic.card.hidden")}</div>` : ""}
     ${newer ? newerPlanHtml(newer) : ""}
     ${inspect ? "" : directorLeftHtml()}
@@ -1632,6 +1633,11 @@ function reachesLine(p) {
   const r = p?.reaches, now = app.shared?.epic;
   if (!r || !(r.to < r.end) || now?.key !== p.key || !now.reaches) return "";
   return `<div class="guide-line plan-reaches">${esc(word("both.stretch.reaches", { to: r.to }))}</div>`;
+}
+function walksLine(p) {
+  const where = p?.walks?.where;
+  if (!where) return "";
+  return `<div class="guide-line plan-walks">${esc(`${word("both.flights.walks", { where })} ${word("both.flights.how", { where })}`)}</div>`;
 }
 function restOfPlan() {
   const t = app.tracks?.epic, p = app.plan, st = p?.stretching;

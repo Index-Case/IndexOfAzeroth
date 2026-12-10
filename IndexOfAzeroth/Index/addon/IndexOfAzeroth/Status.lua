@@ -2190,6 +2190,7 @@ function ns.EncodeCharacter()
     w:str(p.name, 16); w:u16(p.rank); w:u16(p.max)
   end
   w:str(ns.PlayerGuid(), 40)
+  w:str(PlainText(Call(GetGuildInfo, "player")), 64)
   return w.bytes
 end
 
@@ -2250,11 +2251,10 @@ end
 local MAX_BONUSES = 4
 ns.MAX_BONUSES = MAX_BONUSES
 
-function ns.ItemBonuses(link)
+function ns.ItemLinkFields(link)
   local body = PlainText(link)
   body = body and body:match("item:([%-%d:]*)")
-  local out = {}
-  if not body then return out end
+  if not body then return nil end
   local fields, at = {}, 1
   while true do
     local stop = body:find(":", at, true)
@@ -2262,6 +2262,13 @@ function ns.ItemBonuses(link)
     if not stop then break end
     at = stop + 1
   end
+  return fields
+end
+
+function ns.ItemBonuses(link)
+  local fields = ns.ItemLinkFields(link)
+  local out = {}
+  if not fields then return out end
   for i = 14, 13 + math.min(fields[13] or 0, MAX_BONUSES) do
     if (fields[i] or 0) > 0 then out[#out + 1] = fields[i] end
   end

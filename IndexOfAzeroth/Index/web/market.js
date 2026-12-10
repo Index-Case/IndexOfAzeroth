@@ -102,8 +102,18 @@ function scanHtml(b = market.brief, t = marketNow()) {
       : "there is no complete scan yet"}</small></span>`);
   }
   if (!b.running && b.lastScan && b.stale) lines.push(html`<span class="market-warn">The last scan is over a day old, so scan the auction house again</span>`);
-  lines.push(nextHtml(b, t));
+  lines.push(nextHtml(b, t), servedHtml(b.served, t));
   return html`<div class="market-scan"><img src="/icon/${MARKET_ICON}.jpg" alt=""><div><b>${where || "Your auction house"}</b>${lines}</div></div>`;
+}
+function servedHtml(s, t) {
+  if (!s) return "";
+  if (!s.on) return html`<span class="muted">${word("page.market.served.off")}</span>`;
+  if (!s.known) return s.house ? html`<span class="muted">${word(`page.market.served.why.${s.why || "scan"}`)}</span>` : "";
+  const lines = [];
+  if (s.modified) lines.push(html`<span class="market-served">${word("page.market.served.age", { ago: ago(s.modified, t) })}</span>`);
+  if (s.error) lines.push(html`<span class="market-warn">${word(s.modified ? "page.market.served.lost" : "page.market.served.none")}</span>`);
+  if (s.modified) lines.push(html`<small class="muted">${word("page.market.served.credit")}</small>`);
+  return lines;
 }
 function nextHtml(b, t) {
   if (b.noAnswer) return html`<span class="market-warn">The auction house didn't answer the last scan, though 15 minutes had passed</span>`;

@@ -920,6 +920,12 @@ const spotPlace = (hit) => (hit.p.group ? hit.p.group[0] : hit.p);
 canvas.addEventListener("click", (e) => {
   if (app.justDragged) return;
   const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const pin = e.ctrlKey ? null : gpAt(mx, my), member = e.ctrlKey ? null : gmAt(mx, my);
+  if (pin) return gpOpen(pin);
+  if (gp.open) gpClose();
+  if (member != null) return emit("groupsheet", member);
+  const corpse = e.ctrlKey ? null : gmCorpseAt(mx, my);
+  if (corpse) return gmGuideCorpse(corpse);
   const hit = e.ctrlKey ? null : spotAt(mx, my, true), was = pickTravel(null);
   if (e.ctrlKey) return guideToPoint(mx, my);
   if (!hit && zoomIntoCapital(mx, my)) return;

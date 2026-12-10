@@ -7,6 +7,7 @@ import time
 
 import director_rules
 import errands
+import groupplan
 from characters import TRAVEL_FASTEST, same_char
 import planlead
 import planrepair
@@ -17,6 +18,7 @@ from shared import epic_notes, plan_notes
 from shared import COVS, SIDES
 from shared import indoors_kw
 import ticks
+import words
 
 CHECK_EVERY = 10.0
 SOON = 1.5
@@ -250,6 +252,11 @@ def hidden_chores(steps, fresh):
     return [s.get("name") or s.get("what") for s in steps if s["k"] == "S" and s.get("key") in keys]
 
 
+def flown(epic, c):
+    seen = set(c.get("flights") or ())
+    return [m for m in (epic.get("walks") or {}).get("maps") or () if m in seen]
+
+
 def lead(steps):
     out = []
     for s in steps:
@@ -343,6 +350,28 @@ def held_stretches(base, latest, cur):
     return more if (cur or 1) - 1 < near else []
 
 
+def done_for(s, members, c):
+    known = c.get("known") or {}
+    for m in members or (c.get("member"),):
+        done, log = (c.get("done"), c.get("log") or {}) if m == c.get("member") else known.get(m, (None, None))
+        if log is None or not step_done(s, done or set(), log):
+            return False
+    return True
+
+
+def shared_order(got, c):
+    epic = groupplan.epic_of(got)
+    epic["steps"] = [s for s in epic["steps"] if not done_for(plain(s), s.get("members"), c)]
+    return epic
+
+
+def changed_steps(left, steps):
+    ours, written = [plain(s) for s in steps], [w for w in left if w["k"] != "S"]
+    pairs = pair_up(ours, written)
+    kept = set(pairs.values())
+    return [s for i, s in enumerate(ours) if i not in pairs], [w for j, w in enumerate(written) if j not in kept]
+
+
 def merge(left, planned, start, log=None, levels=None, level=None, was=None, ways=None, clocks=()):
     return planrepair.repair(left, planned, start, log, levels, level, was, ways, clocks)
 
@@ -387,6 +416,7 @@ class Place:
         self.worn = Settled()
         self.short_wrote = None
         self.side_wrote = None
+        self.joint = None
 
     def epic(self, sh):
         if self.key is None:
@@ -414,9 +444,11 @@ class Place:
 
 class EpicWatch:
     def __init__(self, shared, plan, dress, find_way, context, log=None, find_route=None, answers=None, unknown=None,
-                 rewards=None, nexts=None, reckon=None, ways=None, stretch_end=None, go_on=None, noted=None):
+                 rewards=None, nexts=None, reckon=None, ways=None, stretch_end=None, go_on=None, noted=None, group=None,
+                 hand_out=None):
         self.shared, self.plan, self.dress, self.find_way, self.context, self.log = shared, plan, dress, find_way, context, log
         self.reckon, self.ways = reckon, ways
+        self.group, self.hand_out = group, hand_out
         self.stretch_end, self.go_on, self.noted = stretch_end, go_on, noted
         self.find_route, self.answers, self.unknown = find_route, answers, unknown
         self.cv = threading.Condition()
@@ -664,6 +696,23 @@ class EpicWatch:
             return None
         return (game.get("steps") or ()) if game.get("key") == epic.get("key") else ()
 
+    def versioned(self, epic, fresh, owned, place):
+        before = place.joint if place.joint and place.joint["id"] == owned["id"] else None
+        made = groupplan.body({**fresh, "key": epic["key"]}, owned["id"], (before or {}).get("version", 0) + 1,
+                              owned["owner"][0], [owned["owner"], *[(m.name, name, m.level) for m, name in owned["members"]]],
+                              before)
+        if before and groupplan.same_order(made, before):
+            return False
+        self.shared.keep_joint(made)
+        place.joint = made
+        if self.hand_out:
+            self.hand_out(made)
+        return True
+
+    def joint_of(self, epic):
+        sync = epic.get("group")
+        return self.shared.joint_body(sync["id"]) if sync and self.shared else None
+
     def compares(self, c, epic):
         game = self.game_plan(c)
         return not game or game.get("key") == epic.get("key")
@@ -682,21 +731,34 @@ class EpicWatch:
         parked = set(live.get("parked") or ()) | (set(epic.get("parked") or ()) if place.starting else set())
         kept = {i for st in epic.get("steps") or () for i in st.get("ids") or ()}
         done, log = c.get("done") or set(), c.get("log") or {}
-        cut = stretches.cut_of(epic, done, log, step_done) if self.stretch_end else None
+        place.joint = self.joint_of(epic)
+        mine = not place.joint or place.joint["owner"] == c.get("member")
+        owned = self.group(epic, c) if self.group and mine and place is self.main else None
+        others = [m for m, _ in owned["members"]] if owned else []
+        copy_of = place.joint if place.joint and not owned else None
+        group = bool(copy_of or owned)
+        cut = stretches.cut_of(epic, done, log, step_done) if self.stretch_end and not group else None
         place.cut = cut
-        quests = self.plan(cut["key"] if cut else epic["key"], here or anchor, parked, kept,
-                           **indoors_kw(here_in if here else anchor_in))
+        quests = shared_order(copy_of, c) if copy_of else \
+            self.plan(cut["key"] if cut else epic["key"], here or anchor, parked, kept,
+                      **indoors_kw(here_in if here else anchor_in), **({"others": others} if others else {}))
         if not quests:
             self.jump_done(landing, place=place)
             return None
-        left = [s for s in (cut["steps"] if cut else epic["steps"]) if not step_done(s, done, log)]
-        game = self.game_steps(c) if live.get("moves") else None
+        left = [s for s in (cut["steps"] if cut else epic["steps"])
+                if not (done_for(s, s.get("mb"), c) if group else step_done(s, done, log))]
+        game = self.game_steps(c) if live.get("moves") and not copy_of else None
         ordered = run_order(left, game, live["moves"]) if game else left
         level = (c.get("who") or {}).get("level")
         wrote_at = next((w["wl"] for w in ordered if w["k"] != "S" and isinstance(w.get("wl"), int)), None)
-        how = (log, self.reckon, level, wrote_at, self.ways and self.ways(here, here_in), c.get("clocks") or ())
-        merged = merge(ordered, quests["steps"], here, *how)
+        reckon = (lambda steps: self.reckon(steps, others)) if others and self.reckon else self.reckon
+        how = (log, reckon, level, wrote_at, self.ways and self.ways(here, here_in), c.get("clocks") or ())
+        fly = flown(epic, c)
+        first = bool(owned) and not place.joint
+        merged = None if fly or copy_of or first else merge(ordered, quests["steps"], here, *how)
         steps, new, gone = merged if merged else (quests["steps"], [plain(s) for s in quests["steps"]], left)
+        if copy_of:
+            new, gone = changed_steps(left, steps)
         pulled = brought_up([w for w in ordered if w["k"] != "S"], [plain(s) for s in steps]) if merged else []
         loose = unseen(ordered, self.shown(c, epic)) if merged else []
         if loose:
@@ -709,12 +771,16 @@ class EpicWatch:
             again = planrepair.from_here(steps, here, self.reckon, c.get("started") or ())
             died = [plain(s) for s in again] != [plain(s) for s in steps]
             steps = again
-        held = copy.deepcopy(steps) if landing and merged else None
+        held = copy.deepcopy(steps) if landing and (merged or copy_of) else None
         fresh = self.dress(epic["key"], {**quests, "steps": steps}, here, **({"landed": True} if landing else {}),
-                           **({"binds": cut["binds"]} if cut else {}), **indoors_kw(here_in))
+                           **({"binds": cut["binds"]} if cut else {}), **({"shared": True} if copy_of else {}),
+                           **({"others": others} if others else {}), **indoors_kw(here_in))
         if not fresh:
             self.jump_done(landing, place=place)
             return None
+        if owned:
+            self.versioned(epic, fresh, owned, place)
+            groupplan.marked(fresh["steps"], place.joint)
         fsteps = [plain(s) for s in fresh["steps"] if s.get("at") and EPIC_CODE.get(s["kind"])]
         states = (live.get("states") or ()) if place.version(self.shared) == c.get("loaded") else ()
         me = chore_state(c)
@@ -727,7 +793,8 @@ class EpicWatch:
         due = bool(side) and place.side_wrote != stay
         short = (c.get("loaded"), tuple(planlead.unworkable(self.game_steps(c) or (), live.get("states") or (), c.get("facts"))))
         short_due = bool(short[1]) and place.short_wrote != short
-        due = due or short_due
+        followed = bool(place.joint) and place.joint["version"] != (epic.get("group") or {}).get("version")
+        due = due or short_due or bool(fly) or followed
         if not due and not new and not gone and not chores and mode == was:
             if died:
                 return self.jump_done(landing, self.write(epic, fresh, where, "minor", [DIED], kept, mode, place=place), place)
@@ -765,6 +832,10 @@ class EpicWatch:
             reasons = reasons + [DIED]
         if up:
             reasons = reasons + [named("picks", up)]
+        if fly:
+            rating, reasons = rating if rating == "needed" else "worth", reasons + [words.say("both.flights.replan")]
+        if followed:
+            reasons = reasons + [words.say("page.epic.newer.group.made" if owned else "page.epic.newer.group")]
         wrote = self.write(epic, fresh, where, rating or "minor", reasons or (["has changed steps"] if compared else []),
                            kept, mode, switched=mode != was and not (new or gone or chores),
                            against=c.get("loaded") if compared and self.game_steps(c) else None, place=place)
@@ -812,6 +883,7 @@ class EpicWatch:
         mode = mode or epic.get("mode") or "any"
         meta = {"name": epic.get("name"), "char": epic.get("char"), **where,
                 "mode": mode,
+                "group": groupplan.record(place.joint) if place.joint else None,
                 "questLevels": epic.get("questLevels"),
                 "questColours": epic.get("questColours"),
                 "dungeonsOut": epic.get("dungeonsOut"),

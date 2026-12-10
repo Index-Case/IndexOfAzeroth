@@ -1,0 +1,38 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: have, need, thing, names, a, b, who, kind, name, count
+
+title = Group plan
+
+name = the group panel
+
+chat-name = the group's add-on messages
+
+tip = Your group's progress in the synced plan. Click to open or close.
+tip-status = Away shows at once. Busy and Appear offline set on the Index show here after that member's next /reload.
+
+status.online = Online
+status.busy = Busy
+status.away = Away
+status.offline = Offline
+status.left = Left
+
+you = (you)
+
+count = {thing}: {have} of {need}
+
+no-step = No step yet
+
+waiting = Waiting for {names}
+
+waiting-count = {name} ({count})
+
+and = {a} and {b}
+
+offer.title = Sync plans with {who}?
+offer.text = {who} offers to sync the {kind} {name} with you.
+offer.yes = Yes
+offer.no = No
+offer.kind.quest = quest plan
+offer.kind.route = route
+offer.kind.loop = grinding loop
+offer.kind.plan = plan

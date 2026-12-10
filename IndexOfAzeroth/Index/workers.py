@@ -142,6 +142,63 @@ def _priority(cls=None):
     return had
 
 
+KILL_ON_JOB_CLOSE = 0x2000
+_EXTENDED_LIMITS = 9
+_held_job = []
+
+
+def _kernel32():
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = ctypes.c_void_p
+    k.CreateJobObjectW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+    k.SetInformationJobObject.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32)
+    k.AssignProcessToJobObject.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    k.CloseHandle.argtypes = (ctypes.c_void_p,)
+    return k
+
+
+def job():
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("user_time", ctypes.c_int64), ("job_user_time", ctypes.c_int64), ("flags", ctypes.c_uint32),
+                    ("least_set", ctypes.c_size_t), ("most_set", ctypes.c_size_t), ("processes", ctypes.c_uint32),
+                    ("affinity", ctypes.c_size_t), ("priority", ctypes.c_uint32), ("scheduling", ctypes.c_uint32)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("process_memory", ctypes.c_size_t),
+                    ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+    k = _kernel32()
+    held = k.CreateJobObjectW(None, None)
+    if not held:
+        return None
+    limits = Extended()
+    limits.basic.flags = KILL_ON_JOB_CLOSE
+    if not k.SetInformationJobObject(held, _EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)):
+        k.CloseHandle(held)
+        return None
+    return held
+
+
+def end_with_me(handle, held=None):
+    if sys.platform != "win32":
+        return False
+    if held is None:
+        if not _held_job:
+            _held_job.append(job())
+        held = _held_job[0]
+    if held and _kernel32().AssignProcessToJobObject(held, int(handle)):
+        return True
+    import ctypes
+    from serverlog import Expected, log_error
+    log_error("putting a started process in its starter's job",
+              Expected(f"Windows refused it (error {ctypes.get_last_error()}): the process may outlive its starter"))
+    return False
+
+
 def _lock(fh, at=LOCK_AT):
     import msvcrt
     fh.seek(at)
@@ -303,6 +360,10 @@ class Pool(concurrent.futures.ProcessPoolExecutor):
         except BaseException:
             self._give_back()
             raise
+
+    def _spawn_process(self):
+        super()._spawn_process()
+        end_with_me(next(reversed(self._processes.values())).sentinel)
 
     def _give_back(self):
         held, self._turn = self._turn, None

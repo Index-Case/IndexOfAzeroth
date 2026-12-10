@@ -3832,13 +3832,43 @@
     "at": null,
     "area": true
    }
+  ],
+  "100361": [
+   {
+    "phrase": "near the Crossroads",
+    "how": "near",
+    "name": "Crossroads",
+    "thing": null,
+    "target": "Dokimi",
+    "from": "objective",
+    "words": "Complete 3 shipments by delivering stocked crates to Dokimi at the Durotar Supply and Logistics trade hub near the Crossroads in the Barrens.",
+    "npc": null,
+    "object": null,
+    "at": null,
+    "area": true
+   }
+  ],
+  "100363": [
+   {
+    "phrase": "near the Crossroads",
+    "how": "near",
+    "name": "Crossroads",
+    "thing": null,
+    "target": "Dokimi",
+    "from": "objective",
+    "words": "Fulfill 3 Craftsman's Writs for customers across the world, then return to Dokimi at the Durotar Supply and Logistics trade hub near the Crossroads in the Barrens.",
+    "npc": null,
+    "object": null,
+    "at": null,
+    "area": true
+   }
   ]
  },
  "counts": {
-  "found": 250,
+  "found": 252,
   "resolved": 50,
-  "areas": 149,
+  "areas": 151,
   "unresolved": 51
  },
- "built": "2026-12-05"
+ "built": "2026-12-10"
 }

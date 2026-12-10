@@ -200,14 +200,22 @@ SPELL_TIPS = ItemTips("spell")
 
 
 _tables = {}
+_looked = {}
+LOOK_AGAIN = 1.0
 
 
 def client_table(name, key):
     path = os.path.join(ROOT, "data", name)
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
-        return None, {}, {}
+    now, seen = time.monotonic(), _looked.get(path)
+    if seen and now - seen[0] < LOOK_AGAIN:
+        mtime = seen[1]
+    else:
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            _looked.pop(path, None)
+            return None, {}, {}
+        _looked[path] = (now, mtime)
     got = _tables.get((name, key))
     if not got or got[0] != mtime:
         data = store.load_json(path, {}).get(key, {})
@@ -236,6 +244,39 @@ def battleground_icons():
             most = max(set(given), key=given.count) if given else None
             _battleground_icons[build] = {name: fid or most for name, fid in own.items() if fid or most}
         return _battleground_icons[build]
+    except (OSError, ValueError, KeyError, game.GameNotFound):
+        return {}
+
+
+COUNTER = 1
+SHEET_TABS = {128: "kills", 133: "quests", 14807: "dungeons", 132: "professions", 21: "pvp"}
+_statistics = {}
+
+
+def statistics():
+    try:
+        build = client.installed_version()
+        if build not in _statistics:
+            stored = client.stored_build("Achievement_Category", build)
+            cats = {int(r["ID"]): r for r in (client.rows("Achievement_Category", stored, stored=True) if stored else ())}
+            stored = client.stored_build("Achievement", build)
+            out = {}
+            for r in client.rows("Achievement", stored, stored=True) if stored else ():
+                if not int(r.get("Flags") or 0) & COUNTER or not r.get("Title_lang"):
+                    continue
+                path, c = [], int(r.get("Category") or 0)
+                while c in cats and len(path) < 10:
+                    path.append(c)
+                    c = int(cats[c].get("Parent") or -1)
+                if len(path) < 2:
+                    continue
+                top, leaf = path[-2], path[0]
+                out[int(r["ID"])] = {"name": r["Title_lang"], "tab": SHEET_TABS.get(top), "category": cats[top]["Name_lang"],
+                                     "group": cats[leaf]["Name_lang"] if leaf != top else None,
+                                     "order": [int(cats[top].get("Ui_order") or 0), int(cats[leaf].get("Ui_order") or 0),
+                                               int(r.get("Ui_order") or 0)]}
+            _statistics[build] = out
+        return _statistics[build]
     except (OSError, ValueError, KeyError, game.GameNotFound):
         return {}
 
@@ -311,6 +352,7 @@ PHYSICAL = 1
 AURA_RIDE, AURA_RUN_ALWAYS, AURA_RIDE_ALWAYS, AURA_RUN_APART, AURA_RIDE_APART = 32, 129, 130, 171, 172
 OUTDOORS = 0x8000
 E_SKILL = 118
+E_CREATE_ITEM = 24
 SKILL_STEP = 75
 SPEED_AURAS = {AURA_SPEED: "run", AURA_RUN_ALWAYS: "always", AURA_RUN_APART: "apart", AURA_RIDE: "ride",
                AURA_RIDE_ALWAYS: "ride_always", AURA_RIDE_APART: "ride_apart"}
@@ -462,7 +504,11 @@ def _read_spell_facts(build):
         if cd > 0:
             f = fact(r["SpellID"])
             f["cd"] = max(f.get("cd", 0), cd)
-    kinds = {r["ID"]: r.get("InventoryType") for r in table("Item")}
+    casts = {r["ID"]: int(r.get("Base") or 0) / 1000 for r in table("SpellCastTimes")}
+    for sid, e in effects.items():
+        if any(x["Effect"] == E_CREATE_ITEM for x in e) and sid in casting:
+            fact(sid)["cast"] = casts.get(casting[sid], 0.0)
+    kinds ={r["ID"]: r.get("InventoryType") for r in table("Item")}
     effects = {r["ID"]: r for r in table("ItemEffect") if r.get("TriggerType") == ON_USE}
     for r in sorted(table("ItemXItemEffect"), key=lambda r: int(r["ItemID"])):
         e = effects.get(r["ItemEffectID"])
@@ -473,7 +519,7 @@ def _read_spell_facts(build):
         f = fact(e["SpellID"])
         if use and f.get("use") != "trinket" and (use == "trinket" or "item" not in f):
             f["item"], f["use"] = int(r["ItemID"]), use
-    _note_moves(out, moves, table, casting, anywhere, outside)
+    _note_moves(out, moves, table, casting, anywhere, outside, casts)
     return {sid: f for sid, f in out.items() if f}
 
 
@@ -664,7 +710,7 @@ def _read_mounts(build):
     return ways, items, lines, taught
 
 
-def _note_moves(out, moves, table, casting, anywhere, outside=()):
+def _note_moves(out, moves, table, casting, anywhere, outside=(), casts=None):
     passive = {sid for sid, f in out.items() if f.get("passive")}
     forms_of = {}
     for r in table("SpellShapeshift"):
@@ -683,8 +729,9 @@ def _note_moves(out, moves, table, casting, anywhere, outside=()):
                 for k, v in m.items():
                     if k != "form" and (k not in moves[sid] or isinstance(v, (int, float)) and v > moves[sid][k]):
                         moves[sid][k] = v
-    casts = {r["ID"]: int(r.get("Base") or 0) / 1000 for r in table("SpellCastTimes")}
-    reagents = {int(r["SpellID"]): [int(r[f"Reagent_{k}"]) for k in range(8) if int(r.get(f"Reagent_{k}") or 0) > 0]
+    if casts is None:
+        casts = {r["ID"]: int(r.get("Base") or 0) / 1000 for r in table("SpellCastTimes")}
+    reagents ={int(r["SpellID"]): [int(r[f"Reagent_{k}"]) for k in range(8) if int(r.get(f"Reagent_{k}") or 0) > 0]
                 for r in table("SpellReagents")}
     names = {int(r["ID"]): r.get("Name_lang") for r in table("SpellName") if int(r["ID"]) in moves}
     for sid, m in moves.items():

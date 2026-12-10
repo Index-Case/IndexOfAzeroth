@@ -264,7 +264,8 @@
    "unread": [],
    "named": [
     "Blackfathom Deeps",
-    "The Temple of Atal'Hakkar"
+    "The Temple of Atal'Hakkar",
+    "Hyjal Summit"
    ]
   },
   "31138095": {
@@ -317,6 +318,35 @@
    "unread": [],
    "named": [
     "Blackmaw Hold"
+   ]
+  },
+  "31230039": {
+   "post": 31230039,
+   "date": 1796692786,
+   "title": "WoW: Forever Hotfixes - December 7, 2026",
+   "list": false,
+   "open": [],
+   "closed": [],
+   "barred": [],
+   "unread": [],
+   "named": [
+    "Dire Maul: East",
+    "Dire Maul: North",
+    "Dire Maul: West"
+   ]
+  },
+  "31256593": {
+   "post": 31256593,
+   "date": 1796852927,
+   "title": "WoW: Forever Hotfixes - December 9, 2026",
+   "list": false,
+   "open": [],
+   "closed": [],
+   "barred": [],
+   "unread": [],
+   "named": [
+    "Stratholme",
+    "Alcaz Prison"
    ]
   }
  }

@@ -487,6 +487,12 @@ function D.Replan(mode, zone, ids, zoneName)
   D.Gone(true)
   D.Changed()
   if ns.CardRender then ns.CardRender() end
+  if mode ~= 6 and ns.GroupChat then
+    local e = type(IndexOfAzerothShared) == "table" and type(IndexOfAzerothShared.epic) == "table" and IndexOfAzerothShared.epic
+    local name = (mode == 2 or mode == 3) and zoneName or mode == 5 and ns.Word("both.speed.name", { to = zoneName or "" })
+      or (e and e.name)
+    ns.GroupChat.OfferStart(name)
+  end
 end
 
 

@@ -1,0 +1,97 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: name, prof, n, span, crafts, secs, coins, pattern, skill, rank, names
+
+title = Professions
+loading = The Index is reading your recipes and their prices.
+nobody = The Index shows what your professions earn once the game says which character you are playing.
+none = This auction house has no listing yet. A scan in the game or the prices from the Index server fill it.
+no-profs = {name} has no crafting profession.
+
+all = All professions
+all.tip = Ranks the recipes of every crafting profession of this character together.
+prof.tip = Ranks the recipes of {prof} alone.
+gather.tip = Gathering is not ranked in this panel yet. A later version shows what to gather and where, with the gold an hour it earns.
+unread = The Index does not have your {prof} recipes yet. Open the {prof} window in the game once, and the Index reads them.
+session = Gold an hour is worked out over a session of {span}. Options > Auction house sets the session length.
+session.hours = {n} hours
+session.hours.one = 1 hour
+
+lead.easiest = Easiest right now
+lead.easiest.tip = The recipe that earns gold with the fewest steps before you can craft. Each reagent to buy is a step. A visit to the bank or the mailbox is a step, and so is each alt who has to mail reagents over.
+lead.best = Most profitable right now
+lead.best.tip = The recipe that earns the most gold an hour at this auction house now.
+lead.heading = Where you are heading
+lead.heading.tip = A recipe to learn now that earns more than your best recipe, and the best earner your professions lead to at the skill your level allows.
+lead.none = None of your recipes earns gold at this auction house right now.
+per-hour = {coins} an hour
+session-gold = {coins} for the session
+
+make = Make {n}
+why.time = A session of {span} holds {crafts} crafts at {secs} seconds a craft, so the Index counts {crafts} crafts.
+why.time.assumed = A session of {span} holds {crafts} crafts at about 3 seconds a craft. The Index has no cast time for this recipe, so 3 seconds is an assumption.
+why.market = By the Index's estimate from your scans, the auction house buys about {n} of these in {span}, so the Index counts {crafts} crafts. The estimate can read high where sellers take auctions back and post them again.
+why.market.one = By the Index's estimate from your scans, the auction house buys about {n} of these in {span}, so the Index counts 1 craft. The estimate can read high where sellers take auctions back and post them again.
+why.reagents = Your reagents and the listings are enough for {crafts} crafts.
+why.reagents.one = Your reagents and the listings are enough for 1 craft.
+steps.ready = Ready now
+steps = {n} steps
+steps.one = 1 step
+
+reagents = Reagents
+from.bags = {n} in your bags
+from.mail = {n} in your mailbox
+from.bank = {n} in your bank
+from.warband = {n} in the Warband bank
+from.alt = {n} on {name}, mail them over
+missing.auction = Buy {n} at the auction house for {coins}
+missing.vendor = Buy {n} from a vendor for {coins}
+missing.thin = The auction house lists only {n} right now.
+sells = Sells for {coins} each after the auction house cut.
+sells.vendor = A vendor pays {coins} each, more than the auction house would bring.
+
+rest = Show the rest
+rest.tip = Opens a table of the other recipes, ranked the same way as this card.
+rest.hide = Hide the rest
+
+learn = Learn next
+learn.trainer = A trainer teaches it for {coins}.
+learn.vendor = A vendor sells {pattern} for {coins}.
+learn.price.none = The Index has no price for learning it.
+learn.payback = It pays back its price in {span} of crafting.
+learn.none = Nothing you can learn now earns more than your best recipe.
+earner = Best earner ahead
+earner.skill = It needs {skill} skill, and you have {rank}.
+earner.now = You can learn it now.
+earner.none = The Index found no recipe ahead of you with prices at this auction house.
+
+ready = Ready to cast
+ready.tip = Crafts with a cooldown, such as transmutes, ranked by the gold one cast earns. Gold an hour can't rank a craft you can make once a day.
+ready.row = {coins} a cast, cooldown {span}
+ready.when = The Index does not know yet when each cooldown is ready.
+ready.none = None of your recipes has a cooldown.
+
+unpriced = {n} recipes are left out because an item they make or take has no price at this auction house: {names}.
+unpriced.one = 1 recipe is left out because an item it makes or takes has no price at this auction house: {names}.
+
+table.easiest = The rest, the fewest steps first
+table.best = The rest, the most gold an hour first
+table.learn = Recipes to learn now, the soonest paid back first
+table.earner = Best earners ahead, the most gold an hour first
+col.recipe = Recipe
+col.prof = Profession
+col.crafts = Crafts
+col.crafts.tip = How many crafts the Index counts for one session, and what holds the number there.
+cap.time = the session's time
+cap.time.assumed = the session's time, at an assumed 3 seconds
+cap.market = estimated sales
+cap.reagents = your reagents
+col.hour = Gold an hour
+col.session = For the session
+col.steps = Steps
+col.steps.tip = Reagents to buy, the bank or the mailbox to visit and alts who mail reagents over.
+col.missing = To buy
+col.missing.tip = The reagents you would buy and what they cost.
+col.payback = Pays back in
+col.cost = To learn
+col.skill = Skill
+cell.none = Nothing

@@ -23,11 +23,11 @@ FAIL_SHARE = 0.10
 FIT_DAYS = ad.FIT_DAYS
 BACKTEST = "backtest.json"
 WALKED = "backtest_walk.json.gz"
-CHAIN_MARK = 8
-SCORE_MARK = 8
+CHAIN_MARK = 10
+SCORE_MARK = 9
 PRICE_FIELDS = ("t", "item", "hours", "gap", "kind", "word", "shown", "next", "error", "sd")
 SALES_FIELDS = ("t", "item", "hours", "word", "from", "rate", "shown", "next", "day", "seen", "pred", "gone", "sold", "pairs",
-                "bin", "kind", "pit")
+                "kind", "pit")
 STATE_FIELDS = ("state", "sure", "next", "side")
 PICK_FIELDS = ("t", "item", "kind", "units", "auctions", "upTo", "hours", "cycles", "sells", "one", "edge", "price", "level",
                "gold")
@@ -41,11 +41,31 @@ RATE_EDGES = am.RATE_EDGES
 
 
 
+SHARED_PARTS = (ad.R_FRONT, ad.R_SURVIVE, ad.R_SALES)
+
+
+def frozen(o):
+    return tuple(frozen(x) for x in o) if isinstance(o, list) else o
+
+
+def held_once(r, shared):
+    out = list(r)
+    for i in SHARED_PARTS:
+        if i < len(out) and isinstance(out[i], list):
+            key = repr(out[i])
+            got = shared.get(key)
+            if got is None:
+                got = shared[key] = frozen(out[i])
+            out[i] = got
+    return out
+
+
 class History:
 
     def __init__(self, files, pool=None):
         scans, items, self.heads = {}, collections.defaultdict(list), []
         self.pool, self.views = pool, None
+        shared = {}
         for day in sorted(files):
             head, lines = ad.read_day(files[day])
             if not head:
@@ -56,8 +76,9 @@ class History:
                 self.heads.append((s["t"], s.get("bands"), head.get("longest")))
             for k, v in lines.items():
                 for r in v.get("o") or ():
-                    items[k].append((times[r[ad.R_SCAN]], r))
+                    items[k].append((times[r[ad.R_SCAN]], held_once(r, shared)))
             del lines
+        del shared
         self.scans = sorted(scans.items())
         self.items = {k: sorted(v, key=lambda x: x[0]) for k, v in items.items()}
         self.times = {k: [t for t, _ in v] for k, v in self.items.items()}
@@ -66,6 +87,9 @@ class History:
         known = [h for h in self.heads if h[0] <= t]
         bands = next((b for _, b, _ in reversed(known) if b), ad.BAND_LEAST)
         return ad.gap_edges(bands, self.longest(t))
+
+    def seeing(self, t):
+        return ad.seeing_edge(next((b for s, b, _ in reversed(self.heads) if s <= t and b), ad.BAND_LEAST))
 
     def longest(self, t):
         return max((lg or 0 for s, _, lg in self.heads if day_of(s) < day_of(t)), default=0) or None
@@ -125,6 +149,16 @@ class History:
             if j > i:
                 out[k] = v[i:j]
         return out
+
+    def prints(self):
+        if getattr(self, "_prints", None) is None:
+            got = {t: hashlib.sha1() for t, _ in self.scans}
+            for k in sorted(self.items):
+                for t, r in self.items[k]:
+                    if t in got:
+                        got[t].update(json.dumps([k, r]).encode())
+            self._prints = {t: h.hexdigest() for t, h in got.items()}
+        return self._prints
 
     def density(self):
         ts = [t for t, _ in self.scans]
@@ -312,7 +346,7 @@ def answer_of(history, walked):
                                 walked.get("skipped") or 0, [p for p in walked["sell"] if p["way"] == "vendor"]),
             "scored": {"price": [[round(t), round(sd, 5), round(h, 3), kind, round(z, 4)]
                                  for t, sd, h, kind, z in keep(walked["scored"])],
-                       "sales": [[round(t), b, rate, kind, round(pit, 5)] for t, b, rate, kind, pit in keep(walked["pits"])]}}
+                       "sales": [[round(t), rate, kind, round(pit, 5)] for t, rate, kind, pit in keep(walked["pits"])]}}
 
 
 def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=()):
@@ -336,21 +370,22 @@ def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=
         t, nxt = scans[j], scans[j + 1]
         known = history.upto(t)
         edges = history.edges(t)
+        edge = history.seeing(t)
         model = fit_at(known, t, breaks, [x for x in scored if x[0] >= t - FIT_DAYS * ad.DAY], edges)
         coming = history.between(t, nxt)
         parts = {k: [(s, ad.sales_of(r), False) for s, r in rows if ad.sales_of(r)] for k, rows in known.items()}
-        fit = am.fit_sales({k: [(s, p) for s, p, _ in v] for k, v in parts.items()}, edges,
+        fit = am.fit_sales({k: [(s, p) for s, p, _ in v] for k, v in parts.items()}, edge,
                            [x for x in pits if x[0] >= t - FIT_DAYS * ad.DAY], t, classes=classes)
         evs = {k: am.evidence(v, t, fit) for k, v in parts.items()}
         priors = am.priors_of(evs, classes)
         house_pairs = max((ev["pairs"] for ev in evs.values()), default=0)
-        raw = replay_flips(book, history, j, model, hold, parts, edges, fit, evs, priors, house_pairs, classes, breaks)
-        got, missed = replay_picks(known, t, history.scans[j][1], hold, parts, edges, fit, evs, priors, house_pairs,
+        raw = replay_flips(book, history, j, model, hold, parts, edge, fit, evs, priors, house_pairs, classes, breaks)
+        got, missed = replay_picks(known, t, history.scans[j][1], hold, parts, edge, fit, evs, priors, house_pairs,
                                    classes, book, model, breaks, {(p["item"], p["t"]) for p in raw})
         picks += raw + got
         skipped += missed
-        sold, missed = replay_sell_picks(known, t, history.scans[j][1], hold, parts, edges, fit, evs, priors, house_pairs,
-                                         classes, book, model, breaks, goods)
+        sold, missed = replay_sell_picks(known, t, history.scans[j][1], hold, fit, evs, priors, house_pairs, classes,
+                                         book, model, breaks, goods)
         sell += sold
         skipped += missed
         for k, later in coming.items():
@@ -385,7 +420,7 @@ def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=
                         states.append({"state": now_state["state"], "sure": now_state["sure"], "next": then["state"],
                                        "side": (then["change"] > 0) == (now_state["change"] > 0)})
             part = ad.sales_of(r)
-            if part and part[ad.S_HOURS] > 0:
+            if am.seeing(part, edge):
                 ev = evs.get(k) or am.evidence([], t, fit)
                 prior = priors.get(am.subclass_of(classes, k), am.PRIOR_LEAST)
                 fig = am.sales_figure(ev, prior, house_pairs, fit, ad.kind_of(k, classes))
@@ -394,14 +429,14 @@ def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=
                 hours, sold = part[ad.S_HOURS], part[ad.S_SOLD]
                 seen = 24 * sold / hours
                 low, high = am.pair_range(fig, hours, fit)
-                pred = fig["units"] * am.seen_share(fit, hours) * fig["a"] / fig["b"]
+                pred = fig["units"] * hours * fig["a"] / fig["b"]
                 held = int(low <= round(sold / fig["units"]) * fig["units"] <= high)
                 sales.append({"t": t, "item": k, "hours": hours, "word": word_of(fig["steps"]), "from": fig["from"],
                               "rate": rate_of(fig["day"]), "shown": held, "next": held, "day": fig["day"], "seen": seen,
                               "pred": pred, "gone": part[ad.S_GONE], "sold": sold, "pairs": ev["pairs"],
-                              "bin": ad.gap_bin(hours, edges), "kind": fig["kind"], "pit": am.pit_of(fig, hours, fit, sold)})
+                              "kind": fig["kind"], "pit": am.pit_of(fig, hours, fit, sold)})
         scored += [(t, r["sd"], r["gap"], r["kind"], abs(r["error"]) / r["sd"]) for r in price if r["t"] == t]
-        pits += [(t, r["bin"], am.rate_class(r["day"]), r["kind"], r["pit"]) for r in sales if r["t"] == t]
+        pits += [(t, am.rate_class(r["day"]), r["kind"], r["pit"]) for r in sales if r["t"] == t]
     return {"price": price, "sales": sales, "states": states, "picks": picks, "sell": sell, "skipped": skipped,
             "scored": scored, "pits": pits}
 
@@ -453,17 +488,15 @@ def money_rules(house):
         return {}
 
 
-def replay_picks(known, t, sid, hold, parts, edges, fit, evs, priors, house_pairs, classes, book, model, breaks,
+def replay_picks(known, t, sid, hold, parts, edge, fit, evs, priors, house_pairs, classes, book, model, breaks,
                  replayed=()):
-    made = made_picks(known, t, sid, parts, edges, fit, evs, priors, house_pairs, classes, book, model, breaks, replayed)
-    return pick_records(made, t, hold, am.pace_of(fit)[1])
+    made = made_picks(known, t, sid, parts, edge, fit, evs, priors, house_pairs, classes, book, model, breaks, replayed)
+    return pick_records(made, t, hold, fit["edge"])
 
 
-def replay_sell_picks(known, t, sid, hold, parts, edges, fit, evs, priors, house_pairs, classes, book, model, breaks,
-                      held):
-    made, missing = made_sell_picks(known, t, sid, hold, parts, edges, fit, evs, priors, house_pairs, classes, book,
-                                    model, breaks, held)
-    records, skipped = sell_records(made, t, hold, am.pace_of(fit)[1])
+def replay_sell_picks(known, t, sid, hold, fit, evs, priors, house_pairs, classes, book, model, breaks, held):
+    made, missing = made_sell_picks(known, t, sid, hold, fit, evs, priors, house_pairs, classes, book, model, breaks, held)
+    records, skipped = sell_records(made, t, hold, fit["edge"])
     return records, missing + skipped
 
 
@@ -505,9 +538,9 @@ def sell_records(made, t, hold, edge):
     return records, skipped
 
 
-def made_picks(known, t, sid, parts, edges, fit, evs, priors, house_pairs, classes, book, model, breaks, replayed=()):
+def made_picks(known, t, sid, parts, edge, fit, evs, priors, house_pairs, classes, book, model, breaks, replayed=()):
     import auctionpicks as ap
-    fit_under, under_of = am.undercuts_of(parts, edges, t, classes)
+    _, under_of = am.undercuts_of(parts, edge, t, classes)
     todo = []
     for k, rows in known.items():
         s, r = rows[-1]
@@ -522,7 +555,7 @@ def made_picks(known, t, sid, parts, edges, fit, evs, priors, house_pairs, class
             continue
         todo.append((k, rows, auctions, fig, under_of(k), breaks.get(k.split(":")[0], ()), book["vendor"](k),
                      am.subclass_of(classes, k), kind))
-    with workers.mapped(buy_of, todo, (model, fit, fit_under, book["rules"], book["fees"], t, sid),
+    with workers.mapped(buy_of, todo, (model, fit, book["rules"], book["fees"], t, sid),
                         "auction recommendations", ODDS_LEAST, FLIPS_BATCH) as got:
         picked = [f for f in got if f]
     picked.sort(key=lambda p: -p["mean"])
@@ -537,11 +570,9 @@ def level_of(price, floor):
     return bisect.bisect_right(LEVELS, round(price / floor, ad.PLACE_DIGITS)) if floor else 0
 
 
-def made_sell_picks(known, t, sid, hold, parts, edges, fit, evs, priors, house_pairs, classes, book, model, breaks,
-                    held):
+def made_sell_picks(known, t, sid, hold, fit, evs, priors, house_pairs, classes, book, model, breaks, held):
     import auctionpicks as ap
-    fit_under, under_of = am.undercuts_of(parts, edges, t, classes)
-    ctx = {"model": model, "fit": fit, "under": fit_under, "rules": book["rules"], "fees": book["fees"], "now": t,
+    ctx = {"model": model, "fit": fit, "rules": book["rules"], "fees": book["fees"], "now": t,
            "newest": t, "newestId": sid, "cal": {}, "age": 0.0, "gap": 0.0, "tested": None,
            "unchecked": [e["effect"] for e in ap.EFFECTS if e["use"] == "unmeasured"]}
     made, skipped = [], 0
@@ -559,7 +590,7 @@ def made_sell_picks(known, t, sid, hold, parts, edges, fit, evs, priors, house_p
             fig = am.sales_figure(evs.get(item) or am.evidence([], t, fit),
                                   priors.get(am.subclass_of(classes, item), am.PRIOR_LEAST), house_pairs, fit, kind)
             if fig and fig.get("a") is not None:
-                row.update(sales=fig, under=under_of(item))
+                row.update(sales=fig)
                 q, floor = ad.noise_of(model, item)
                 b = breaks.get(item.split(":")[0], ())
                 _, state = ad.run_filter(ad.points(rows, floor), q, b)
@@ -586,13 +617,13 @@ def made_sell_picks(known, t, sid, hold, parts, edges, fit, evs, priors, house_p
     return made, skipped
 
 
-def replay_flips(book, history, j, model, hold, parts, edges, fit, evs, priors, house_pairs, classes, breaks):
+def replay_flips(book, history, j, model, hold, parts, edge, fit, evs, priors, house_pairs, classes, breaks):
     t, sid = history.scans[j]
     ladder = book["ladder"](sid, set(history.known(t))) if book.get("ladder") else None
     if not ladder:
         return []
     known = history.upto(t)
-    fit_under, under_of = am.undercuts_of(parts, edges, t, classes)
+    _, under_of = am.undercuts_of(parts, edge, t, classes)
     todo = []
     for k, rows in known.items():
         if rows[-1][0] != t or not rows[-1][1][ad.R_PRICE] or k not in evs or len({a[3] / a[2] for a in ladder.get(k, ())
@@ -605,8 +636,8 @@ def replay_flips(book, history, j, model, hold, parts, edges, fit, evs, priors, 
         todo.append((k, rows, ladder[k], fig, under_of(k), breaks.get(k.split(":")[0], ()), book["vendor"](k),
                      am.subclass_of(classes, k), kind))
     hours, cycles = hold
-    edge = am.pace_of(fit)[1]
-    with workers.mapped(buy_of, todo, (model, fit, fit_under, book["rules"], book["fees"], t, sid),
+    edge = fit["edge"]
+    with workers.mapped(buy_of, todo, (model, fit, book["rules"], book["fees"], t, sid),
                         "auction recommendations", ODDS_LEAST, FLIPS_BATCH) as got:
         return [{"t": t, "item": item[0], "kind": f["kind"], "units": f["units"], "auctions": f["auctions"],
                  "upTo": f["upTo"], "hours": hours, "cycles": cycles, "sells": f["sells"], "one": f["one"], "edge": edge,
@@ -619,7 +650,7 @@ FLIPS_BATCH = 25
 
 def buy_of(shared, item):
     import auctionpicks as ap
-    model, fit, fit_under, rules, fees, t, sid = shared
+    model, fit, rules, fees, t, sid = shared
     k, rows, auctions, fig, under, b, vendor, sub, kind = item
     q, floor = ad.noise_of(model, k)
     _, state = ad.run_filter(ad.points(rows, floor), q, b)
@@ -629,7 +660,7 @@ def buy_of(shared, item):
     price, low, high, measured = ad.price_range(model, mu, p, ad.noise_now([x for _, x in rows], floor), 0.0, kind)
     row = {"item": k, "sales": fig, "under": under, "price": {"price": price, "low": low, "high": high, "measured": measured},
            "vendorPays": vendor, "bait": bool(rows[-1][1][ad.R_BAIT]), "sub": sub, "scans": len(rows)}
-    ctx = {"model": model, "fit": fit, "under": fit_under, "rules": rules, "fees": fees, "now": t, "newest": t,
+    ctx = {"model": model, "fit": fit, "rules": rules, "fees": fees, "now": t, "newest": t,
            "newestId": sid, "survive": 1.0, "cal": {}}
     cand = ap.buy_item(k, row, auctions, ctx)
     if not cand:
@@ -708,21 +739,20 @@ def record_checks(history, auctions, ladder_at, durations, rules, classes):
         t, sid = history.scans[j]
         if t not in fits:
             known = history.upto(t)
-            edges = history.edges(t)
             parts = {k: [(s, ad.sales_of(r), False) for s, r in rows if ad.sales_of(r)] for k, rows in known.items()}
-            fit = am.fit_sales({k: [(s, p) for s, p, _ in v] for k, v in parts.items()}, edges, None, t)
+            fit = am.fit_sales({k: [(s, p) for s, p, _ in v] for k, v in parts.items()}, history.seeing(t), None, t)
             evs = {k: am.evidence(v, t, fit) for k, v in parts.items()}
-            fits[t] = (fit, evs, am.priors_of(evs, classes), max((ev["pairs"] for ev in evs.values()), default=0),
-                       am.undercuts_of(parts, edges, t, classes))
-        fit, evs, priors, pairs, (fit_under, under_of) = fits[t]
+            fits.clear()
+            fits[t] = (fit, evs, am.priors_of(evs, classes), max((ev["pairs"] for ev in evs.values()), default=0))
+        fit, evs, priors, pairs = fits[t]
         fig = am.sales_figure(evs.get(key) or am.evidence([], t, fit), priors.get(am.subclass_of(classes, key), am.PRIOR_LEAST),
                               pairs, fit, ad.kind_of(key))
         steps = ladder_at(sid, key)
         if not fig or fig.get("a") is None or steps is None:
             continue
         front = ap.ahead(steps, unit, ap.newest_first(rules, key))
-        demand, under, _ = ap.queue(fig, under_of(key), fit, fit_under, hours / ad.HOUR, 1, key)
-        p = float((ap.sold_by(demand, under, front)[:, 0] >= a["units"]).mean())
+        demand, _, before = ap.queue(fig, fit, hours / ad.HOUR, 1, key, (posted - t) / ad.HOUR)
+        p = float((ap.sold_by(demand, front, before)[:, 0] >= a["units"]).mean())
         out.append({"t": posted, "item": key, "units": a["units"], "p": p, "o": o})
     return out
 
@@ -742,7 +772,7 @@ def pairs_seen(history, item, t, end, price=None):
     for s, r in rows[i:bisect.bisect_right(ts, end)]:
         part = ad.sales_of(r)
         if part:
-            out.append((max(before, s - part[ad.S_HOURS] * ad.HOUR), s, part[ad.S_UNDER], sold_at(part, price, older)))
+            out.append((max(before, s - part[ad.S_HOURS] * ad.HOUR), s, sold_at(part, price, older)))
         before, older = s, r
     return out
 
@@ -908,11 +938,7 @@ def walk_read(history, breaks, classes, upto, hold=None):
     if not scans:
         return None
     end, last = scans[-1][0], scans[-2][0] if len(scans) > 1 else scans[-1][0]
-    prints = {t: hashlib.sha1() for t, _ in scans}
-    for k in sorted(history.items):
-        for t, r in history.items[k]:
-            if t in prints:
-                prints[t].update(json.dumps([k, r]).encode())
+    prints = history.prints()
     bands = {t: b for t, b, _ in history.heads}
     days = {}
     for t, _, longest in history.heads:
@@ -922,11 +948,14 @@ def walk_read(history, breaks, classes, upto, hold=None):
     suffixed, since = history.pool or ({}, None)
     known = [[i, suffixed[i]] for i in history.known(last)]
     return {"marks": walk_marks(),
-            "scans": [[t, sid, prints[t].hexdigest(), bands.get(t)] for t, sid in scans],
+            "scans": [[t, sid, prints[t], bands.get(t)] for t, sid in scans],
             "days": [[d, longest] for d, longest in sorted(days.items())],
             "breaks": hashlib.sha1(json.dumps({k: v for k, v in sorted(upto_end.items()) if v}).encode()).hexdigest(),
             "classes": hashlib.sha1(json.dumps(sorted(classes[0].items())).encode()).hexdigest(), "hold": list(hold),
             "pool": hashlib.sha1(json.dumps([since if known else None, known]).encode()).hexdigest()}
+
+
+GAME_DATA = ("breaks", "classes")
 
 
 def kept_walk(folder, history, breaks, classes, hold=None):
@@ -938,7 +967,10 @@ def kept_walk(folder, history, breaks, classes, hold=None):
         return None
     if not kept or not kept.get("read") or len(kept["read"]["scans"]) > len(history.scans):
         return None
-    return kept if walk_read(history, breaks, classes, len(kept["read"]["scans"]), hold) == kept["read"] else None
+    now = walk_read(history, breaks, classes, len(kept["read"]["scans"]), hold)
+    same = {k: v for k, v in now.items() if k not in GAME_DATA} == \
+        {k: v for k, v in kept["read"].items() if k not in GAME_DATA}
+    return kept if same else None
 
 
 def walk_kept(history, walked, breaks, classes, hold=None):

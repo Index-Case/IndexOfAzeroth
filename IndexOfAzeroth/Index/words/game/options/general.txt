@@ -13,6 +13,8 @@ chat-tab = Add-on chat tab
 chat-tab.help = Add-on lines get a chat tab with a Copy key. With this off, add-on lines go to the main chat.
 auction-price = Auction price in item tooltips
 auction-price.help = Item tooltips show the item's price at your auction house.
+feed-auctionator = Auction prices into Auctionator
+feed-auctionator.help = Auctionator gets the Index's prices at every login and /reload. A newer Auctionator scan replaces an Index price.
 
 guides = Done by the guides
 guides.help = Hold Shift to do any of these by hand.

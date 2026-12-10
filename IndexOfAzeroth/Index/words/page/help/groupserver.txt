@@ -1,0 +1,17 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+title = Group server
+intro.p1 = A group server lets friends who use the Index see each other on the map, open each other's inspect sheet and drop pins for everyone. One player runs the group server and gives the others its address, port and password.
+connecting = Connecting
+connecting.li1 = Type the address, the port and the password, then click <b>Save</b>.
+connecting.li2 = Click <b>Connect</b>. The line beside it says Connected, Connecting or Disconnected, and why when the Index could not connect.
+connecting.li3 = <b>Connect at startup</b> connects each time the Index starts.
+statuses = Statuses
+statuses.li1 = <b>Online</b> shows the player to everyone.
+statuses.li2 = <b>Busy</b> shows the player marked Busy. Nobody can ask a Busy player to sync a plan.
+statuses.li3 = <b>Appear offline</b> stays connected and sees everyone, while nobody sees that player, the arrow or the pins.
+statuses.li4 = The status stays as picked across restarts.
+privacy = Who sees what
+privacy.p1 = The other faction sees a player's name, class and level and never the place on the map, unless the group server allows both factions. Nobody sees a place inside a dungeon. The person who runs the group server can see who is connected, whatever the status.
+privacy.p2 = With both factions allowed, the other faction also sees each player's health and fights.

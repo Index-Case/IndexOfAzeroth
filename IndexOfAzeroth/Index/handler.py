@@ -45,8 +45,10 @@ from mapzones import (city_names, dock_pois, learnt_entrances, learnt_way_in, ne
                       zone_names)
 import npcs
 import market
+import groupplan
 import counting
 import countingcraft
+import profearn
 import goods
 import pictures
 import questplan
@@ -60,11 +62,11 @@ import upgrades
 import talentplan
 import youtube
 from serverlog import log_error, log_note
-from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, mend, save_todo, spell_facts, spell_icons, stat_weights, stored_icon, todo_answer, todo_lock
+from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, mend, save_todo, spell_facts, spell_icons, stat_weights, statistics, stored_icon, todo_answer, todo_lock
 from planning import (NoRoom, asked_epic, open_saved, saved_plans, asked_now, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
                       profession_summary, quest_marks, quest_zones, quests_done, round_or_through, start_fresh, wanted, way_danger, weigh_route, camp_opens,
                       camp_state, class_chains, planned_blind, quest_levels_of, route_travel, skips_held, speed_offer, your_spec, UNDER_ROCK,
-                      quest_epic, dungeons_out_of, quest_colours_of)
+                      quest_epic, dungeons_out_of, quest_colours_of, Playing)
 from gathering import (GATHER_SEARCH_KEEP, GRIND_MAPS_MOST, GRIND_SEARCH_SECONDS, SEARCHES_MOST, GatherSearch,
                        _searches_lock, camp_walk, safest_way, sweep_reach)
 from shared import quiet_table
@@ -411,6 +413,11 @@ def get_pack(h, hub):
 def get_shared(h, hub):
     asked = whole(h.query().get("version"))
     body = hub.shared.snapshot(asked) if hub.shared else {"version": None, "working": None, "epic": None}
+    epic = body.get("epic")
+    if epic and epic.get("group"):
+        me = Playing(hub)
+        waits = hub.groupsync.waits(epic, me.name, me.done, me.log)
+        body["epic"] = {**epic, "steps": [{**s, "held": waits[k]} if k in waits else s for k, s in enumerate(epic["steps"])]}
     body["profs"] = [carried_now(hub, p) for p in body.get("profs") or ()]
     body["playing"] = playing_char(hub)
     return h.send_json(body)
@@ -454,7 +461,8 @@ def get_route(h, hub):
     finally:
         if ask and shared:
             shared.route_done(ask)
-    plan["noFlights"] = not taxi and not ghost
+    crossed = {start[0], goal[0]} | {leg.get("i") for leg in plan.get("legs") or () if isinstance(leg, dict)}
+    plan["noFlights"] = not ghost and bool(hub.characters.flights_unseen(crossed))
     return h.send_json(plan)
 
 
@@ -507,6 +515,12 @@ def get_counting_market(h, hub):
 def get_counting_craft(h, hub):
     q = h.query()
     return h.send_json(countingcraft.answer(hub, q.get("house") or None, q.get("all") == "1", show_of(q)))
+
+
+@serves("GET", "/api/counting/professions")
+def get_counting_professions(h, hub):
+    q = h.query()
+    return h.send_json(profearn.answer(hub, q.get("house") or None, q.get("prof") or None))
 
 
 @serves("GET", "/api/counting/auctions")
@@ -1416,6 +1430,78 @@ def get_settings(h, hub):
 def post_settings(h, hub, body):
     kept = pagesettings.change(body.get("set") if isinstance(body, dict) else None)
     return h.send_error(400) if kept is None else h.send_json(kept)
+
+
+
+@serves("GET", "/api/groupserver")
+def get_groupserver(h, hub):
+    return h.send_json(hub.groupserver.public())
+
+
+@serves("POST", "/api/groupserver")
+def post_groupserver(h, hub, body):
+    kept = hub.groupserver.change(body.get("set") if isinstance(body, dict) else None)
+    return h.send_error(400) if kept is None else h.send_json(kept)
+
+
+@serves("POST", "/api/groupserver/connect", fetches="the group server: Connect and Disconnect in its Options")
+def post_groupserver_connect(h, hub, body):
+    on = body.get("on") if isinstance(body, dict) else None
+    if type(on) is not bool:
+        return h.send_error(400)
+    storedonly.refuse("the group server")
+    return h.send_json(hub.groupserver.connect() if on else hub.groupserver.disconnect())
+
+
+@serves("POST", "/api/groupserver/status")
+def post_groupserver_status(h, hub, body):
+    ok = hub.groupserver.set_status(body.get("status") if isinstance(body, dict) else None)
+    return h.send_json(hub.groupserver.public()) if ok else h.send_error(400)
+
+
+@serves("POST", "/api/groupserver/answer")
+def post_groupserver_answer(h, hub, body):
+    if not isinstance(body, dict) or not isinstance(body.get("plan"), str) or not isinstance(body.get("yes"), bool):
+        return h.send_error(400)
+    return h.send_json({"sent": hub.groupsync.answer(body["plan"], body["yes"])})
+
+
+@serves("POST", "/api/groupserver/plan")
+def post_groupserver_plan(h, hub, body):
+    key = body.get("key") if isinstance(body, dict) else None
+    if not isinstance(key, str) or not key or not groupplan.asks(key):
+        return h.send_error(400)
+    started = start_fresh(hub, key, None, plan_mode(body.get("mode")))
+    return h.send_json({"started": bool(started), "plan": hub.groupsync.asking(key) if started else None})
+
+
+@serves("POST", "/api/groupserver/pin")
+def post_groupserver_pin(h, hub, body):
+    if not isinstance(body, dict):
+        return h.send_error(400)
+    g = hub.groupserver
+    if body.get("remove") is True:
+        ok = g.unpin(body.get("pin"))
+    else:
+        x, y = body.get("x"), body.get("y")
+        ok = (type(x) in (int, float) and type(y) in (int, float) and 0 <= x <= 1 and 0 <= y <= 1
+              and g.pin(body.get("pin"), body.get("map"), x, y, body.get("scope", "all"), body.get("note") or None))
+    return h.send_json({"ok": True}) if ok else h.send_error(400)
+
+
+@serves("GET", "/api/groupserver/tracks")
+def get_groupserver_tracks(h, hub):
+    return h.send_json(hub.groupserver.kept_tracks())
+
+
+@serves("GET", "/api/groupserver/sheet", fetches="the group server: a member's inspect sheet asked of it")
+def get_groupserver_sheet(h, hub):
+    mid = whole(h.query().get("id"))
+    if not mid:
+        return h.send_error(400)
+    sheet, named = hub.groupserver.ask_sheet(mid), statistics()
+    held = {str(s[0]): named[s[0]] for s in (sheet or {}).get("stats") or () if s[0] in named}
+    return h.send_json({"id": mid, "sheet": sheet, "statistics": held})
 
 
 @serves("POST", "/api/update", only_here="answers a release's update offer, which the launcher downloads and puts in")

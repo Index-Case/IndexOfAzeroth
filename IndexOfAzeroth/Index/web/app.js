@@ -1721,14 +1721,37 @@ function smooth(dt) {
   }
   const gliding = Math.hypot(s.pos.x - app.disp.x, s.pos.y - app.disp.y) > GLIDE_LEFT || Math.abs(wrap(facing - app.disp.facing)) > GLIDE_TURN;
   if (!gliding) Object.assign(app.disp, { x: s.pos.x, y: s.pos.y, facing });
-  const now = performance.now();
-  const last = app.trail[app.trail.length - 1];
-  if (!blood.bleeding && now - app.lastTrail > 500 && (!last || Math.hypot(last.x - app.disp.x, last.y - app.disp.y) > 0.0015)) {
-    app.trail.push({ x: app.disp.x, y: app.disp.y });
-    if (app.trail.length > 400) app.trail.shift();
-    app.lastTrail = now;
-  }
+  if (!blood.bleeding) app.lastTrail = crumb(app.trail, app.lastTrail, app.disp.x, app.disp.y, performance.now());
   return gliding;
+}
+
+const CRUMB = { GAP_MS: 500, STEP: 0.0015, MOST: 400 };
+function crumb(points, at, x, y, now) {
+  const last = points[points.length - 1];
+  if (now - at <= CRUMB.GAP_MS || (last && Math.hypot(last.x - x, last.y - y) <= CRUMB.STEP)) return at;
+  points.push({ x, y });
+  if (points.length > CRUMB.MOST) points.shift();
+  return now;
+}
+
+function drawCrumbs(points, spot, bands = points.length, colour = null, strength = 1) {
+  const n = points.length;
+  ctx.save();
+  for (let b = 0; b < bands && n; b++) {
+    const from = Math.floor((b * n) / bands), to = Math.floor(((b + 1) * n) / bands);
+    if (to <= from) continue;
+    ctx.beginPath();
+    for (let i = from; i < to; i++) {
+      const [x, y] = spot(points[i]);
+      if (x < -3 || y < -3 || x > W + 3 || y > H + 3) continue;
+      ctx.moveTo(x + 2.2, y);
+      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = colour || tint("ivory");
+    ctx.globalAlpha = (0.15 + 0.55 * (from / n)) * strength;
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawGrid(size, s) {
@@ -4350,7 +4373,7 @@ function draw() {
   mapLight.sheets(citySheets(app.displayMap, size).map(({ at, fade }) => ({ ...rectOnScreen(at, size, scale), fade })), raised);
   drawOverMaps(app.displayMap, size, scale);
   blood.paint(ctx, { project: (inst, n, w) => worldOnScreen(inst, n, w, size, scale), turn: v.rot, map: app.displayMap, dpr,
-                     width: W, height: H });
+                     width: W, height: H, others: emit("memberblood").flat() });
   const places = placeNames(size, scale), capitals = capitalNames(size, scale);
   const named = nameShown(size, scale, terrain, frames) > 0 || ((terrain > 0 || worldRender()) && cloudsOverYou())
     || namesOverYou(size, scale, places, capitals);
@@ -4401,12 +4424,8 @@ function draw() {
   drawZoneNames(size, scale);
   drawDungeon(s, size, scale);
 
-  if (live) app.trail.forEach((p, i) => {
-    const [x, y] = toScreen(p.x, p.y, size, scale);
-    ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2);
-    ctx.fillStyle = tint("ivory", 0.15 + 0.55 * (i / app.trail.length));
-    ctx.fill();
-  });
+  if (live) drawCrumbs(app.trail, (p) => toScreen(p.x, p.y, size, scale));
+  if (live) emit("crumbs", size, scale);
 
   drawSpiritGrounds(s, size, scale);
   drawTravel(size, scale);
@@ -5174,7 +5193,6 @@ canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
 canvas.addEventListener("lostpointercapture", () => { if (drag) endDrag(); });
 window.addEventListener("blur", () => { if (drag) endDrag(); });
-canvas.addEventListener("dblclick", () => setFollow(true));
 function wheelZoom(e) {
   e.preventDefault();
   const r = canvas.getBoundingClientRect();

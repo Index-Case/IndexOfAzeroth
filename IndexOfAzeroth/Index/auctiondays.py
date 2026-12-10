@@ -380,6 +380,13 @@ def gap_edges(bands, longest):
     return sorted({b / HOUR for b in bands[1:] if b > 0} | ({longest / HOUR} if longest else set()))
 
 
+SEEING_BAND = 2
+
+
+def seeing_edge(bands):
+    return bands[min(SEEING_BAND, len(bands) - 1)] / HOUR
+
+
 def gap_bin(hours, edges):
     return bisect.bisect_left(edges, hours)
 
@@ -910,7 +917,11 @@ def keep_line(scans, kept, obs, i, line, got):
     return i
 
 
-def summarise(house, builds=None, stop=None, now=time.time):
+def summarise_first(house):
+    return summarise(house, quick=True)
+
+
+def summarise(house, builds=None, stop=None, now=time.time, quick=False):
     import auctionmarket
     import backtest
     began, folder = time.time(), house.folder
@@ -919,6 +930,10 @@ def summarise(house, builds=None, stop=None, now=time.time):
     breaks = item_breaks(known_builds() if builds is None else builds)
     if not days:
         scored = backtest.due(house)
+        kept = load_model(folder)
+        if quick and scored and kept.get("mark") == MODEL_MARK and kept.get("q") and auctionmarket.due(house, files):
+            auctionmarket.market(house, kept, files, breaks, provisional=True)
+            return {"days": 0, "scans": 0, "seconds": time.time() - began, "settle": []}
         if scored:
             backtest.run(house, files, now)
         model = load_model(folder)
@@ -1035,15 +1050,46 @@ def summarise(house, builds=None, stop=None, now=time.time):
             files[day] = day_path(folder, day)
             if carried is not None and house.keep:
                 write_open(folder, prev, carried, longest)
+    worked = [day for day, _ in days]
+    if quick:
+        model = load_model(folder)
+        if model.get("mark") == MODEL_MARK and model.get("q"):
+            if not chain(house, files, worked, model, breaks, stop):
+                return {"days": len(days), "scans": read, "seconds": time.time() - began, "stopped": True}
+            auctionmarket.market(house, model, files, breaks, provisional=True)
+            return {"days": len(days), "scans": read, "seconds": time.time() - began, "settle": worked}
     backtest.run(house, files, now)
     model = fit_model(house, files, breaks, now())
+    if not chain(house, files, worked, model, breaks, stop):
+        return {"days": len(days), "scans": read, "seconds": time.time() - began, "stopped": True}
+    auctionmarket.market(house, model, files, breaks)
+    return {"days": len(days), "scans": read, "seconds": time.time() - began}
+
+
+def settle(house, worked, builds=None, now=time.time):
+    import auctionmarket
+    import backtest
+    began, files = time.time(), day_files(house.folder)
+    breaks = item_breaks(known_builds() if builds is None else builds)
+    backtest.run(house, files, now)
+    model = fit_model(house, files, breaks, now())
+    worked = [d for d in worked if d in files]
+    if not chain(house, files, worked, model, breaks):
+        return {"days": len(worked), "seconds": time.time() - began, "stopped": True}
+    auctionmarket.market(house, model, files, breaks)
+    return {"days": len(worked), "seconds": time.time() - began}
+
+
+def chain(house, files, worked, model, breaks, stop=None):
+    first = worked[0] if worked else None
+    before = sorted(d for d in files if first and d < first)
     states = {}
     if before:
         _, lines = read_day(files[before[-1]], house.pool)
         states = {k: v["k"] for k, v in lines.items() if v.get("k")}
-    for day, _ in days:
+    for day in worked:
         if stop and stop():
-            return {"days": len(days), "scans": read, "seconds": time.time() - began, "stopped": True}
+            return False
         head, lines = read_day(files[day], house.pool)
         if not head:
             continue
@@ -1061,9 +1107,8 @@ def summarise(house, builds=None, stop=None, now=time.time):
             out[k] = {"o": rows}
         for k, s in states.items():
             out.setdefault(k, {})["k"] = s
-        write_day(folder, day, {**head, "states": True, "noise": model["q"]["house"]}, out)
-    auctionmarket.market(house, model, files, breaks)
-    return {"days": len(days), "scans": read, "seconds": time.time() - began}
+        write_day(house.folder, day, {**head, "states": True, "noise": model["q"]["house"]}, out)
+    return True
 
 
 def noise_of(model, key):
@@ -1159,8 +1204,13 @@ class Summaries:
         def work():
             again = finished = False
             try:
-                self.last[house.key] = got = self.apart(summarise, house, what="auction house pass")
+                self.last[house.key] = got = self.apart(summarise_first, house, what="auction house pass")
                 finished = isinstance(got, dict) and not got.get("stopped")
+                if finished and got.get("settle") is not None:
+                    if self.done:
+                        self.done(house.key)
+                    self.last[house.key] = got = self.apart(settle, house, got["settle"], what="auction house pass")
+                    finished = isinstance(got, dict) and not got.get("stopped")
             except Exception:
                 log_error(f"summarising the auction house {house.key}")
             finally:

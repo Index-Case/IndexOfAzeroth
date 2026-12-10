@@ -53,6 +53,7 @@ class Auction(dict):
 
 def auctions_of(char, entries):
     out, by_id = {}, {}
+    made, last = [], None
     for e in entries:
         kind = e.get("kind")
         if kind == POST:
@@ -63,9 +64,19 @@ def auctions_of(char, entries):
                 if e.get("auction"):
                     by_id[e["auction"]] = a
             a["posted"] = min(a.get("posted") or e["t"], e["t"])
-            for k in ("item", "bonus", "units", "buyout", "bid", "deposit", "duration", "commodity", "name"):
-                if e.get(k) is not None:
-                    a[k] = e[k]
+            if e.get("item") is not None:
+                made, last = [a], e
+            elif e.get("auction") and last is not None and not last.get("commodity") and e["t"] - last["t"] <= POST_NEAR:
+                made += [a] if a not in made else []
+            else:
+                continue
+            for b in made:
+                for k in ("item", "bonus", "units", "buyout", "bid", "deposit", "duration", "commodity", "name"):
+                    if last.get(k) is not None:
+                        b[k] = last[k]
+                if len(made) > 1:
+                    b["units"] = max(1, (last.get("units") or 0) // len(made))
+                    b["deposit"] = round(last["deposit"] / len(made)) if last.get("deposit") is not None else None
         elif kind == OWNED and e.get("auction"):
             a = by_id.get(e["auction"])
             if a is None:
@@ -94,16 +105,35 @@ def auctions_of(char, entries):
     return out, durations
 
 
+TAKEN = ("money", "units", "item")
+
+
 def mail_key(m):
-    return tuple(m.get(k) for k in ("what", "name", "money", "bid", "buyout", "deposit", "cut", "units", "item"))
+    return tuple(m.get(k) for k in ("what", "name", "bid", "buyout", "deposit", "cut"))
+
+
+def emptied_of(m, e):
+    gone = False
+    for k in TAKEN:
+        if e.get(k) == m.get(k):
+            continue
+        if e.get(k) or not m.get(k):
+            return False
+        gone = True
+    return gone
 
 
 def unique_mails(entries):
-    out = []
+    out, emptied = [], set()
     for e in sorted((e for e in entries if e.get("kind") == MAILED), key=lambda e: e["t"]):
-        same = next((m for m in out if m["series"] != e["series"] and not any(s[0] == e["series"] for s in m.get("aka", ()))
-                     and mail_key(m) == mail_key(e) and abs((m.get("expires") or 0) - (e.get("expires") or 0)) * 60 <= MAIL_SAME), None)
-        if same:
+        near = [m for m in out if mail_key(m) == mail_key(e) and abs((m.get("expires") or 0) - (e.get("expires") or 0)) * 60 <= MAIL_SAME]
+        same = next((m for m in near if all(e.get(k) == m.get(k) for k in TAKEN) and m["series"] != e["series"]
+                     and not any(s[0] == e["series"] for s in m.get("aka", ()))), None)
+        fits = [m for m in near if emptied_of(m, e)]
+        if fits:
+            same = next((m for m in fits if id(m) not in emptied), fits[0])
+            emptied.add(id(same))
+        if same is not None:
             same.setdefault("aka", []).append((e["series"], e["seq"]))
             continue
         out.append(dict(e))
@@ -331,6 +361,7 @@ def settle(char, entries):
                               "sure": sure, "pending": final is None})
             continue
         mark_sold(a, sure, m["t"], m.get("units"))
+        a["invoiced"] = a.get("invoiced", 0) + (m.get("units") or a.get("units") or 0)
         a["invoice"] = {"seen": m["t"], "units": m.get("units"), "buyout": m.get("buyout"), "bid": m.get("bid"),
                         "deposit": m.get("deposit"), "cut": m.get("cut"), "other": m.get("other"),
                         "money": (final or {}).get("money")}
@@ -393,8 +424,8 @@ def match_sale(m, auctions):
     for a in auctions:
         if a["nk"] != nk or a.start is None or a.first > t + SLACK or a["outcome"] in ("cancelled", "expired"):
             continue
-        if a.get("commodity") and a.unit is not None and units and m.get("buyout"):
-            if units <= (a.get("units") or 0) - a["soldUnits"] and abs(m["buyout"] / units - a.unit) < 1:
+        if a.get("commodity") and a.unit is not None and units and m.get("bid"):
+            if units <= (a.get("units") or 0) - a.get("invoiced", 0) and abs(m["bid"] / units - a.unit) < 1:
                 fits.append(a)
             continue
         if a.get("invoice") is not None:
@@ -523,7 +554,7 @@ def rules_read(per, vendor):
             if m.get("what") not in (1, 2) or m.get("cut") is None:
                 continue
             price = (m["money"] - (m.get("deposit") or 0) + m["cut"]) if m.get("what") == 1 and m.get("money") else (
-                m.get("buyout") or m.get("bid"))
+                m.get("bid") or m.get("buyout"))
             if price:
                 cuts.append((m["t"], m["cut"] / price, (m["cut"] - 1) / price, (m["cut"] + 1) / price))
         for a in got["auctions"].values():

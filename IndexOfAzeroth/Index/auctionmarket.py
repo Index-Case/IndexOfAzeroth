@@ -1,27 +1,27 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 import collections
+import gzip
 import hashlib
+import json
 import math
 import os
 import time
 
-import numpy as np
-
 import auctiondays as ad
+import jsontext
 import mainstores
 import store
 from dayrecord import day_of
 
 GAP_FULL = 12 * ad.HOUR
 DAY_HOURS = 24
-FIT_ROUNDS = 50
 VOLUME_DAYS = 30
 VOLUME_TAU = ad.AGE_TAU
 PRIOR_SALES = 2
 SPREAD_LEAST = 100
 LEVEL_EDGE = 1e-4
 RATE_EDGES = (1.0, 10.0)
-MARK = 10
+MARK = 13
 PRIOR_LEAST = 0.1
 LOW_Q, HIGH_Q = 0.05, 0.95
 HEAT_LEAST = 3
@@ -74,60 +74,40 @@ def gamma_quantile(a, rate, p):
 
 
 
-def fit_sales(parts, edges, scored=None, now=None, place=ad.S_SOLD, classes=None):
+def seeing(p, edge):
+    return bool(p) and edge is not None and 0 < p[ad.S_HOURS] <= edge
+
+
+def fit_sales(parts, edge, scored=None, now=None, place=ad.S_SOLD, classes=None):
     aged = lambda t: 1.0 if now is None else math.exp(-max(0.0, now - t) / VOLUME_TAU)
-    obs = [(k, ad.gap_bin(p[ad.S_HOURS], edges), max(0.0, p[place]), aged(t)) for k, rows in parts.items()
-           for t, p in rows if p and p[ad.S_HOURS] > 0 and len(p) > place]
-    bins = len(edges) + 1
-    day = ad.gap_bin(DAY_HOURS, edges)
-    seen = [1.0] * bins
-    used = {b for _, b, _, _ in obs}
-    keys = list(dict.fromkeys(k for k, _, _, _ in obs))
-    at = {k: i for i, k in enumerate(keys)}
-    ki = np.array([at[k] for k, _, _, _ in obs], dtype=np.intp)
-    bi = np.array([b for _, b, _, _ in obs], dtype=np.intp)
-    sv = np.array([s for _, _, s, _ in obs], dtype=float)
-    sold = np.bincount(ki, weights=sv, minlength=len(keys))
-    top = np.bincount(bi, weights=sv, minlength=bins).tolist()
-    lam = np.zeros(len(keys))
-    for _ in range(FIT_ROUNDS):
-        lam = sold / np.bincount(ki, weights=np.array(seen)[bi], minlength=len(keys))
-        under = np.bincount(bi, weights=lam[ki], minlength=bins).tolist()
-        seen = [top[b] / under[b] if under[b] > 0 and top[b] > 0 else seen[b] for b in range(bins)]
-        base = seen[day] if day in used else seen[min(used, key=lambda b: abs(b - day))] if used else 1.0
-        seen = [v / base for v in seen]
-    lam = dict(zip(keys, lam.tolist()))
-    size = {k: units_of([p for _, p in rows]) for k, rows in parts.items()}
+    obs = [(k, p[ad.S_HOURS], max(0.0, p[place]), aged(t)) for k, rows in parts.items()
+           for t, p in rows if len(p) > place and seeing(p, edge)]
+    sold, hours = collections.Counter(), collections.Counter()
+    for k, h, s, _ in obs:
+        sold[k] += s
+        hours[k] += h
+    size = {k: units_of([p for _, p in rows]) for k, rows in parts.items() if k in hours}
     n = collections.Counter(k for k, _, _, _ in obs)
     kinds = {k: ad.kind_of(k, classes) for k in n}
     moments = collections.defaultdict(lambda: [0.0, 0.0, 0])
-    hours = collections.defaultdict(lambda: [0.0, 0, set()])
-    for k, rows in parts.items():
-        for t, p in rows:
-            if p and p[ad.S_HOURS] > 0 and len(p) > place:
-                h = hours[ad.gap_bin(p[ad.S_HOURS], edges)]
-                h[0] += p[ad.S_HOURS]
-                h[1] += 1
-                h[2].add(t)
-    for k, b, s, w in obs:
+    for k, h, s, w in obs:
         if n[k] < 2:
             continue
-        e, m = s / size[k], lam.get(k, 0.0) * seen[b] / size[k]
-        for cell in (str(b), f"{b}.{kinds[k]}", "all"):
+        e, m = s / size[k], sold[k] / hours[k] * h / size[k]
+        for cell in (kinds[k], "all"):
             got = moments[cell]
             got[0] += w * ((e - m) ** 2 * n[k] / (n[k] - 1) - e)
             got[1] += w * m * m
             got[2] += 1
     shape = lambda c: round(c[1] / c[0], 4) if c[0] > 0 and c[1] > 0 and c[2] >= SPREAD_LEAST else None
     pits = collections.defaultdict(list)
-    for t, b, rate, kind, pit in scored or ():
-        pits[f"{int(b)}.{int(rate)}.{kind}"].append((t, pit))
+    for t, rate, kind, pit in scored or ():
+        pits[f"{int(rate)}.{kind}"].append((t, pit))
     cells = {c: levels_of([p for _, p in v], ad.aged([t for t, _ in v], now), len({t for t, _ in v}))
              for c, v in sorted(pits.items())}
-    return {"edges": [round(e, 4) for e in edges], "seen": [round(seen[b], 5) if b in used else None for b in range(bins)],
-            "hours": [round(hours[b][0] / hours[b][1], 3) if hours[b][1] else None for b in range(bins)],
-            "scans": [len(hours[b][2]) for b in range(bins)],
-            "day": day, "k": {c: shape(v) for c, v in moments.items() if c != "all" and shape(v)},
+    return {"edge": None if edge is None else round(edge, 4),
+            "hours": round(sum(hours.values()) / len(obs), 3) if obs else None,
+            "k": {c: shape(v) for c, v in moments.items() if c != "all" and shape(v)},
             "kAll": shape(moments["all"]) if "all" in moments else None, "levels": {c: v for c, v in cells.items() if v},
             "pairs": len(obs), "items": len(n)}
 
@@ -143,35 +123,8 @@ def levels_of(pits, weights=None, decisions=None):
     return [edge(ad.lower_of(pits, LOW_Q, weights)), edge(ad.quantile_of(pits, HIGH_Q, weights))]
 
 
-def at_gap(values, b):
-    known = [i for i, v in enumerate(values or []) if v is not None]
-    return values[min(known, key=lambda i: abs(i - b))] if known else None
-
-
-def seen_share(fit, hours):
-    got = at_gap((fit or {}).get("seen"), ad.gap_bin(hours, (fit or {}).get("edges") or []))
-    return 1.0 if got is None else got
-
-
-def pace_of(fit):
-    seen, hours, scans = (fit or {}).get("seen") or [], (fit or {}).get("hours") or [], (fit or {}).get("scans") or []
-    edges = (fit or {}).get("edges") or []
-    upper = lambda b: edges[b] if b < len(edges) else None
-    day = ad.gap_bin(DAY_HOURS, edges)
-    anchor = day if 0 <= day < len(seen) and seen[day] else \
-        min((b for b, s in enumerate(seen) if s), key=lambda b: abs(b - day), default=None)
-    pace = 1.0 / (hours[anchor] if anchor is not None and anchor < len(hours) and hours[anchor] else DAY_HOURS)
-    for b, (s, h, n) in enumerate(zip(seen, hours, scans)):
-        if s and h and n >= ad.DECISIONS_LEAST:
-            return pace, upper(b)
-    edge = upper(day)
-    return pace, DAY_HOURS if edge is None else edge
-
-
-def spread_shape(fit, hours, kind=None):
-    got = (fit or {}).get("k") or {}
-    b = ad.gap_bin(hours, (fit or {}).get("edges") or [])
-    return got.get(f"{b}.{kind}") or got.get(str(b)) or (fit or {}).get("kAll")
+def spread_shape(fit, kind=None):
+    return ((fit or {}).get("k") or {}).get(kind) or (fit or {}).get("kAll")
 
 
 def units_of(sales):
@@ -184,16 +137,18 @@ def units_of(sales):
 def evidence(parts, now, fit, place=ad.S_SOLD):
     parts = [x for x in parts if len(x[1]) > place]
     u = units_of([p for _, p, _ in parts])
-    out = {"events": 0.0, "seen": 0.0, "units": u, "pairs": 0, "short": 0, "reset": 0.0, "at": collections.defaultdict(float)}
+    edge = (fit or {}).get("edge")
+    out = {"events": 0.0, "hours": 0.0, "units": u, "pairs": 0, "reset": 0.0, "at": collections.defaultdict(float)}
     places = ad.S_PRICES if place == ad.S_SOLD else ad.S_LISTED if place == ad.S_UNDER else None
     for t, p, reset in parts:
+        if not seeing(p, edge):
+            continue
         w = math.exp(-max(0.0, now - t) / VOLUME_TAU)
         apart = p[ad.S_FRONT] if reset and place == ad.S_SOLD else 0.0
         out["events"] += w * max(0.0, p[place] - apart) / u
-        out["seen"] += w * seen_share(fit, p[ad.S_HOURS])
+        out["hours"] += w * p[ad.S_HOURS]
         out["reset"] += apart
         out["pairs"] += 1
-        out["short"] += p[ad.S_HOURS] * ad.HOUR <= GAP_FULL
         if places is not None and len(p) > places:
             for r, units in p[places]:
                 out["at"][r] += w * units / u
@@ -218,10 +173,10 @@ def below_of(at):
     return out
 
 
-def posterior(ev, prior):
-    rate = max(prior, PRIOR_LEAST) / ev["units"]
-    b0 = min(1.0, PRIOR_SALES / rate)
-    return rate * b0 + ev["events"], b0 + ev["seen"]
+def posterior(ev, prior, fit):
+    rate = max(prior, PRIOR_LEAST) / DAY_HOURS / ev["units"]
+    b0 = min((fit or {}).get("hours") or 1.0, PRIOR_SALES / rate)
+    return rate * b0 + ev["events"], b0 + ev["hours"]
 
 
 def nb_quantiles(mean, var, shares):
@@ -244,20 +199,19 @@ def nb_quantiles(mean, var, shares):
 
 
 def pair_moments(fig, hours, fit):
-    s, a, b, k = seen_share(fit, hours), fig["a"], fig["b"], spread_shape(fit, hours, fig.get("kind"))
-    mean = s * a / b
-    return mean, mean + s * s * (a / (b * b) + (a * (a + 1) / (b * b * k) if k else 0.0))
+    a, b, k = fig["a"], fig["b"], spread_shape(fit, fig.get("kind"))
+    mean = hours * a / b
+    return mean, mean + hours * hours * (a / (b * b) + (a * (a + 1) / (b * b * k) if k else 0.0))
 
 
-def range_levels(fit, hours, day, kind=None):
-    b = ad.gap_bin(hours, (fit or {}).get("edges") or [])
-    got = ((fit or {}).get("levels") or {}).get(f"{b}.{rate_class(day)}.{kind}")
+def range_levels(fit, day, kind=None):
+    got = ((fit or {}).get("levels") or {}).get(f"{rate_class(day)}.{kind}")
     return (got, True) if got else ([LOW_Q, HIGH_Q], False)
 
 
 def pair_range(fig, hours, fit, shares=None):
     mean, var = pair_moments(fig, hours, fit)
-    return [n * fig["units"] for n in nb_quantiles(mean, var, shares or range_levels(fit, hours, fig["day"], fig.get("kind"))[0])]
+    return [n * fig["units"] for n in nb_quantiles(mean, var, shares or range_levels(fit, fig["day"], fig.get("kind"))[0])]
 
 
 def pit_of(fig, hours, fit, sold):
@@ -286,11 +240,12 @@ def sales_figure(ev, prior, house_pairs, fit=None, kind=None, place=ad.S_SOLD):
     from counting import steps_of
     if not ev["pairs"] and not house_pairs:
         return None
-    a, b = posterior(ev, prior)
-    got = {"day": round(ev["units"] * a / b, 3), "a": round(a, 5), "b": round(b, 5), "units": round(ev["units"], 3), "kind": kind}
+    a, b = posterior(ev, prior, fit)
+    got = {"day": round(DAY_HOURS * ev["units"] * a / b, 3), "a": round(a, 5), "b": round(b, 5), "units": round(ev["units"], 3),
+           "kind": kind}
     low, high = pair_range(got, DAY_HOURS, fit)
     has = bool(ev["pairs"])
-    measured = has and range_levels(fit, DAY_HOURS, got["day"], kind)[1]
+    measured = has and range_levels(fit, got["day"], kind)[1]
     steps = steps_of(max(got["day"], 1e-9), low, high, ev["pairs"], measured) if has else 0
     if place == ad.S_UNDER:
         where = {"below": below_of(ev.get("at") or {})}
@@ -298,15 +253,14 @@ def sales_figure(ev, prior, house_pairs, fit=None, kind=None, place=ad.S_SOLD):
         above, priced = above_of(ev.get("at") or {})
         where = {"above": above, "priced": priced}
     return {**got, "low": round(low, 3), "high": round(high, 3), "steps": steps, "measured": bool(measured),
-            "from": "own" if has else "prior", "pairs": ev["pairs"], "short": ev["short"], "reset": round(ev["reset"], 2),
-            **where}
+            "from": "own" if has else "prior", "pairs": ev["pairs"], "reset": round(ev["reset"], 2), **where}
 
 
 def priors_of(evs, classes):
     by_sub = collections.defaultdict(list)
     for k, ev in evs.items():
-        if ev["seen"]:
-            by_sub[subclass_of(classes, k)].append(ev["units"] * ev["events"] / ev["seen"])
+        if ev["hours"]:
+            by_sub[subclass_of(classes, k)].append(DAY_HOURS * ev["units"] * ev["events"] / ev["hours"])
     return {sub: round(max(PRIOR_LEAST, ad.median(v)), 4) for sub, v in by_sub.items()}
 
 
@@ -347,8 +301,8 @@ def fees_of(side, read=None):
             "kind": kind, "from": came, "read": came["cut"] == came["deposit"] == "game"}
 
 
-def undercuts_of(parts, edges, now, classes):
-    fit = fit_sales({k: [(t, p) for t, p, _ in v] for k, v in parts.items()}, edges, None, now, ad.S_UNDER, classes)
+def undercuts_of(parts, edge, now, classes):
+    fit = fit_sales({k: [(t, p) for t, p, _ in v] for k, v in parts.items()}, edge, None, now, ad.S_UNDER, classes)
     evs = {k: evidence(v, now, fit, ad.S_UNDER) for k, v in parts.items()}
     priors = priors_of(evs, classes)
     pairs = max((ev["pairs"] for ev in evs.values()), default=0)
@@ -364,7 +318,7 @@ def undercuts_of(parts, edges, now, classes):
 KAPPA_GRID = [0.0] + [math.log(2) / 10 ** (e / 10) for e in range(0, 31)]
 
 
-def state_samples(levels, parts, edges):
+def state_samples(levels):
     import bisect
     from counting import state_answer
     times = [t for t, _, _ in levels]
@@ -381,31 +335,13 @@ def state_samples(levels, parts, edges):
         if j + 1 < len(levels):
             later, price = levels[j + 1][0], levels[j + 1][1]
             moves.append((later, state, dev, (later - t) / ad.HOUR, math.log(price / levels[j][1])))
-    unders = []
-    if states:
-        rates = collections.defaultdict(lambda: [0.0, 0.0])
-        for _, p, _ in parts:
-            if p[ad.S_HOURS] > 0:
-                r = rates[ad.gap_bin(p[ad.S_HOURS], edges)]
-                r[0] += p[ad.S_UNDER]
-                r[1] += p[ad.S_HOURS]
-        starts = [s for s, _, _ in states]
-        for t, p, _ in parts:
-            if p[ad.S_HOURS] <= 0:
-                continue
-            i = bisect.bisect_right(starts, t - p[ad.S_HOURS] * ad.HOUR) - 1
-            if i >= 0:
-                units, hours = rates[ad.gap_bin(p[ad.S_HOURS], edges)]
-                unders.append((t, states[i][1], p[ad.S_UNDER], units / hours * p[ad.S_HOURS]))
-    return moves, unders
+    return moves
 
 
-def state_moves(moves, unders, least):
+def state_moves(moves, least):
     import numpy as np
     out = {}
     names = [name for _, name in ad.STATES]
-    total = sum(u for _, _, u, _ in unders), sum(e for _, _, _, e in unders)
-    usual = total[0] / total[1] if total[1] else None
     grid = np.array(KAPPA_GRID)[:, None]
     for name in names:
         ms = np.array([(dev, hours, move) for _, st, dev, hours, move in moves if st == name]).reshape(-1, 3)
@@ -413,12 +349,7 @@ def state_moves(moves, unders, least):
         if len(ms) >= least:
             gone = ms[:, 0] * (1 - np.exp(-grid * ms[:, 1]))
             kappa = float(KAPPA_GRID[int(np.argmin(np.abs(ms[:, 2] + gone).sum(axis=1)))])
-        us = [(u, e) for _, st, u, e in unders if st == name]
-        seen = sum(e for _, e in us)
-        under = 1.0
-        if len(us) >= least and seen > 0 and usual:
-            under = sum(u for u, _ in us) / seen / usual
-        out[name] = {"kappa": round(kappa, 6), "under": round(under, 4), "n": len(ms), "pairs": len(us)}
+        out[name] = {"kappa": round(kappa, 6), "n": len(ms)}
     return out
 
 
@@ -445,8 +376,105 @@ def inputs_of(house, files):
     return hashlib.blake2b(repr(parts).encode("utf-8"), digest_size=16).hexdigest()
 
 
-def market(house, model, files, breaks):
-    from counting import state_answer, steps_of
+
+DAY_ROWS = "marketdays"
+DAY_ROWS_MARK = 1
+DAY_ROWS_PARTS = ("mark", "before", "day", "model", "breaks", "pool")
+
+
+def _print(value):
+    return hashlib.blake2b(repr(value).encode("utf-8"), digest_size=16).hexdigest()
+
+
+def _bytes_print(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.blake2b(f.read(), digest_size=16).hexdigest()
+    except OSError:
+        return None
+
+
+class DayRows:
+
+    def __init__(self, house, model, breaks, before):
+        self.house, self.folder = house, os.path.join(house.folder, DAY_ROWS)
+        self.model, self.breaks = model, breaks
+        pool = house.pool or ({}, None)
+        self.fixed = {"mark": DAY_ROWS_MARK, "model": _print(sorted((model or {}).get("q", {}).items(), key=str)),
+                      "breaks": _print(sorted(breaks.items())), "pool": _print([sorted(pool[0].items()), pool[1]])}
+        self.before = _bytes_print(before) if before else None
+        self.redone = collections.Counter()
+        self.read = 0
+
+    def path(self, day):
+        return os.path.join(self.folder, f"{day}.json.gz")
+
+    def day(self, day, path, states):
+        rests = {**self.fixed, "before": self.before, "day": _bytes_print(path)}
+        kept = self._load(day)
+        if kept and all(kept.get("rests", {}).get(p) == rests[p] for p in DAY_ROWS_PARTS):
+            self.read += 1
+            self.before = _print(kept["rests"])
+            return kept["head"], [(k, rows, last, tuple(end) if end else None) for k, rows, last, end in kept["items"]]
+        if kept:
+            self.redone[next(p for p in DAY_ROWS_PARTS if kept.get("rests", {}).get(p) != rests[p])] += 1
+        else:
+            self.redone["unreadable" if os.path.exists(self.path(day)) else "none kept"] += 1
+        head, items = self._work(path, states)
+        if head and self.house.keep:
+            os.makedirs(self.folder, exist_ok=True)
+            store.write_bytes(self.path(day), gzip.compress(jsontext.dumps(
+                {"rests": rests, "head": head, "items": [[k, rows, last, list(end) if end else None]
+                                                         for k, rows, last, end in items]}).encode("utf-8"), 6))
+        self.before = _print(rests) if head else None
+        return head, items
+
+    def _load(self, day):
+        try:
+            with gzip.open(self.path(day), "rt", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError, EOFError):
+            return None
+
+    def _work(self, path, states):
+        head, lines = ad.read_day(path, self.house.pool)
+        if not head:
+            return None, []
+        times = [s["t"] for s in head["scans"]]
+        items = []
+        for k, v in lines.items():
+            rows = v.get("o") or []
+            if not rows:
+                continue
+            q, floor = ad.noise_of(self.model, k)
+            pts = ad.points([(times[r[ad.R_SCAN]], r) for r in rows], floor)
+            got, last = ad.run_filter(pts, q, self.breaks.get(k.split(":")[0], ()), states.get(k))
+            out = []
+            for r, s, (t, _, _) in zip(rows, got, pts):
+                reset = ad.is_reset(r, s["z"])
+                out.append([t, math.exp(s["level"]) if s["level"] is not None else None, reset,
+                            r[ad.R_PRICE] is not None, r[ad.R_UNITS], r[ad.R_LOW],
+                            max(r[ad.R_NOISE] or 0.0, floor) if r[ad.R_PRICE] else None, ad.sales_of(r) or None])
+            items.append((k, out, rows[-1], tuple(last) if last else None))
+        return head, items
+
+    def done(self, use):
+        keep = {f"{d}.json.gz" for d in use}
+        try:
+            for name in os.listdir(self.folder):
+                if name.endswith(".json.gz") and name not in keep:
+                    os.remove(os.path.join(self.folder, name))
+        except OSError:
+            pass
+        if self.redone:
+            from serverlog import log_note
+            why = ", ".join(f"{n} by {p}" for p, n in self.redone.most_common())
+            log_note(f"the auction house {self.house.key}: the Market's rows of {sum(self.redone.values())} days worked "
+                     f"out from the day files ({why}), {self.read} read as kept")
+
+
+def market(house, model, files, breaks, provisional=False):
+    from counting import state_answer, state_run, steps_of
     import gamedata
     now = clock_of(files) or time.time()
     since = now - VOLUME_DAYS * ad.DAY
@@ -460,60 +488,53 @@ def market(house, model, files, breaks):
     acc = collections.defaultdict(lambda: {"levels": [], "units": 0, "priced": 0, "last": None, "listed": None, "parts": [],
                                            "noise": None})
     heads, scans, longest, bands = [], [], None, ad.BAND_LEAST
+    kept = DayRows(house, model, breaks, files[earlier[-1]] if earlier else None)
     for day in use:
-        head, lines = ad.read_day(files[day], house.pool)
+        head, items = kept.day(day, files[day], states)
         if not head:
             continue
-        times = [s["t"] for s in head["scans"]]
         heads.append(head)
         scans.extend((s["t"], s["id"]) for s in head["scans"] if s["t"] >= since)
         longest = head.get("longest") or longest
         bands = next((s["bands"] for s in reversed(head["scans"]) if s.get("bands")), bands)
-        for k, v in lines.items():
-            rows = v.get("o") or []
-            if not rows:
-                continue
-            q, floor = ad.noise_of(model, k)
-            pts = ad.points([(times[r[ad.R_SCAN]], r) for r in rows], floor)
-            got, last = ad.run_filter(pts, q, breaks.get(k.split(":")[0], ()), states.get(k))
-            if last:
-                states[k] = last
+        for k, rows, last_r, end in items:
+            if end:
+                states[k] = end
             a = acc[k]
-            for r, s, (t, _, _) in zip(rows, got, pts):
+            for t, level, reset, priced, units, low, noise, part in rows:
                 if t < since:
                     continue
-                if s["level"] is not None:
-                    a["levels"].append((t, math.exp(s["level"]), ad.is_reset(r, s["z"])))
-                a["priced"] += r[ad.R_PRICE] is not None
-                a["units"] += r[ad.R_UNITS]
-                a["last"] = (t, r)
-                if r[ad.R_LOW] is not None:
-                    a["listed"] = (t, r[ad.R_LOW])
-                if r[ad.R_PRICE]:
-                    a["noise"] = max(r[ad.R_NOISE] or 0.0, floor)
-                p = ad.sales_of(r)
-                if p:
-                    a["parts"].append((t, p, ad.is_reset(r, s["z"])))
-        del lines
+                if level is not None:
+                    a["levels"].append((t, level, reset))
+                a["priced"] += priced
+                a["units"] += units
+                if low is not None:
+                    a["listed"] = (t, low)
+                if noise is not None:
+                    a["noise"] = noise
+                if part:
+                    a["parts"].append((t, part, reset))
+            if rows and rows[-1][0] >= since:
+                a["last"] = (rows[-1][0], last_r)
+        del items
+    kept.done(use)
     scans.sort()
     newest = scans[-1][0] if scans else None
     classes = gamedata.item_classes()
     import backtest
-    scored = ((backtest.load(house.folder) or {}).get("scored") or {}).get("sales")
-    fit = fit_sales({k: [(t, p) for t, p, _ in a["parts"]] for k, a in acc.items()}, ad.gap_edges(bands, longest), scored,
-                    now, classes=classes)
+    tested = backtest.load(house.folder) or {}
+    scored = (tested.get("scored") or {}).get("sales") if tested.get("marks") == backtest.marks() else None
+    edge = ad.seeing_edge(bands)
+    fit = fit_sales({k: [(t, p) for t, p, _ in a["parts"]] for k, a in acc.items()}, edge, scored, now, classes=classes)
     evs = {k: evidence(a["parts"], now, fit) for k, a in acc.items()}
     priors = priors_of(evs, classes)
-    under, under_of = undercuts_of({k: a["parts"] for k, a in acc.items()}, ad.gap_edges(bands, longest), now, classes)
-    moves, unders = [], []
+    under, under_of = undercuts_of({k: a["parts"] for k, a in acc.items()}, edge, now, classes)
+    moves = []
     for a in acc.values():
-        m, u = state_samples(a["levels"], a["parts"], ad.gap_edges(bands, longest))
-        moves += m
-        unders += u
-    moved = state_moves(moves, unders, backtest.N_LEAST)
-    del moves, unders
+        moves += state_samples(a["levels"])
+    moved = state_moves(moves, backtest.N_LEAST)
+    del moves
     pairs = max((ev["pairs"] for ev in evs.values()), default=0)
-    house_short = max((ev["short"] for ev in evs.values()), default=0)
     items = []
     for k, a in acc.items():
         ident = k.split(":")[0]
@@ -533,8 +554,10 @@ def market(house, model, files, breaks):
                                                      max(0.0, (newest or now) - states[k][0]) / ad.HOUR, ad.kind_of(k, classes))
             row["price"] = {"price": round(price, 2), "low": round(lo, 2), "high": round(hi, 2),
                             "steps": steps_of(price, lo, hi, a["priced"], measured), "measured": measured}
-            row["state"] = state_answer([{"t": t, "level": lv, "reset": rs} for t, lv, rs in a["levels"]], price,
-                                        newest or now, lo, hi)
+            seen = [{"t": t, "level": lv, "reset": rs} for t, lv, rs in a["levels"]]
+            row["state"] = state_answer(seen, price, newest or now, lo, hi)
+            if row["state"]["state"]:
+                row["state"].update(state_run(seen, row["state"], newest or now, longest or GUIDE_HOURS * ad.HOUR))
         row["sales"] = sales_figure(evs[k], priors.get(sub, PRIOR_LEAST), pairs, fit, ad.kind_of(k, classes))
         row["under"] = under_of(k)
         vendor = gamedata.item_sell_price(int(ident)) if ident.isdigit() else None
@@ -542,9 +565,9 @@ def market(house, model, files, breaks):
         row["vendorPays"] = vendor
         items.append(row)
     out = {"made": now, "rests": inputs_of(house, files), "mark": MARK, "newest": newest, "newestId": scans[-1][1] if scans else None, "scans": len(scans),
-           "pairs": pairs, "short": house_short, "days": VOLUME_DAYS,
+           "pairs": pairs, "edge": round(edge, 4), "days": VOLUME_DAYS,
            "rules": house_rules(heads, longest), "priors": priors, "sales": fit, "under": under, "moved": moved,
-           "items": items}
+           "items": items, **({"provisional": True} if provisional else {})}
     if house.keep:
         os.makedirs(house.folder, exist_ok=True)
         store.save_json(os.path.join(house.folder, MARKET), out, indent=None)
@@ -572,7 +595,7 @@ def due(house, files=None):
     if not whole:
         return False
     got = load(house.folder)
-    if not got or got.get("newestId") != whole[-1]["id"] or got.get("mark") != MARK or \
+    if not got or got.get("provisional") or got.get("newestId") != whole[-1]["id"] or got.get("mark") != MARK or \
             ad.load_model(house.folder).get("mark") != ad.MODEL_MARK:
         return True
     return got.get("rests") != inputs_of(house, ad.day_files(house.folder) if files is None else files)
@@ -593,10 +616,10 @@ def spread(a, b):
     return out
 
 
-def heat(scans, pairs):
+def heat(scans, pairs, edge):
     sold = [[0.0, 0.0, 0] for _ in range(168)]
     for t, p in pairs:
-        if p[ad.S_HOURS] * ad.HOUR > GAP_FULL or p[ad.S_HOURS] <= 0:
+        if not seeing(p, edge):
             continue
         cover = spread(t - p[ad.S_HOURS] * ad.HOUR, t)
         total = sum(cover.values())
@@ -622,7 +645,8 @@ def heat(scans, pairs):
 def by_day(parts, prior, fit, kind=None):
     days = collections.defaultdict(list)
     for part in parts:
-        days[day_of(part[0])].append(part)
+        if seeing(part[1], (fit or {}).get("edge")):
+            days[day_of(part[0])].append(part)
     out = []
     for day in sorted(days):
         noon = time.mktime(time.strptime(day, "%Y-%m-%d")) + 12 * ad.HOUR
@@ -644,4 +668,4 @@ def item_sales(rows, states, prior, house_pairs, now, scans, fit=None, kind=None
               "expired": p[ad.S_EXPIRED], "cancelled": p[ad.S_CANCELLED], "reset": reset,
               "share": round(p[ad.S_SOLD] / p[ad.S_UNITS], 3) if p[ad.S_UNITS] else None} for t, p, reset in parts]
     return {"figure": sales_figure(ev, prior, house_pairs, fit, kind), "pairs": table, "days": by_day(parts, prior, fit, kind),
-            "heat": heat(scans, pairs), "newest": parts[-1][0] if parts else None, "prior": prior}
+            "heat": heat(scans, pairs, (fit or {}).get("edge")), "newest": parts[-1][0] if parts else None, "prior": prior}

@@ -545,3 +545,9 @@ def set_zone_tables(hub):
 
 def continents():
     return sorted({m["instance"] for m in MAPS.values() if m.get("type") == 2 and m.get("instance") is not None})
+
+
+def instance_name(instance):
+    named = [m for m in MAPS.values() if m.get("instance") == instance and m.get("type") in (2, 3) and m.get("name")]
+    named.sort(key=lambda m: m["type"])
+    return named[0]["name"] if named else None

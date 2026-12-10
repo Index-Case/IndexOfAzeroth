@@ -1241,7 +1241,6 @@ def load_drops(path=DROPS):
             "ceiling": {int(k): v for k, v in (d.get("ceiling") or {}).items()}}
 
 
-AH_CUT = 0.05
 WORLD_DROP_WEIGHT = 0.5
 RARE_DROP = 0.05
 ITEM_SHARE_MOST = 0.5
@@ -1268,18 +1267,23 @@ def flat_drops(tables):
     return flat
 
 
-def item_price(item, drops, prices):
+def guide_cut():
+    import auctionmarket
+    return auctionmarket.fees_of(None)["cut"]
+
+
+def item_price(item, drops, prices, cut):
     vendor = drops["vendor"].get(item, 0)
     if item in drops["bound"] or not prices.get(item):
         return vendor, vendor
-    house = min(prices[item], drops["ceiling"].get(item, math.inf)) * (1 - AH_CUT)
+    house = min(prices[item], drops["ceiling"].get(item, math.inf)) * (1 - cut)
     return max(vendor, house), vendor + WORLD_DROP_WEIGHT * max(0.0, house - vendor)
 
 
-def loot_parts(items, drops, prices, coin=0.0):
+def loot_parts(items, drops, prices, cut, coin=0.0):
     parts, rare = {}, set()
     for item, (own, ref) in items.items():
-        alone, shared = item_price(item, drops, prices)
+        alone, shared = item_price(item, drops, prices, cut)
         parts[item] = own * alone + ref * shared
         if own + ref < RARE_DROP:
             rare.add(item)
@@ -1289,9 +1293,9 @@ def loot_parts(items, drops, prices, coin=0.0):
     return parts
 
 
-def ah_worths(drops, prices, coins=None):
+def ah_worths(drops, prices, coins=None, *, cut):
     flat = flat_drops(drops["tables"])
-    worth = lambda key, coin=0.0: sum(loot_parts(flat(key), drops, prices, coin).values())
+    worth = lambda key, coin=0.0: sum(loot_parts(flat(key), drops, prices, cut, coin).values())
     return {mob: (worth(loot, (coins or {}).get(mob, 0.0)) if loot else None, worth(skin) if skin else 0.0)
             for mob, (loot, skin) in drops["mobs"].items()}
 
@@ -1584,6 +1588,7 @@ class WorldLayers:
         self.drops = load_drops()
         self.mobs = with_skins(self.mobs, self.drops)
         self.ah_prices = lambda: (None, {})
+        self.ah_cut = guide_cut
         self.ah_kept = None
         self.vendor_kept = None
         self.item_table = item_table
@@ -1602,15 +1607,16 @@ class WorldLayers:
 
     def ah_book(self):
         stamp, prices = self.ah_prices()
+        stamp = (stamp, self.ah_cut())
         got = self.ah_kept
         if got is None or got[0] != stamp:
-            got = self.ah_kept = (stamp, ah_worths(self.drops, prices, self.coins()))
+            got = self.ah_kept = (stamp, ah_worths(self.drops, prices, self.coins(), cut=stamp[1]))
         return got
 
     def vendor_book(self):
         got = self.vendor_kept
         if got is None or got[0] is not self.drops:
-            got = self.vendor_kept = (self.drops, ah_worths(self.drops, {}, self.coins()))
+            got = self.vendor_kept = (self.drops, ah_worths(self.drops, {}, self.coins(), cut=None))
         return got[1]
 
     def coins(self):

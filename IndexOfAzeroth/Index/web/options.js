@@ -3,6 +3,7 @@
 
 const optionWords = typeof module === "object" ? require("./words.js") : { word, wordCount, wordsOf };
 const CHARACTER_WORDS = optionWords.wordsOf("page.options.character");
+const GROUP_SHOWS = ["names", "trails", "blood", "fights", "corpses", "pins", "lines"];
 const OPTIONS = [
   { id: "map", name: optionWords.word("page.options.map.name"), icon: "inv_misc_map_01", settings: [
     { id: "lighting", kind: "toggle", name: optionWords.word("page.options.map.lighting"), key: "cc.relief", start: true,
@@ -94,6 +95,17 @@ const OPTIONS = [
       choices: [{ value: "turning", name: optionWords.word("page.options.top-bar.key-names.turning") },
         { value: "fixed", name: optionWords.word("page.options.top-bar.key-names.fixed") }] },
   ] },
+  { id: "auction", name: optionWords.word("page.options.auction.name"), icon: "inv_misc_coin_02", settings: [
+    { id: "serverprices", kind: "toggle", name: optionWords.word("page.options.auction.server-prices"), key: "cc.serverPrices",
+      start: true, text: optionWords.word("page.options.auction.server-prices.text") },
+    { id: "sessionhours", kind: "slider", name: optionWords.word("page.options.auction.session-hours"), key: "cc.sessionHours",
+      start: 1, min: 0.5, max: 8, step: 0.5, format: (v) => optionWords.wordCount("page.counting.professions.session.hours", v),
+      text: optionWords.word("page.options.auction.session-hours.text") },
+  ] },
+  { id: "group", name: optionWords.word("page.options.group.name"), icon: "inv_misc_groupneedmore", panel: true,
+    settings: GROUP_SHOWS.map((what) => ({ id: `group${what}`, kind: "choice", name: optionWords.word(`page.options.group.${what}`),
+      key: `cc.groupShow.${what}`, start: "all", text: optionWords.word(`page.options.group.${what}.text`),
+      choices: ["all", "group", "none"].map((value) => ({ value, name: optionWords.word(`page.options.group.shows.${value}`) })) })) },
   { id: "performance", name: optionWords.word("page.options.performance.name"), icon: "spell_nature_timestop", settings: [
     { id: "dragquality", kind: "toggle", name: optionWords.word("page.options.performance.drag-quality"), key: "cc.dragquality",
       start: true, text: optionWords.word("page.options.performance.drag-quality.text") },
@@ -214,8 +226,8 @@ class OptionsWindow {
     const e = this.esc, cat = this.list.find((c) => c.id === this.cat);
     const cats = this.list.map((c) => `<button class="key small opt-cat" data-opt-cat="${e(c.id)}" aria-pressed="${c.id === cat.id}">`
       + `<img src="/icon/${e(c.icon)}.jpg" alt="">${e(c.name)}</button>`).join("");
-    const body = cat.panel ? `<div class="opt-panel">${this.hooks[cat.id]?.panel?.() ?? ""}</div>`
-      : cat.settings.filter((s) => this.shown(s)).map((s) => this.row(s)).join("");
+    const body = (cat.panel ? `<div class="opt-panel">${this.hooks[cat.id]?.panel?.() ?? ""}</div>` : "")
+      + cat.settings.filter((s) => this.shown(s)).map((s) => this.row(s)).join("");
     const say = optionWords.word;
     this.put(this.box, `<div class="rd-bar opt-bar"><span class="rd-title">${e(say("page.options.window.title"))}</span><span class="rd-keys">`
       + `<button class="key small square x-mark" data-opt-close="1" title="${e(say("page.options.window.close.tip"))}">&times;</button></span></div>`

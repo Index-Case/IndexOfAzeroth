@@ -115,7 +115,8 @@ def party_gone_after(stats, now):
 
 
 CHARACTER_EXTRAS = ("run", "guide", "group", "quests", "epic", "questlog", "loaded", "equipped", "rolls", "auras",
-                    "watched", "queue", "legacyPoints", "director", "loopStops", "camps", "sides")
+                    "watched", "queue", "legacyPoints", "director", "loopStops", "camps", "sides", "roster", "sheet")
+ROSTER_GONE = 150.0
 
 
 def game_epic_report(hub, report):
@@ -138,7 +139,9 @@ class Reading:
         self.recipes = Pages()
         self.questlog = Pages()
         self.explored = Pages()
+        self.sheet = Pages()
         self.group_seen = 0.0
+        self.roster_seen = 0.0
         self.new_character()
         self.worn = None, 0
         self.read()
@@ -433,6 +436,49 @@ def take_guide(hub, r, data):
 def take_group(hub, r, data):
     r.group_seen = time.time()
     keep_extra(hub, r, "group", data)
+
+
+@handles("roster")
+def take_roster(hub, r, data):
+    r.roster_seen = time.time()
+    keep_extra(hub, r, "roster", data)
+
+
+@handles("groupanswer")
+def take_group_answer(hub, r, data):
+    sync = getattr(hub, "groupsync", None)
+    if sync is not None:
+        sync.game_answer(data)
+
+
+SHEET_TALENTS_MOST, SHEET_STATS_MOST = 300, 400
+BIG, STAT_MOST = 2 ** 31, 2 ** 53
+
+
+def sheet_of_entries(entries):
+    gear, talents, stats = {}, [], []
+    for e in entries:
+        if e[0] == "gear" and 1 <= e[1] <= 19:
+            g = {}
+            if 0 < e[2] <= BIG:
+                g["enchant"] = e[2]
+            gems = [x for x in e[3] if 0 < x <= BIG][:4]
+            if gems:
+                g["gems"] = gems
+            if g:
+                gear[e[1]] = g
+        elif e[0] == "talent" and e[1] <= BIG:
+            talents.append([e[1], min(e[2], 10)])
+        elif e[0] == "stat" and e[1] <= BIG and (isinstance(e[2], str) or e[2] <= STAT_MOST):
+            stats.append([e[1], e[2][:64] if isinstance(e[2], str) else e[2]])
+    return {"gear": gear, "talents": talents[:SHEET_TALENTS_MOST], "stats": stats[:SHEET_STATS_MOST]}
+
+
+@handles("sheet")
+def take_sheet(hub, r, data):
+    pages = r.sheet.add((hub.characters.current, data["gen"]), data["page"], data["pages"], data["entries"])
+    if pages is not None:
+        keep_extra(hub, r, "sheet", sheet_of_entries([e for page in pages for e in page]))
 
 
 @handles("quests")
@@ -871,6 +917,8 @@ def strip_loop(hub):
                 trails_saved = time.time()
             if hub.extra.get("group") and time.time() - r.group_seen > party_gone_after(stats, time.time()):
                 r.extra["group"] = None
+            if hub.extra.get("roster") and time.time() - r.roster_seen > ROSTER_GONE:
+                r.extra["roster"] = None
             if r.state or r.status:
                 hub.characters.update(r.state, r.status, live=True)
             if r.state or r.status or r.bars or r.extra or message != last_message:

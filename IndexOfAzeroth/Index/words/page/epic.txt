@@ -52,6 +52,8 @@ game.closed = You closed {name} in game, so the page closed the epic too. Its pl
 ready = The plan for {name} is ready for the addon. Type /reload in game to load the epic's guide
 newer = A new plan is ready. Any /reload loads the new plan
 newer.why = A new plan is ready. {why}. Any /reload loads the new plan
+newer.group = follows the group's newer plan
+newer.group.made = plans for the members of your game group who said yes
 
 step.noun = step
 step.first = the first step

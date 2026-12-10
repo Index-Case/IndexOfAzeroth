@@ -5,7 +5,7 @@ local ROLES = { TANK = 1, HEALER = 2, DAMAGER = 3 }
 local FLAG_DEAD, FLAG_GHOST, FLAG_OFFLINE, FLAG_FAR, FLAG_LEADER, FLAG_COMBAT = 1, 2, 4, 8, 16, 32
 local FLAG_ME = 64
 
-local Plain, Call = ns.Plain, ns.Call
+local Plain, Call, PlainText = ns.Plain, ns.Call, ns.PlainText
 
 function ns.GroupUnits()
   local units = {}
@@ -91,6 +91,25 @@ function ns.EncodeGroup()
       if away and away[shown[k]] then bits = bits + 2 ^ (k - 1) end
     end
     w:u16(bits)
+  end
+  return w.bytes
+end
+
+local ROSTER_FRAME, ROSTER_MOST = 53, 40
+ns.ROSTER_FRAME = ROSTER_FRAME
+
+function ns.EncodeRoster()
+  local w = ns.NewWriter()
+  w:u8(ROSTER_FRAME)
+  local found = {}
+  for _, unit in ipairs(ns.GroupUnits()) do
+    local realm, low = (PlainText(Call(UnitGUID, unit)) or ""):match("^Player%-(%d+)%-(%x%x%x%x%x%x%x%x)$")
+    if realm and #found < ROSTER_MOST then found[#found + 1] = { tonumber(realm), tonumber(low, 16) } end
+  end
+  w:u8(#found)
+  for _, g in ipairs(found) do
+    w:u24(g[1])
+    ns.WriteU32(w, g[2])
   end
   return w.bytes
 end

@@ -5,7 +5,8 @@ local Word = ns.Word
 local DEFAULTS = {
   general = { button = true, mapPaste = true, warningSound = true, chatTab = true, accept = true, handIn = true, flights = true,
               rewardMark = true, sellPrice = false, minimap = true, minimapAngle = 225,
-              auctionPrice = false },
+              auctionPrice = false,
+              feedAuctionator = true },
   card = { foldInCombat = true, along = true, did = true, drift = true, nextZones = true, classQuest = true },
   world = { sparkles = false },
   polaroid = { on = true },
@@ -101,7 +102,7 @@ local TREE = {
   { name = Word("game.options.window.targets"), pages = { { key = "nameplates", name = Word("game.options.window.targets.nameplates") },
     { key = "targetkey", name = Word("game.options.window.targets.target-key") } } },
 }
-local W, H, TREE_W, ROW_H, HEAD_H = 560, 620, 140, 22, 34
+local W, H, TREE_W, ROW_H, HEAD_H = 560, 668, 140, 22, 34
 local PAGE_W = W - TREE_W - 30
 local CONTROL_X = 172
 local VALUE_W = 34
@@ -246,12 +247,13 @@ BUILD.general = function(p, ui)
   Add(-174, "warningSound", Word("game.options.general.warning-sound"), Word("game.options.general.warning-sound.help"))
   Add(-222, "chatTab", Word("game.options.general.chat-tab"), Word("game.options.general.chat-tab.help"))
   Add(-270, "auctionPrice", Word("game.options.general.auction-price"), Word("game.options.general.auction-price.help"))
-  Heading(p, ui, Word("game.options.general.guides"), Word("game.options.general.guides.help"), -310)
-  Add(-362, "accept", Word("game.options.general.accept"), Word("game.options.general.accept.help"))
-  Add(-410, "handIn", Word("game.options.general.hand-in"), Word("game.options.general.hand-in.help"))
-  Add(-446, "flights", Word("game.options.general.flights"), Word("game.options.general.flights.help"))
-  Add(-482, "rewardMark", Word("game.options.general.reward-mark"), Word("game.options.general.reward-mark.help"))
-  local priceRow = Add(-518, "sellPrice", Word("game.options.general.sell-price"), Word("game.options.general.sell-price.help"), 22)
+  Add(-306, "feedAuctionator", Word("game.options.general.feed-auctionator"), Word("game.options.general.feed-auctionator.help"))
+  Heading(p, ui, Word("game.options.general.guides"), Word("game.options.general.guides.help"), -358)
+  Add(-410, "accept", Word("game.options.general.accept"), Word("game.options.general.accept.help"))
+  Add(-458, "handIn", Word("game.options.general.hand-in"), Word("game.options.general.hand-in.help"))
+  Add(-494, "flights", Word("game.options.general.flights"), Word("game.options.general.flights.help"))
+  Add(-530, "rewardMark", Word("game.options.general.reward-mark"), Word("game.options.general.reward-mark.help"))
+  local priceRow = Add(-566, "sellPrice", Word("game.options.general.sell-price"), Word("game.options.general.sell-price.help"), 22)
   ns.optionsPriceRow = priceRow
   return function()
     for _, show in ipairs(shows) do show() end

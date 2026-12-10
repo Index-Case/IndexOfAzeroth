@@ -33,14 +33,18 @@ function edgeSpot(aspect, random = Math.random) {
 const round = (v, places) => Math.round(v * 10 ** places) / 10 ** places;
 
 class Blood {
-  constructor({ layer, doc, picture, kept = () => null, keep = () => {}, drawn = () => {}, aspect = () => 16 / 9,
-                random = Math.random, now = () => Date.now() }) {
-    Object.assign(this, { layer, doc, kept, keep, drawn, aspect, random, now });
+  constructor({ layer = null, doc, picture, kept = () => null, keep = () => {}, drawn = () => {}, aspect = () => 16 / 9,
+                random = Math.random, now = () => Date.now(), from = null, most = BLOOD.TRAIL_MOST }) {
+    Object.assign(this, { layer, doc: doc ?? from?.doc, kept, keep, drawn, aspect, random, now, most });
     Object.assign(this, { phase: undefined, health: null, owed: 0, mended: 0, fought: false, lastAlive: null, screen: [], trail: [],
                           savedAt: 0 });
     this.look = { screen: true, map: true, pool: true, screenShare: 1, mapShare: 1 };
+    if (from) {
+      [this.pics, this.outline] = [from.pics, from.outline];
+      return;
+    }
     this.pics = new Map();
-    const names = [...BLOOD_BANDS.flatMap((b) => Array.from({ length: BLOOD_EACH }, (_, k) => [`${b.name}_${k + 1}`, b.yards])),
+    const names =[...BLOOD_BANDS.flatMap((b) => Array.from({ length: BLOOD_EACH }, (_, k) => [`${b.name}_${k + 1}`, b.yards])),
                    [BLOOD_POOL.name, BLOOD_POOL.yards]];
     for (const [name, yards] of names) {
       const img = picture(`${BLOOD_DIR}${name}.png`);
@@ -119,7 +123,7 @@ class Blood {
     this.mended -= n;
     for (; n > 0 && this.screen.length; n--) {
       const s = this.screen.pop();
-      this.layer.lastElementChild.remove();
+      this.layer?.lastElementChild.remove();
       const k = this.trail.findLastIndex((t) => t.pic === s.pic && t.rot === s.rot);
       if (k >= 0) this.trail.splice(k, 1);
       gone = true;
@@ -130,7 +134,7 @@ class Blood {
 
   drop({ pic, rot, inst, n, w, floor = null }) {
     this.trail.push({ pic, rot, inst, n: round(n, 2), w: round(w, 2), floor });
-    if (this.trail.length > BLOOD.TRAIL_MOST) this.trail.shift();
+    if (this.trail.length > this.most) this.trail.shift();
   }
 
   died(at) {
@@ -145,18 +149,20 @@ class Blood {
   show(s) {
     const yards = this.pics.get(s.pic)?.yards;
     if (!yards) return;
-    const el = this.doc.createElement("img");
-    el.className = "blood-spot";
-    el.alt = "";
-    el.draggable = false;
-    el.src = `${BLOOD_DIR}${s.pic}.png`;
-    Object.assign(el.style, { left: `${(s.x * 100).toFixed(2)}%`, top: `${(s.y * 100).toFixed(2)}%`,
-      width: `${(BLOOD.UNIT * yards * 100).toFixed(2)}vmin`, transform: `translate(-50%, -50%) rotate(${s.rot}rad)` });
-    this.layer.appendChild(el);
+    if (this.layer) {
+      const el = this.doc.createElement("img");
+      el.className = "blood-spot";
+      el.alt = "";
+      el.draggable = false;
+      el.src = `${BLOOD_DIR}${s.pic}.png`;
+      Object.assign(el.style, { left: `${(s.x * 100).toFixed(2)}%`, top: `${(s.y * 100).toFixed(2)}%`,
+        width: `${(BLOOD.UNIT * yards * 100).toFixed(2)}vmin`, transform: `translate(-50%, -50%) rotate(${s.rot}rad)` });
+      this.layer.appendChild(el);
+    }
     this.screen.push(s);
     if (this.screen.length > BLOOD.MOST) {
       this.screen.shift();
-      this.layer.firstElementChild.remove();
+      this.layer?.firstElementChild.remove();
     }
     this.layScreen();
   }
@@ -164,11 +170,12 @@ class Blood {
   clearScreen() {
     this.screen = [];
     this.mended = 0;
-    this.layer.replaceChildren();
+    this.layer?.replaceChildren();
     this.layScreen();
   }
 
   layScreen() {
+    if (!this.layer) return;
     this.layer.hidden = !this.look.screen || !this.screen.length;
     this.layer.style.opacity = this.look.screenShare < 1 ? String(this.look.screenShare) : "";
   }
@@ -191,9 +198,12 @@ class Blood {
     return this.over();
   }
 
-  paint(g, { project, turn = 0, map = null, dpr = 1, width = Infinity, height = Infinity }) {
+  paint(g, { project, turn = 0, map = null, dpr = 1, width = Infinity, height = Infinity, others = [] }) {
     const { map: trailOn, pool: poolOn, mapShare } = this.look;
-    const trail = this.trail.filter((s) => (s.pic === BLOOD_POOL.name ? poolOn : trailOn));
+    const trail = [this, ...others.map((o) => o.blood)].flatMap((b, k) => {
+      const o = others[k - 1] || { map: true, pool: true };
+      return b.trail.filter((s) => (s.pic === BLOOD_POOL.name ? poolOn && o.pool : trailOn && o.map));
+    });
     if (!trail.length) return 0;
     const perYard = new Map();
     const stain = this.stainFor(g), to = stain ? stain.getContext("2d") : g;

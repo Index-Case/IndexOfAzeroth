@@ -251,7 +251,8 @@ function cgoColumns(d) {
     if (r.unit == null && cgoTooFew(r)) return cgMuted(cgoW("cell.few"), cgoW(r.from === "unknown" ? "cell.few.unknown.tip" : "cell.few.tip"));
     if (r.unit == null) return r.from === "unknown" ? cgMuted(cgoW("cell.unknown"), cgoW("cell.unknown.tip")) : cgMuted(cgoW("cell.none"), cgoW("cell.none.tip"));
     const tip = r.from !== "vendor" ? null : cgoTooFew(r) ? "cell.vendor.few.tip" : "cell.vendor.tip";
-    return `${ckGold(Math.round(r.unit))}${tip ? ` <small class="muted" title="${esc(cgoW(tip))}">${esc(cgoW("cell.vendor"))}</small>` : ""}`;
+    const spike = r.why ? ` <small class="muted" title="${esc(cgoW(`cell.${r.why}.tip`, { ago: r.since ? ckAgeText(now - r.since) : "" }))}">${esc(cgoW(`cell.${r.why}`))}</small>` : "";
+    return `${ckGold(Math.round(r.unit))}${tip ? ` <small class="muted" title="${esc(cgoW(tip))}">${esc(cgoW("cell.vendor"))}</small>` : ""}${spike}`;
   };
   const where = (r) => {
     const at = cgoReadAt(d, r.who, r.where);

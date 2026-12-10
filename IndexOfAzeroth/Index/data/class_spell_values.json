@@ -9410,15 +9410,6 @@
      "why": "The level 40 Mark of the Wild rank is on the list of ranks to train."
     },
     {
-     "name": "Lacerate",
-     "rank": 1,
-     "level": 42,
-     "spec": "Feral Combat",
-     "value": "core",
-     "kind": "spec",
-     "why": "Lacerate is a stacking bear bleed and one of the primary sources of tank damage and threat."
-    },
-    {
      "name": "Barkskin",
      "rank": 1,
      "level": 44,
@@ -9486,6 +9477,15 @@
      "value": "core",
      "kind": "spec",
      "why": "Primal Bite is the bear's best button and its main rage spender, and tanking feels great once you have it."
+    },
+    {
+     "id": 1328617,
+     "name": "Lacerate",
+     "short": "Lacerate",
+     "spec": "Feral Combat",
+     "value": "core",
+     "kind": "spec",
+     "why": "Lacerate is a stacking bear bleed and one of the primary sources of tank damage and threat."
     },
     {
      "id": 17002,

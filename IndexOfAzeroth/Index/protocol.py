@@ -243,6 +243,51 @@ LEDGER = 50
 OWNED = 51
 OWNED_SIDES = {1: "Alliance", 2: "Horde"}
 PRICES = 52
+ROSTER = 53
+ROSTER_MOST = 40
+
+
+def parse_roster(data):
+    r = Reader(data)
+    n = r.take("<B")
+    if n > ROSTER_MOST:
+        raise StripError(f"a roster of {n} members")
+    return {"guids": [f"Player-{r.u24()}-{r.take('<I'):08X}" for _ in range(n)]}
+
+
+SHEET = 54
+SHEET_GEAR, SHEET_TALENT, SHEET_NUMBER, SHEET_WORDS = 1, 2, 3, 4
+GROUP_ANSWER = 55
+PLAN_ID_MOST = 24
+
+
+def parse_group_answer(data):
+    r = Reader(data)
+    n, yes = r.take("<BB")
+    plan = r.str()
+    if not plan or len(plan) > PLAN_ID_MOST or not plan.isascii() or not all(ch.isalnum() or ch == "-" for ch in plan):
+        raise StripError("a plan id of other characters or length")
+    return {"n": n, "yes": yes == 1, "plan": plan}
+
+
+def parse_sheet(data):
+    r = Reader(data)
+    gen, page, pages, n = r.take("<B"), r.take("<B"), r.take("<B"), r.take("<B")
+    entries = []
+    for _ in range(n):
+        kind = r.take("<B")
+        if kind == SHEET_GEAR:
+            slot, enchant = r.take("<B"), r.var()
+            entries.append(("gear", slot, enchant, [r.var() for _ in range(r.take("<B"))]))
+        elif kind == SHEET_TALENT:
+            entries.append(("talent", r.var(), r.take("<B")))
+        elif kind == SHEET_NUMBER:
+            entries.append(("stat", r.var(), r.var()))
+        elif kind == SHEET_WORDS:
+            entries.append(("stat", r.var(), r.str()))
+        else:
+            raise StripError(f"a sheet entry of kind {kind}")
+    return {"gen": gen, "page": page, "pages": pages, "entries": entries}
 
 
 def parse_refused(data):
@@ -503,6 +548,12 @@ def parse_frame(data):
         return "owned", parse_owned(data[1:])
     if kind == PRICES:
         return "prices", parse_prices(data[1:])
+    if kind == ROSTER:
+        return "roster", parse_roster(data[1:])
+    if kind == SHEET:
+        return "sheet", parse_sheet(data[1:])
+    if kind == GROUP_ANSWER:
+        return "groupanswer", parse_group_answer(data[1:])
     if kind in ADDED_FRAMES:
         return added_frame(kind, data)
     raise StripError(f"unknown frame type {kind}")
@@ -654,7 +705,7 @@ def parse_kill_xp(data):
     return out
 
 
-EPIC_STATES = ("todo", "done", "wait", "blocked", "parked", "skipped")
+EPIC_STATES = ("todo", "done", "wait", "blocked", "parked", "skipped", "held")
 EPIC_EVENTS = {1: "done", 2: "blocked", 3: "notOffered", 4: "parked", 5: "unparked", 6: "offered", 7: "skipped"}
 EPIC_UNPARKING = 1 << 23
 
@@ -1115,6 +1166,8 @@ def parse_character(data):
     for _ in range(r.take("<B")):
         out["professions"].append({"name": r.str(), "rank": r.take("<H"), "max": r.take("<H")})
     out["guid"] = r.str() if r.at < len(r.data) else ""
+    if r.at < len(r.data):
+        out["guild"] = r.str()
     return out
 
 
@@ -1273,7 +1326,7 @@ def parse_payload(data):
             state["health"] = None if health == HEALTH_UNKNOWN else health
         elif section == 5:
             acts, busy = r.take("<B"), r.take("<B")
-            state["act"] = {"acts": acts, "busy": bool(busy & 1), "vendor": bool(busy & 2)}
+            state["act"] = {"acts": acts, "busy": bool(busy & 1), "vendor": bool(busy & 2), "afk": bool(busy & 4)}
         elif section == 6:
             most, life, before, passed = r.u24(), r.u24(), r.take("<H"), r.take("<B")
             listed = [{"kind": HIT_KINDS.get(kind), "amount": amount or None}

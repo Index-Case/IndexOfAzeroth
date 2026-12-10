@@ -340,9 +340,10 @@ function ns.Collect()
 
   s.acts, s.busy = idle.acts, fighting and Busy() or false
   s.vendor = MerchantFrame and MerchantFrame.IsShown and MerchantFrame:IsShown() and true or false
+  s.afk = Plain(Call(UnitIsAFK, "player")) and true or false
   w:u8(5)
   w:u8(s.acts)
-  w:u8((s.busy and 1 or 0) + (s.vendor and 2 or 0))
+  w:u8((s.busy and 1 or 0) + (s.vendor and 2 or 0) + (s.afk and 4 or 0))
 
   hits.first, hits.n = 1, 0
   local now = GetTime()

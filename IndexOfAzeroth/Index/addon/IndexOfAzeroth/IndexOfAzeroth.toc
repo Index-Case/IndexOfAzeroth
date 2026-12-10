@@ -3,7 +3,7 @@
 ## Title: The Index of Azeroth
 ## Notes: Dungeon journal and guide arrow, and the feed for the local web page (a pixel strip in the top left corner).
 ## Author: IndexCase
-## Version: 0.1.20-alpha
+## Version: 0.1.21-alpha
 ## SavedVariables: IndexOfAzerothDB
 ## SavedVariablesPerCharacter: IndexOfAzerothCharDB
 ## IconTexture: Interface\AddOns\IndexOfAzeroth\Media\icon
@@ -28,6 +28,7 @@ Entrances.lua
 DungeonData.lua
 Dungeon.lua
 Group.lua
+Sheet.lua
 Pending.lua
 MeterDetail.lua
 Shared.lua
@@ -45,10 +46,13 @@ Lfg.lua
 Card.lua
 Director.lua
 Drawer.lua
+GroupChat.lua
+GroupPanel.lua
 Targets.lua
 Compass.lua
 Button.lua
 Auction.lua
+AuctionatorFeed.lua
 Ledger.lua
 LedgerTrades.lua
 Trade.lua

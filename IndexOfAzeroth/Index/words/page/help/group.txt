@@ -1,0 +1,15 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+title = Group
+intro.p1 = Group lists everyone logged in to the group server and draws each of them on the map. The group server is set in the Options window under Group server.
+map = On the map
+map.li1 = Each member shows as a small arrow in the class colour with the name and level beside it. Busy and Away members show fainter.
+map.li2 = Where members crowd or the map is zoomed out, some names are left out. Members of the game group always keep their names.
+map.li3 = A member inside a dungeon shows at the dungeon's entrance.
+map.li4 = A click on a member's arrow opens the member's inspect sheet.
+list = The member list
+list.li1 = Members of the game group come first, each with the current step of the plan and the count on it, like "Hardly: 4 of 10 Hardened Shell".
+list.li2 = The locate key moves the map to the member. A click on the row opens the inspect sheet.
+list.li3 = A member of the other faction shows without a place, unless the group server allows both factions.
+list.li4 = The lines at the foot say who came online and who went offline. The Options window turns them off under Group server.

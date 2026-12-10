@@ -53,6 +53,7 @@
     </div>
   </nav>
   <div class="end-keys">
+    <button class="key" data-drawer="group" aria-pressed="false" style="--icon:url(/icon/inv_misc_groupneedmore.jpg)"></button>
     <button class="key" id="btn-video" aria-pressed="false" title="Watch a YouTube, Twitch or Kick video or stream in a window of its own (V)" style="--icon:url(/icon/spell_nature_farsight.jpg)"><span class="hotkey">V</span>Video</button>
     <button class="key" data-drawer="link" aria-pressed="false" title="Status shows the link to the game, the addons and the data, and whether each of the three is current" style="--icon:url(/icon/trade_engineering.jpg)">Status<span class="key-news" hidden>!</span><span class="key-realign realign-spin" id="key-realign" hidden></span><span class="key-blink" aria-hidden="true"></span></button>
   </div>
@@ -182,6 +183,7 @@
   <section class="journal meter" id="meter" aria-label="Damage meter" hidden></section>
   <section class="journal counting" id="counting" aria-label="Auction House" hidden></section>
   <section class="journal financials" id="financials" aria-label="Financials" hidden></section>
+  <section class="journal gsheet" id="group-sheet" aria-label="Inspect" hidden></section>
   <section class="reader" id="reader" aria-label="Patch notes" hidden></section>
   <section class="reader timeline" id="timeline" aria-label="Your road to 60" hidden></section>
   <section class="reader talents" id="talents" aria-label="Talents" hidden></section>
@@ -331,6 +333,7 @@
 <script src="countingitem.js"></script>
 <script src="countingmarket.js"></script>
 <script src="countingcraft.js"></script>
+<script src="countingprofs.js"></script>
 <script src="countingodds.js"></script>
 <script src="countingrecord.js"></script>
 <script src="countingpicture.js"></script>
@@ -355,5 +358,10 @@
 <script src="news.js"></script>
 <script src="video.js"></script>
 <script src="shares.js"></script>
+<script src="group.js"></script>
+<script src="groupmap.js"></script>
+<script src="grouppins.js"></script>
+<script src="groupasks.js"></script>
+<script src="groupsheet.js"></script>
 </body>
 </html>

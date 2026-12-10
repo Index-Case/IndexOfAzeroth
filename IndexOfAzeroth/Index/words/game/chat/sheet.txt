@@ -1,0 +1,14 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: guild, count, stats, listed, talents, slots
+
+name = the inspect sheet
+
+guild = Your guild is {guild}.
+no-guild = You are in no guild.
+
+afk.yes = The game has you marked as away.
+afk.no = The game has you marked as here.
+
+group = The add-on sends the GUIDs of {count} members of your game group.
+
+sheet = The inspect sheet holds {stats} of the {listed} statistics the game lists, {talents} talent nodes and {slots} slots with an enchant or a gem.

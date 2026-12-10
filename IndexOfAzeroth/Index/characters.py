@@ -72,6 +72,11 @@ def realm_region(realm):
     return regions.pop() if len(regions) == 1 else None
 
 
+def realm_cluster(realm):
+    numbers = {w[2:] for w in re.split(r"[\s_\-]+", realm or "") if _REGION_WORD.fullmatch(w) and w[2:]}
+    return numbers.pop() if len(numbers) == 1 else None
+
+
 def realm_label(realm):
     region, kind = realm_region(realm), realm_type(realm)
     return f"{region} {kind}" if region and kind else (realm or "")
@@ -225,6 +230,7 @@ class Characters:
         self.version = 0
         self.frame = None
         self.starting_taxi = lambda race, faction, class_id: set()
+        self.flight_maps = lambda taxi=None: set()
         self.leveled = None
         self.fresh = set()
         self.moved = 0
@@ -271,7 +277,8 @@ class Characters:
                 self.moved += 1
             self.held = False
             record.update(name=ch["name"], surname=ch.get("surname", ""), realm=ch.get("realm", ""), race=ch.get("race", ""),
-                          professions=ch.get("professions", []), **({"guid": ch["guid"]} if ch.get("guid") else {}))
+                          professions=ch.get("professions", []), **({"guid": ch["guid"]} if ch.get("guid") else {}),
+                          **({"guild": ch["guild"]} if "guild" in ch else {}))
             self.version += 1
             if changed or renamed:
                 self.save()
@@ -679,11 +686,16 @@ class Characters:
             c = self.data["chars"].get(self.current, {}) if self.current else {}
             taxi, race, faction, class_id = copy.deepcopy(c.get("taxi")), c.get("race"), c.get("faction"), c.get("classId")
         starts = self.starting_taxi(race, faction, class_id) if race else set()
-        if not starts:
-            return taxi
+        if not taxi and not starts:
+            return None
+        seen = sorted(self.flight_maps(taxi)) if taxi else []
         taxi = dict(taxi or {})
-        taxi["ids"] = sorted(set(taxi.get("ids") or ()) | starts)
+        taxi["ids"], taxi["seen"] = sorted(set(taxi.get("ids") or ()) | starts), seen
         return taxi
+
+    def flights_unseen(self, maps):
+        seen = set((self.known_taxi() or {}).get("seen") or ())
+        return sorted((set(maps) & self.flight_maps()) - seen)
 
     def update(self, state, status, live, now=None):
         now = now or time.time()

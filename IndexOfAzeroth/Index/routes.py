@@ -257,6 +257,13 @@ class Routes:
         return {n["id"] for n in self.data.get("flights", {}).get("nodes", ())
                 if n["id"] in ids or (name_hash(n["name"]) in hashes and n.get("side") in (None, side))}
 
+    def flight_maps(self, taxi=None):
+        nodes = self.data.get("flights", {}).get("nodes", ())
+        if taxi is None:
+            return {n["map"] for n in nodes}
+        ids, hashes = set(taxi.get("ids") or ()), set(taxi.get("hashes") or ())
+        return {n["map"] for n in nodes if n["id"] in ids or name_hash(n["name"]) in hashes}
+
     def inn(self, bind):
         return next((i for i in self.data.get("inns", ()) if bound_at(i, bind)), None)
 

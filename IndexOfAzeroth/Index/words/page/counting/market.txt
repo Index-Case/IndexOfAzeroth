@@ -1,17 +1,18 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: ago, n, short, span, name, coins, profit, low, high, state, change, units
+# placeholders: ago, n, hours, span, name, coins, profit, low, high, state, change, units
 
 title = Market
 latest = the last 30 days, last scan {ago}
 latest.older = the last 30 days, from the scan {ago} ago
 loading = The Index is reading the market.
 summarising = The Index is still working out the market of this auction house from your scans. The figures appear when the market is worked out.
+provisional = The prices include the newest scan. The price ranges still rest on the market model from before it, while the Index works the model out again. The ranges update by themselves when the Index is done.
 none = The Index has no market figures for this auction house yet. Market figures are worked out after each full scan.
 none.flavour = A goblin accountant is still sorting the auction house into piles. He refuses to be rushed, and charges extra for being watched.
 
-estimate = Sales per day are an estimate from your scans. The Index compares each full scan with the full scan before it and judges which auctions sold. The figure is given as what two full scans a day apart would judge sold. An auction that is gone in the second scan may have sold, expired or been cancelled by the seller, and scans rarely show the seller's name. Every sales figure has a 90% range, measured on the past scans of this auction house.
-fast = Sales of items that sell fast come out too low. An auction posted and bought between two scans never shows in either scan.
-pairs = These figures rest on {n} pairs of full scans, {short} of them no more than 12 hours apart.
+estimate = Sales per day are an estimate from your scans. The Index compares each full scan with the full scan before it and judges which auctions sold. Only two full scans close together count: so close that no auction seen in the first scan could have run out before the second. Two scans further apart can't tell a sale from an auction that ran out, so they count for nothing. The figure is the units sold per hour in those pairs of scans, times 24. An auction that is gone in the second scan may have sold or been taken back by the seller, and scans rarely show the seller's name. Every sales figure has a 90% range, measured on the past scans of this auction house.
+fast = Sales per day can read high or low. A seller who takes auctions back and posts them again at another price can read as sales. An auction posted and bought between two scans never shows in either scan, so items that sell fast can read low.
+pairs = These figures rest on {n} pairs of full scans no more than {hours} hours apart. Scans further apart can't tell a sale from an auction that ran out, so they are left out.
 pairs.none = No two full scans of this auction house follow each other yet, so no item has a sales figure. A second full scan starts a figure for each item.
 
 rules = Auction house rules
@@ -71,7 +72,7 @@ col.change.tip = The market price now against the average of the last 30 days.
 col.listed = Quantity
 col.listed.tip = The units listed in the last scan. Hover over a figure to see the average over the last 30 days.
 col.sold = Sold per day
-col.sold.tip = The units sold per day, as two full scans a day apart would judge them. The figure is an estimate from your scans. The 90% range is measured on the past scans of this auction house.
+col.sold.tip = The units sold per day: the units sold per hour in pairs of full scans close together, times 24. The figure is an estimate from your scans and can read high where sellers take auctions back and post them again. The 90% range is measured on the past scans of this auction house.
 col.supply = Days to sell the lowest-priced stock
 col.supply.tip = How many days the units at the lowest price would last at the estimated sales per day.
 col.auctions = Auctions
@@ -83,7 +84,7 @@ cell.listed.tip = {n} on average over the last 30 days
 cell.thin = Too few auctions to price
 cell.thin.tip = This item had fewer than 3 auctions in every scan of the last 30 days.
 cell.sold.prior = Category median
-cell.sold.prior.tip = No two full scans in a row listed this item yet, so this figure is the median sales per day of items of the same type, with a wide range.
+cell.sold.prior.tip = No two full scans close together listed this item yet, so this figure is the median sales per day of items of the same type, with a wide range.
 cell.sold.none = No pair of scans yet
 cell.sold.none.tip = There are not enough pairs of scans yet for sales per day. Two full scans of this auction house start this figure, however far apart the two scans are.
 cell.sold.reset = {units} units sold in a possible reset are left out of this figure.

@@ -365,7 +365,8 @@ end
 
 function A.ToDo(g, H, i)
   local st = g.state[i]
-  return st == ns.GUIDE.TODO or (st == ns.GUIDE.WAIT and H.Takes(g.steps[i], st, g.base[i]) and true or false)
+  return st == ns.GUIDE.TODO or st == ns.GUIDE.HELD
+    or (st == ns.GUIDE.WAIT and H.Takes(g.steps[i], st, g.base[i]) and true or false)
 end
 
 function A.Pick(s) A.chosen, A.focus = s and A.Key(s) or nil, nil end

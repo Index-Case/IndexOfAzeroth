@@ -4,9 +4,9 @@
 const CTH_REFRESH_MS = 30000;
 const CTH_COUNT_MS = 3000;
 const CTH_TABS = [["scans", "inv_misc_spyglass_03"], ["market", "inv_misc_coin_02"], ["item", "inv_misc_bag_08"], ["buy", "inv_misc_coin_01"],
-  ["sell", "inv_misc_coin_03"], ["auctions", "inv_scroll_03"], ["record", "inv_misc_note_01"], ["goods", "inv_box_01"],
-  ["craft", "trade_blacksmithing"], ["odds", "spell_holy_sealofwisdom"]];
-const CTH_BUILT = ["scans", "market", "item", "buy", "sell", "craft", "auctions", "record", "goods", "odds"];
+  ["sell", "inv_misc_coin_03"], ["profs", "trade_blacksmithing"], ["auctions", "inv_scroll_03"], ["record", "inv_misc_note_01"],
+  ["goods", "inv_box_01"], ["odds", "spell_holy_sealofwisdom"]];
+const CTH_BUILT = ["scans", "market", "item", "buy", "sell", "profs", "auctions", "record", "goods", "odds"];
 const CTH_SCAN_VIEWS = ["diagram", "chart", "table"];
 const CTH_LANE = 20, CTH_LANE_GAP = 4, CTH_TICK_SHORT = 9;
 const CTH_STRIP = 14;
@@ -46,10 +46,12 @@ function cthScans(d = cth.data, view = cthView(d)) {
   const all = (d?.scans || []).map((s, i, list) => ({ ...s, gap: i ? s.t - list[i - 1].t : null }));
   return { all, shown: all.filter((s) => s.t >= view.from && s.t <= view.to) };
 }
-const cthBy = (s) => s.by || ctsW("lane.none");
+const cthBy = (s) => (s.served ? ctsW("served") : s.by || ctsW("lane.none"));
+const cthServed = (s) => (s.served ? " cth-served" : "");
 function cthCard(s, now) {
-  const lines = [ctsW("tick", { when: pvWhen(s.t) }), ctsW("tick.by", { name: cthBy(s) }), ctsW(s.whole ? "tick.whole" : "tick.partial"),
-    ctsW("tick.auctions", { auctions: num(s.auctions) })];
+  const lines = s.served ? [ctsW("served"), pvWhen(s.t), ctsW("tick.auctions", { auctions: num(s.auctions) }), ctsW("served.tip")]
+    : [ctsW("tick", { when: pvWhen(s.t) }), ctsW("tick.by", { name: cthBy(s) }), ctsW(s.whole ? "tick.whole" : "tick.partial"),
+      ctsW("tick.auctions", { auctions: num(s.auctions) })];
   return ckCard({ value: lines.join("\n"), t: s.t }, now);
 }
 
@@ -138,7 +140,7 @@ function cthTimelineSvg(all, shown, view, w, now) {
     const y = laneY(i);
     const mine = shown.filter((s) => cthBy(s) === name);
     for (const s of mine) drawn.add(s.whole ? "tick" : "tick-short");
-    const ticks = mine.map((s) => `<g class="cth-tick ck-s${series[name]}" title="${esc(cthCard(s, now))}">
+    const ticks = mine.map((s) => `<g class="cth-tick ck-s${series[name]}${cthServed(s)}" title="${esc(cthCard(s, now))}">
       <rect class="cth-tick-hit" x="${(+x(s.t) - 3).toFixed(1)}" y="${y}" width="7" height="${CTH_LANE}"/><line x1="${x(s.t)}" x2="${x(s.t)}"
       y1="${y + (s.whole ? 1 : CTH_TICK_SHORT)}" y2="${y + CTH_LANE - 1}"/></g>`).join("");
     return `<text class="tc-lane-name" x="-6" y="${y + CTH_LANE / 2 + 3.5}">${esc(name)}</text>${ticks}`;
@@ -190,6 +192,7 @@ function cthChartSvg(all, shown, view, w, now) {
 
 function cthScanColumns(now) {
   const by = (s) => {
+    if (s.served) return `<span title="${esc(ctsW("served.tip"))}">${esc(ctsW("served"))}</span>`;
     if (!s.by) return `<span class="muted" title="${esc(ctsW("by.none.tip"))}">${esc(ctsW("by.none"))}</span>`;
     const told = s.from === "record" ? ` <small class="cth-told" title="${esc(ctsW("by.record.tip"))}">${esc(ctsW("by.record"))}</small>` : "";
     return `${esc(s.by)}${told}`;
@@ -207,7 +210,7 @@ function cthScanColumns(now) {
     { key: "kind", label: ctsW("kind"), value: (s) => (s.whole ? 1 : 0), cell: kind },
     { key: "auctions", label: ctsW("auctions"), num: true, value: (s) => s.auctions, cell: (s) => num(s.auctions) },
     { key: "items", label: ctsW("items"), tip: ctsW("items.tip"), num: true, value: (s) => s.items, cell: items },
-    { key: "read", label: ctsW("read"), num: true, value: (s) => s.seconds ?? null, cell: (s) => (s.seconds == null ? "" : esc(duration(s.seconds))) },
+    { key: "read", label: ctsW("read"), num: true, value: (s) => s.seconds ?? null, cell: (s) => (s.served || s.seconds == null ? "" : esc(duration(s.seconds))) },
     { key: "gap", label: ctsW("gap"), tip: ctsW("gap.tip"), num: true, value: (s) => s.gap, cell: gap },
   ];
 }
@@ -216,7 +219,8 @@ function cthScansHtml(all, shown) {
   const view = ckViewOf("cth-scans", CTH_SCAN_VIEWS);
   let body;
   if (!all.length) body = `<p class="cth-empty">${esc(cthW("empty"))}</p><p class="muted cth-flavour">${esc(cthW("empty.flavour"))}</p>`;
-  else if (view === "table") body = ckTable({ id: "cth-scans", columns: cthScanColumns(cth.data.now), rows: shown, sort: { key: "when", down: true } });
+  else if (view === "table") body = ckTable({ id: "cth-scans", columns: cthScanColumns(cth.data.now), rows: shown, sort: { key: "when", down: true },
+    row: (s) => (s.served ? 'class="cth-served"' : "") });
   else body = `<div class="cth-box"><div class="ck-drag cth-plot" id="cth-plot" data-view="${view}"><div class="ck-pick" hidden></div></div></div>`;
   return ckPanelHtml({ id: "cth-scans", icon: CTH_TABS[0][1], title: ctsW("title"), views: all.length ? CTH_SCAN_VIEWS : [], view, body });
 }
@@ -243,7 +247,7 @@ function renderCounting() {
   else {
     const { all, shown } = cthScans(d);
     const panel = !CTH_BUILT.includes(cth.tab) ? `<p class="muted cth-not-built">${esc(cthW("not-built", { panel: cthW(`tab.${cth.tab}`) }))}</p>`
-      : cth.tab === "item" ? ctiPanelHtml() : cth.tab === "market" ? ctmPanelHtml() : cth.tab === "craft" ? ccrPanelHtml()
+      : cth.tab === "item" ? ctiPanelHtml() : cth.tab === "market" ? ctmPanelHtml() : cth.tab === "profs" ? `${cpfPanelHtml()}${ccrPanelHtml()}`
       : cth.tab === "auctions" ? cyaPanelHtml() : cth.tab === "goods" ? cgoPanelHtml() : cth.tab === "odds" ? ctoPanelHtml()
       : cth.tab === "record" ? crtPanelHtml()
       : cth.tab === "buy" || cth.tab === "sell" ? ctpPanelHtml(cth.tab) : cthScansHtml(all, shown);
@@ -257,7 +261,7 @@ function renderCounting() {
   cthDraw();
   if (cth.tab === "item") ctiDraw();
   if (cth.tab === "market") ctmDraw();
-  if (cth.tab === "craft") ccrDraw();
+  if (cth.tab === "profs") ccrDraw();
   if (cth.tab === "auctions" || cth.tab === "goods") cgDraw();
   if (cth.tab === "odds") ctoDraw();
   if (cth.tab === "record") crtDraw();
@@ -320,7 +324,7 @@ $("counting").addEventListener("click", (e) => {
   }
   if (ckSwitchClick(e) || ckSortClick(e)) return renderCounting();
   if (b?.dataset.cthRecalc) return recalculate();
-  if (ctiClick(e) || ctmClick(e) || ccrClick(e) || cgClick(e) || crtClick(e) || ctpClick(e)) return;
+  if (ctiClick(e) || ctmClick(e) || cpfClick(e) || ccrClick(e) || cgClick(e) || crtClick(e) || ctpClick(e)) return;
   if (b?.dataset.cthTab) {
     cth.tab = b.dataset.cthTab;
     return renderCounting();
@@ -361,7 +365,7 @@ addEventListener("resize", () => {
   cthDraw();
   if (cth.tab === "item") ctiDraw();
   if (cth.tab === "market") ctmDraw();
-  if (cth.tab === "craft") ccrDraw();
+  if (cth.tab === "profs") ccrDraw();
   if (cth.tab === "auctions" || cth.tab === "goods") cgDraw();
   if (cth.tab === "odds") ctoDraw();
   if (cth.tab === "record") crtDraw();

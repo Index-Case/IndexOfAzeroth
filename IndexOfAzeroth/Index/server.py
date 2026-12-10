@@ -14,6 +14,7 @@ from addons import AddonManager, AddonState
 from dungeons import share_stars
 import storedonly
 import game
+import pricesclient
 from clientrunner import ClientRunner
 from pending import Pending, addon_folder
 from meterfile import MeterFile
@@ -31,7 +32,7 @@ import questplan
 import storewriter
 from serverlog import ASK_WAIT, log_error, log_note, log_threads, start_thread, watch_answers
 from planning import (QuestPicks, covered_points, ground_sides, indoor_points, dress_epic, ends_finder, epic_context, plan_epic, reward_finder,
-                      plan_ways, reckon_levels, shared_ground_finder, shared_route_finder, shared_way_finder, spells_building,
+                      plan_ways, group_levels, shared_ground_finder, shared_route_finder, shared_way_finder, spells_building,
                       table_spawns, unknown_giver, warm_paths, resume_stretches, stretch_end, go_on)
 from strip import strip_loop
 from npcs import warm_npcs
@@ -111,6 +112,8 @@ JOBS = {
     "NPC book": SERVING,
     "developer's additions": SERVING,
     "auction scans saved": SERVING,
+    "prices service": SERVING,
+    "group server": SERVING,
     "level ups saved": SERVING,
     "talent ranks saved": SERVING,
     "money record saved": SERVING,
@@ -162,7 +165,7 @@ class StartClock:
 
     def line(self):
         said = ", ".join(f"{part} {secs:.1f} s" for part, secs in self.parts)
-        return f"the server's start: {self.at - self.begun:.1f} s ({said})"
+        return f"the Index's start: {self.at - self.begun:.1f} s ({said})"
 
 
 def main():
@@ -196,7 +199,7 @@ def main():
         raise SystemExit(f"The Index of Azeroth can't have port {args.port}: {e}")
     clock.mark("the port")
 
-    workers.room_for("the server's start", say=log_note)
+    workers.room_for("the Index's start", say=log_note)
     clock.mark("memory")
     game.keep_lead()
     log_threads()
@@ -249,6 +252,9 @@ def main():
             hub.dev.started(hub, log_error, pipeline=pipeline)
         clock.mark("the developer's parts")
         later("auction scans saved", hub.auction.watch_saved, (wtf_or_none, log_error))
+        if game.writes_game():
+            later("prices service", pricesclient.watch, (hub, hub.prices))
+        later("group server", hub.groupserver.run)
         later("money record saved", hub.ledger.watch_saved, (wtf_or_none, log_error))
         later("level ups saved", hub.levelreports.watch_saved, (wtf_or_none, log_error),
                   {"shots_dir": screenshots_or_none})
@@ -297,15 +303,17 @@ def main():
         share_nodes(hub)
         share_prices(hub)
         clock.mark("the addon's lists")
-        hub.watch = EpicWatch(hub.shared, lambda key, anchor, parked, kept, indoors=None:
+        hub.watch = EpicWatch(hub.shared, lambda key, anchor, parked, kept, indoors=None, others=():
                               (lambda e: None if e and e.get("waiting") else e)(plan_epic(hub, key, anchor, parked,
-                                                                                         kept=kept, indoors=indoors)),
+                                                                                         kept=kept, indoors=indoors,
+                                                                                         others=others)),
                               lambda key, epic, at, **how: dress_epic(hub, key, epic, at, **how),
                               lambda mode: shared_way_finder(hub, mode), lambda: epic_context(hub), log_error,
                               lambda mode: shared_route_finder(hub, mode), answers=hub.offers, unknown=unknown_giver,
                               rewards=QuestPicks(hub),
                               nexts=NextZones(hub),
-                              reckon=lambda steps: reckon_levels(hub, steps),
+                              reckon=lambda steps, others=(): group_levels(hub, steps, others=others),
+                              group=hub.groupsync.owned, hand_out=hub.groupsync.hand_out,
                               ways=lambda start=None, indoors=None: plan_ways(hub, start=start, indoors=indoors),
                               stretch_end=lambda plan, here: stretch_end(hub, plan, here),
                               go_on=lambda key, mode, ask, before: start_thread("plan stretches", go_on,

@@ -3,6 +3,7 @@ import time
 
 import auctiondays as ad
 import auctionmarket as am
+import craftmoney
 from auction import in_house
 
 SOLD, COMMODITY, ITEM, BIDDER = 1, 2, 4, 8
@@ -19,17 +20,17 @@ def owned_record(pages, old):
 
 
 
-def unit_price(a, rows=()):
+def unit_price(a, rows=(), post=None):
     if not a["buy"]:
         return None
     if a["flags"] & COMMODITY:
         return a["buy"]
     if a["flags"] & ITEM or a["q"] == 1:
         return a["buy"] / a["q"]
-    for r in rows:
-        if r[2] == a["q"] and r[3] == a["buy"]:
+    for count, buyout in ([(post.get("units"), post.get("buyout"))] if post else []) + [(r[2], r[3]) for r in rows]:
+        if count == a["q"] and buyout == a["buy"]:
             return a["buy"] / a["q"]
-        if r[2] == a["q"] and r[3] == a["buy"] * a["q"]:
+        if count == a["q"] and buyout == a["buy"] * a["q"]:
             return a["buy"]
     return None
 
@@ -108,10 +109,11 @@ def auctions(hub, house=None, now=None, which="all"):
     costs = trades.reposted(view)
     deposits = {r["auction"]: r.get("paid") if r.get("paid") is not None else r.get("deposit")
                 for r in view["auctions"] if r.get("auction")}
+    posts = {r["auction"]: r for r in view["auctions"] if r.get("auction") and r.get("posted") is not None}
     listed = {k: hub.auction.item_of(k, key)["listed"] for k in keys}
     infos = hub.auction.infos(keys)
     out["listed"] = max((v[0] for v in listed.values() if v), default=None)
-    units = {a["id"]: unit_price(a, (listed[a["key"]] or (0, []))[1]) for _, a, _, _ in mine}
+    units = {a["id"]: unit_price(a, (listed[a["key"]] or (0, []))[1], posts.get(a["id"])) for _, a, _, _ in mine}
     by_key = {}
     for who, a, at, seen in mine:
         by_key.setdefault(a["key"], []).append((who, a, at, seen))
@@ -175,15 +177,18 @@ def on_auction(rec, faction):
 
 def value_of(key, prices, vendor, bound=False):
     r = None if bound else prices.get(key)
-    p = (r or {}).get("price")
-    if p:
-        return {"unit": p["price"], "low": p["low"], "high": p["high"], "from": "market", "steps": p["steps"],
-                "scans": r.get("scans"), "seen": r.get("seen")}
+    w = craftmoney.market_worth(r) if r else None
+    if w:
+        p = r["price"]
+        return {"unit": round(w["sell"], 2), "low": round(p["low"] * w["scale"], 2), "high": round(p["high"] * w["scale"], 2),
+                "from": "market", "steps": p["steps"], "scans": r.get("scans"), "seen": r.get("seen"), "why": w["why"],
+                "since": w["since"]}
     v = vendor(key)
     if v:
-        return {"unit": v, "low": v, "high": v, "from": "vendor", "steps": None, "scans": None, "seen": None}
+        return {"unit": v, "low": v, "high": v, "from": "vendor", "steps": None, "scans": None, "seen": None, "why": None,
+                "since": None}
     return {"unit": None, "low": None, "high": None, "from": None if v == 0 else "unknown", "steps": None, "scans": None,
-            "seen": None}
+            "seen": None, "why": None, "since": None}
 
 
 def acted(hub, got, snap):

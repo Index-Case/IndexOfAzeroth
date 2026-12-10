@@ -662,12 +662,7 @@ local function TankLines()
   local at = "[@" .. unit .. "target,exists,nodead]"
   return "/target " .. at .. "\n/stopmacro " .. at .. "\n"
 end
-local function ClassColour(class)
-  local c = class and Call(C_ClassColor and C_ClassColor.GetClassColor, class)
-  if not c and class and type(RAID_CLASS_COLORS) == "table" then c = RAID_CLASS_COLORS[class] end
-  local r, g, b = c and Plain(c.r), c and Plain(c.g), c and Plain(c.b)
-  return (r and g and b) and { r, g, b, 1 } or C.ivory
-end
+local ClassColour = UI.ClassColour
 local tankList = nil
 local function PickTank(m)
   if type(IndexOfAzerothCharDB) ~= "table" then IndexOfAzerothCharDB = {} end

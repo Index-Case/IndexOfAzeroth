@@ -100,7 +100,7 @@ function ctmRulesHtml(d) {
 }
 
 function ctmNotesHtml(d) {
-  const pairs = d.pairs ? ctmW("pairs", { n: d.pairs, short: d.short }) : ctmW("pairs.none");
+  const pairs = d.pairs ? ctmW("pairs", { n: d.pairs, hours: d.edge }) : ctmW("pairs.none");
   return `<div class="ctm-notes"><p>${esc(ctmW("estimate"))}</p><p>${esc(ctmW("fast"))}</p><p class="muted">${esc(pairs)}</p></div>`;
 }
 
@@ -204,7 +204,8 @@ function ctmColumns(now, crafts = true, rate = true) {
 function ctmPanelHtml() {
   ctmLoad();
   const d = ctm.data;
-  const busy = d?.summarising ? `<p class="muted cti-note">${esc(ctmW("summarising"))}</p>` : "";
+  const busy = d?.made && d.provisional ? `<p class="muted cti-note">${esc(ctmW("provisional"))}</p>`
+    : d?.summarising ? `<p class="muted cti-note">${esc(ctmW("summarising"))}</p>` : "";
   let body, views = [], latest = "";
   if (!d) body = `<p class="muted">${esc(ctm.failed ? cthW("failed") : ctmW("loading"))}</p>`;
   else if (!d.made) body = `${busy}<p class="cth-empty">${esc(ctmW("none"))}</p><p class="muted cth-flavour">${esc(ctmW("none.flavour"))}</p>`;

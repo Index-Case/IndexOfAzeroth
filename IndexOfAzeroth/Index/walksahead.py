@@ -9,7 +9,7 @@ import carried
 import game
 import nav
 import workers
-from serverlog import log_error, log_note, start_thread
+from serverlog import log_error, log_note
 
 ENV = "DGG_WALKSAHEAD"
 LOOK = 5.0
@@ -88,21 +88,9 @@ def found(paths, to_hand, args, kwargs):
         return paths.find(*args, **kwargs)
 
 
-def end_with_server():
-    server = multiprocessing.parent_process()
-    if server is None:
-        return
-
-    def watch():
-        server.join()
-        os._exit(0)
-    start_thread("server gone", watch)
-
-
 def lane_process(conn):
     import storewriter
     import waystore
-    end_with_server()
     waystore.ROLE = "lane"
     workers._priority(workers.BELOW_NORMAL)
     nav.wm.serve_built()
@@ -151,10 +139,11 @@ def lane_process(conn):
     waystore.close_all()
 
 
-def start_process(conn):
-    process = multiprocessing.get_context("spawn").Process(target=lane_process, args=(conn,), name="walks ahead",
+def start_process(conn, target=lane_process):
+    process = multiprocessing.get_context("spawn").Process(target=target, args=(conn,), name="walks ahead",
                                                            daemon=True)
     process.start()
+    workers.end_with_me(process.sentinel)
     conn.close()
     return process
 

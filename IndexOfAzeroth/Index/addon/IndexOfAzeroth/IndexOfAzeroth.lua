@@ -174,6 +174,8 @@ local ENCODERS = {
   bars = function() return ns.NextBarsFrame() end,
   entrances = function() return ns.EncodeEntrances() end,
   group = function() return ns.EncodeGroup() end,
+  roster = function() return ns.EncodeRoster() end,
+  sheet = function() return ns.NextSheetFrame() end,
   run = function() return ns.EncodeRun() end,
   guide = function() return ns.EncodeGuide() end,
   quests = function(said) return ns.EncodeQuests(said) end,
@@ -234,7 +236,7 @@ local PAGES_RUNNING = 3
 local pagesRun = 0
 
 local CHANGED_ORDER = { "status", "director", "directortext", "queue", "quests", "loopstops", "sides", "refused", "xp", "watched", "kills", "run",
-                        "gathers", "equipped", "taxi", "character", "heights", "legacy", "camps", "bags" }
+                        "gathers", "equipped", "taxi", "character", "roster", "heights", "legacy", "camps", "bags" }
 local CHANGE_EVENTS = {
   QUEST_LOG_UPDATE = { "quests" }, QUEST_ACCEPTED = { "quests" },
   QUEST_REMOVED = { "quests" }, QUEST_TURNED_IN = { "quests", "status" },
@@ -242,8 +244,10 @@ local CHANGE_EVENTS = {
   PLAYER_MONEY = { "status" }, PLAYER_XP_UPDATE = { "status" }, PLAYER_LEVEL_UP = { "status", "character" },
   BAG_UPDATE_DELAYED = { "status" }, UPDATE_INVENTORY_DURABILITY = { "status" },
   PLAYER_EQUIPMENT_CHANGED = { "equipped" }, TAXIMAP_OPENED = { "taxi" }, SKILL_LINES_CHANGED = { "character" },
+  PLAYER_GUILD_UPDATE = { "character" }, GROUP_ROSTER_UPDATE = { "roster" },
 }
-local RESEND = { character = 5, addons = 15, taxi = 30, equipped = 30, legacy = 60 }
+local RESEND = { character = 5, addons = 15, taxi = 30, equipped = 30, legacy = 60, roster = 30 }
+local IDLE_KINDS = { "roster" }
 local SAME_KIND = { characterNow = "character", rollsNow = "rolls" }
 local changed, lastSent, sentAt = {}, {}, {}
 function ns.MarkChanged(kind) changed[kind] = true end
@@ -260,6 +264,16 @@ local function Sendable(what, bytes, part)
   return bytes
 end
 ns.StripSendable = Sendable
+local idleTried = {}
+for _, kind in ipairs(IDLE_KINDS) do idleTried[kind] = GetTime() end
+local function IdleDue(kind, times)
+  return GetTime() - math.max(sentAt[kind] or -math.huge, idleTried[kind] or -math.huge) >= RESEND[kind] * (times or 1)
+end
+local function IdleOverdue()
+  for _, kind in ipairs(IDLE_KINDS) do
+    if IdleDue(kind, 2) then return kind end
+  end
+end
 local function NextChanged()
   for _, kind in ipairs(CHANGED_ORDER) do
     if changed[kind] then
@@ -346,6 +360,11 @@ ns.OnTick(ticker, "the strip", nil, function(_, dt)
       what, ns.queueDirty = "queue", false
     elseif live and ns.epicDirty then
       what = "epic"
+    elseif live and not (ns.Auction and ns.Auction.Active()) and IdleOverdue() then
+      what = IdleOverdue()
+      idleTried[what] = GetTime()
+    elseif live and pagesRun < PAGES_RUNNING and not (ns.Auction and ns.Auction.Active()) and ns.SheetDue and ns.SheetDue() then
+      what, paged = "sheet", true
     elseif live and pagesRun < PAGES_RUNNING and ns.LedgerDue and ns.LedgerDue() then
       what, paged = "ledger", true
     elseif live and pagesRun < PAGES_RUNNING and ns.CompletedPending and ns.CompletedPending() then
@@ -422,6 +441,18 @@ ns.OnTick(ticker, "the strip", nil, function(_, dt)
     if live and ns.PricesWaiting and ns.PricesWaiting() and not (ns.Auction and ns.Auction.Active()) then
       local ok, bytes = pcall(ENCODERS.prices)
       if not ok then Report("prices", bytes) elseif bytes and ns.DrawStrip(bytes) then return end
+    end
+    local fastFree = not (waiting[1] and GetTime() >= waiting[1].at) and not (ns.Auction and ns.Auction.Active())
+    if live and fastFree and ns.SheetIdle and ns.SheetIdle() then
+      local ok, bytes = pcall(ENCODERS.sheet)
+      if not ok then Report("sheet", bytes) elseif bytes and ns.DrawStrip(bytes) then return end
+    end
+    for _, kind in ipairs(IDLE_KINDS) do
+      if live and fastFree and IdleDue(kind) then
+        idleTried[kind] = GetTime()
+        local ok, bytes = pcall(ENCODERS[kind])
+        if not ok then Report(kind, bytes) elseif bytes and Sendable(kind, bytes) and ns.DrawStrip(bytes) then return end
+      end
     end
   end
   if not live then return end

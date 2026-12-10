@@ -286,11 +286,14 @@ function zoneXp(z, me = app.state?.level) {
 }
 const xpTotal = (parts) => ZONE_COLOURS.reduce((sum, c) => sum + parts[c], 0);
 function zoneXpHtml(z, parts, top, perLevel = app.state?.xpMax) {
-  const line = (key, xp, fill) => perLevel ? word(`${key}.levels`, { ...fill, xp: num(xp), levels: (xp / perLevel).toFixed(1) })
+  const line = ([key, levels], xp, fill) => perLevel ? word(levels, { ...fill, xp: num(xp), levels: (xp / perLevel).toFixed(1) })
     : word(key, { ...fill, xp: num(xp) });
-  const total = ZONE_COLOURS.every((c) => zoneColours.has(c)) ? "page.quests.zones.xp.total" : "page.quests.zones.xp.ticked";
+  const total = ZONE_COLOURS.every((c) => zoneColours.has(c))
+    ? ["page.quests.zones.xp.total", "page.quests.zones.xp.total.levels"]
+    : ["page.quests.zones.xp.ticked", "page.quests.zones.xp.ticked.levels"];
+  const colour = ["page.quests.zones.xp.colour", "page.quests.zones.xp.colour.levels"];
   const tip = [word("page.quests.zones.xp.head", { zone: z.name }), line(total, xpTotal(parts)),
-    ...ZONE_COLOURS.filter((c) => parts[c]).map((c) => line("page.quests.zones.xp.colour", parts[c], { colour: ZONE_COLOUR_WORDS[c] }))];
+    ...ZONE_COLOURS.filter((c) => parts[c]).map((c) => line(colour, parts[c], { colour: ZONE_COLOUR_WORDS[c] }))];
   const part = (c) => `<span class="qz-xp-part" style="width:${(parts[c] / top) * 100}%;background:${tint(QUEST_TINT[c])}"></span>`;
   return `<span class="qz-xp" title="${esc(tip.join("\n"))}">${top ? ZONE_COLOURS.filter((c) => parts[c]).map(part).join("") : ""}</span>`;
 }

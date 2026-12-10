@@ -1643,8 +1643,9 @@ function ui.RenderWhy(g, s, i, lay)
   end
   local why = ns.GuideWhyLine(g.state[i], g.why[i])
   local said = g.reason or (type(g.handIn) == "string" and g.handIn) or nil
+  if g.state[i] == G.HELD then said = nil end
   if said and i == g.cur then why = said end
-  if not said and i == g.cur and g.handIn then why = nil end
+  if not said and i == g.cur and g.handIn and g.state[i] ~= G.HELD then why = nil end
   parts.why:SetText(why or "")
   parts.why:SetTextColor(unpack(g.state[i] == G.BLOCKED and C.red or g.state[i] == G.PARKED and C.cyan or C.yellow))
   if why then lay.Place(parts.why, nil, 3, ui.NOW_X) else parts.why:Hide() end
@@ -1833,14 +1834,17 @@ function ui.BagSlots(s, lay)
   lay.Place(r.bar, 4, 4)
 end
 
-function ui.RenderParty(party, lay)
+function ui.RenderParty(party, lay, s)
   if not party then
     parts.partyLabel:Hide(); parts.party:Hide(); parts.door:Hide()
     return
   end
   local chips = {}
   for _, m in ipairs(party.members) do
-    chips[#chips + 1] = string.format("|cff%s%s|r %d/%d", CLASS_HEX[m.class] or "ffffff", m.name, m.on, m.of)
+    local c = ns.GroupChat and ns.GroupChat.CountsOf(m.name, s)
+    local have, need = m.on, m.of
+    if c then have, need = c[1].have, c[1].need end
+    chips[#chips + 1] = string.format("|cff%s%s|r %d/%d", CLASS_HEX[m.class] or "ffffff", m.name, have, need)
   end
   lay.Label(parts.partyLabel)
   parts.party:SetText(table.concat(chips, "   "))
@@ -2018,6 +2022,10 @@ function ui.NoteLines(g, left)
 end
 function ui.PlanNotes(g, Add)
   if g.pasted then Add("From the line you pasted", C.cyan, ui.PASTED, "pasted") end
+  local where = type(g.walks) == "table" and type(g.walks.where) == "string" and g.walks.where ~= "" and g.walks.where
+  if where then
+    Add(ns.Word("both.flights.walks", { where = where }), C.cyan, ns.Word("both.flights.how", { where = where }), "walks")
+  end
   local p = not g.pasted and ns.GuideInstead and ns.GuideInstead.Pick()
   local grind, grindAll
   if p then
@@ -2235,7 +2243,7 @@ function ui.Draw()
     lay.Part()
     ui.Chores(g, lay, false)
     lay.Part()
-    ui.RenderParty(party, lay)
+    ui.RenderParty(party, lay, s)
     lay.Part()
     ui.RenderNext(g, i, lay)
   end

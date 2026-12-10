@@ -1037,6 +1037,7 @@ local function IndexHouse()
   local market, side = number and p.realms[number], PlainText(Call(UnitFactionGroup, "player"))
   return market and side and p.houses[market .. "|" .. side] or nil
 end
+A.IndexHouse = IndexHouse
 
 function A.TipPrice(key)
   local h = IndexHouse()

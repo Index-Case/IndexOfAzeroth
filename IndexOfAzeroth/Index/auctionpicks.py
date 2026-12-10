@@ -19,7 +19,6 @@ import workers
 from serverlog import log_error, log_note, start_thread
 
 DRAWS = 1000
-STEP_HOURS = 1.0
 GROUPS = 50
 RELISTS = 3
 RESERVE = 0.20
@@ -129,57 +128,57 @@ def undercuts_at(under, price, floor):
     return {**under, "a": under["a"] + more} if more else under
 
 
-def queue(sales, under, fit, fit_under, hours, cycles, key, crowd=1.0):
+def queue(sales, fit, hours, cycles, key, age=0.0):
     rng = np.random.default_rng(seed_of(key))
-    paths = DRAWS // GROUPS
-    steps = max(1, math.ceil(hours / STEP_HOURS))
-
-    def flow(fig, f, times=1.0):
-        if not fig:
-            return np.zeros((DRAWS, cycles, steps))
-        lam = np.repeat(rng.gamma(fig["a"], 1.0 / fig["b"], GROUPS), paths)
-        k = am.spread_shape(f, am.DAY_HOURS, fig.get("kind"))
-        g = rng.gamma(k, 1.0 / k, (DRAWS, cycles)) if k else np.ones((DRAWS, cycles))
-        pace = am.pace_of(f)[0] * hours / steps * times
-        return rng.poisson((lam[:, None] * g * pace)[:, :, None], (DRAWS, cycles, steps)) * fig["units"]
-    return flow(sales, fit), flow(under, fit_under, crowd), np.repeat(np.arange(GROUPS), paths)
+    paths, groups = DRAWS // GROUPS, np.repeat(np.arange(GROUPS), DRAWS // GROUPS)
+    if not sales:
+        return np.zeros((DRAWS, cycles)), groups, np.zeros(DRAWS)
+    lam = np.repeat(rng.gamma(sales["a"], 1.0 / sales["b"], GROUPS), paths)
+    k = am.spread_shape(fit, sales.get("kind"))
+    g = rng.gamma(k, 1.0 / k, (DRAWS, cycles)) if k else np.ones((DRAWS, cycles))
+    demand = rng.poisson(lam[:, None] * g * hours) * sales["units"]
+    before = rng.poisson(lam * g[:, 0] * age) * sales["units"] if age > 0 else np.zeros(DRAWS)
+    return demand, groups, before
 
 
-def sold_by(demand, under, units_ahead):
-    draws, cycles, steps = demand.shape
-    came = np.zeros((draws, cycles))
-    total = np.zeros(draws)
+def sold_by(demand, units_ahead, before=0.0):
+    ahead = np.zeros(demand.shape)
+    ahead[:, 0] = np.maximum(0.0, units_ahead - before)
+    return np.cumsum(np.maximum(0.0, demand - ahead), axis=1)
+
+
+def sale_hours(demand, units_ahead, before, units, hours, event, key):
+    rng = np.random.default_rng(seed_of(key) + 3)
+    draws, cycles = demand.shape
+    need = np.full(draws, float(units))
+    out = np.full(draws, math.inf)
     for c in range(cycles):
-        front = np.full(draws, float(units_ahead) if c == 0 else 0.0)
-        for s in range(steps):
-            front = front + under[:, c, s]
-            served = np.minimum(demand[:, c, s], front)
-            front = front - served
-            total = total + demand[:, c, s] - served
-        came[:, c] = total
-    return came
+        front = np.maximum(0.0, units_ahead - before) if c == 0 else 0.0
+        events = np.rint(demand[:, c] / event)
+        k = np.ceil((front + need) / event)
+        hit = np.isinf(out) & (need > 0) & (events >= k)
+        if hit.any():
+            out[hit] = c * hours + hours * rng.beta(np.maximum(k[hit], 1.0), events[hit] - np.maximum(k[hit], 1.0) + 1)
+        need = need - np.maximum(0.0, demand[:, c] - front)
+    out[np.isinf(out) & (need <= 0)] = 0.0
+    return out
 
 
-def listing_odds(sales, under, fit, fit_under, hours, cycles, key, units):
-    demand, flow, _ = queue(sales, under, fit, fit_under, hours, cycles, key)
-    came = sold_by(demand, flow, 0)
+def listing_odds(sales, fit, hours, cycles, key, units):
+    came = sold_by(queue(sales, fit, hours, cycles, key)[0], 0)
     return float((came[:, -1] >= units).mean()), float((came[:, 0] >= units).mean())
 
 
 def came_measured(pairs, t, hours, cycles):
     span = hours * ad.HOUR
-    came, fronts = [0.0] * cycles, [0.0] * cycles
-    for a, s, new, sold in pairs:
+    came = [0.0] * cycles
+    for a, s, sold in pairs:
         long = max(1e-9, s - a)
         for c in range(cycles):
             part = (min(s, t + (c + 1) * span) - max(a, t + c * span)) / long
-            if part <= 0:
-                continue
-            fronts[c] += new * part
-            served = min(sold * part, fronts[c])
-            fronts[c] -= served
-            for d in range(c, cycles):
-                came[d] += sold * part - served
+            if part > 0:
+                for d in range(c, cycles):
+                    came[d] += sold * part
     return came
 
 
@@ -352,7 +351,7 @@ def state_reading(row, moved):
     got = (moved or {}).get(st.get("state"))
     if not got or st.get("change") is None:
         return None
-    return {"state": st["state"], "dev": math.log1p(st["change"]), "kappa": got["kappa"], "under": got["under"]}
+    return {"state": st["state"], "dev": math.log1p(st["change"]), "kappa": got["kappa"]}
 
 
 def item_inputs(row, model, key, now, newest, moved=None):
@@ -364,11 +363,7 @@ def item_inputs(row, model, key, now, newest, moved=None):
     price = row.get("price") or {}
     return {"q": q, "age": max(0.0, now - (newest or now)) / ad.HOUR, "breaks": ad.breaks_between(breaks, newest or now, now),
             "scans": row.get("scans") or 0, "measured": bool(price.get("measured") and sales.get("measured")),
-            "sales": sales, "under": row.get("under"), "state": state_reading(row, moved)}
-
-
-def crowd_of(inp):
-    return inp["state"]["under"] if inp["state"] else 1.0
+            "sales": sales, "state": state_reading(row, moved)}
 
 
 def flip_limit(market, fees, units, vendor, cycles):
@@ -384,7 +379,7 @@ RESET_UNMEASURED = ("sellers",)
 
 
 def day_rate(fig):
-    return fig["a"] / fig["b"] * fig["units"] if fig else None
+    return am.DAY_HOURS * fig["a"] / fig["b"] * fig["units"] if fig else None
 
 
 def reset_unmet(market, units, cost, price, sales=None, under=None, floor=None):
@@ -398,6 +393,7 @@ def reset_unmet(market, units, cost, price, sales=None, under=None, floor=None):
 
 
 def kind_of(plan, row, fees, units, cost, up_to, price, cycles, vendor, floor=None):
+    import craftmoney
     if plan == "vendor":
         return "vendor"
     market = row.get("price")
@@ -405,7 +401,7 @@ def kind_of(plan, row, fees, units, cost, up_to, price, cycles, vendor, floor=No
         return None
     if price > market["price"]:
         return None if reset_unmet(market, units, cost, price, row.get("sales"), row.get("under"), floor) else "reset"
-    if up_to > flip_limit(market, fees, units, vendor, cycles):
+    if up_to > flip_limit(market, fees, units, vendor, cycles) or (craftmoney.market_worth(row) or {}).get("why"):
         return None
     return "snipe" if row.get("bait") else "flip"
 
@@ -418,35 +414,28 @@ def buy_item(key, row, rows, ctx, detail=None, vendor_flips=True):
         return None
     hours, cycles = hold_of(ctx["fees"])
     strict = newest_first(ctx["rules"], key)
-    demand, under, groups = queue(inp["sales"], inp["under"], ctx["fit"], ctx["under"], hours, cycles, key, crowd_of(inp))
+    demand, groups, _ = queue(inp["sales"], ctx["fit"], hours, cycles, key)
     moves = walk_prices(inp["q"], inp["age"], hours, cycles, inp["breaks"], key, inp["state"])
     vendor = row.get("vendorPays") or 0
     share = ctx["survive"]
     market = row.get("price")
-    reach = float(np.quantile(demand.sum(axis=(1, 2)), WIDE_HIGH))
+    reach = float(np.quantile(demand.sum(axis=1), WIDE_HIGH))
     auctions = sorted(((a[3] / a[2], a[2]) for a in rows if a[3] > 0 and a[2] > 0))
     if not auctions or (len(steps) < 2 and not (vendor and auctions[0][0] < vendor)):
         return None
     floor = ad.floor_of(auctions)
-    came, flows, ahead_flows = {}, {}, {}
+    came, flows = {}, {}
 
     def demand_of(price):
         if price not in flows:
             fig = demand_at(inp["sales"], price, floor)
             flows[price] = None if fig is None else demand if fig is inp["sales"] else \
-                queue(fig, None, ctx["fit"], ctx["under"], hours, cycles, key)[0]
+                queue(fig, ctx["fit"], hours, cycles, key)[0]
         return flows[price]
-
-    def under_of(price):
-        if price not in ahead_flows:
-            fig = undercuts_at(inp["under"], price, floor)
-            ahead_flows[price] = under if fig is inp["under"] else \
-                queue(None, fig, ctx["fit"], ctx["under"], hours, cycles, key, crowd_of(inp))[1]
-        return ahead_flows[price]
 
     def came_to(price, front):
         if (price, front) not in came:
-            came[(price, front)] = sold_by(demand_of(price), under_of(price), front)
+            came[(price, front)] = sold_by(demand_of(price), front)
         return came[(price, front)]
     curve, best, units = [], None, 0
     far = ad.far_from_rest(auctions)[1]
@@ -571,7 +560,6 @@ def buy_pick(cand, row, rows, info, ctx, k=None, vendor_flips=True):
             "curve": [[c["units"], round(c["mean"]), round(c["cost"])] for c in cand["curve"]],
             "rests": rests_of(row, inp, ctx), "hold": full["hold"], "made": ctx["now"], "scan": ctx["newestId"],
             "inputs": {"sales": [inp["sales"]["a"], inp["sales"]["b"], inp["sales"]["units"]],
-                       "under": [inp["under"]["a"], inp["under"]["b"], inp["under"]["units"]] if inp["under"] else None,
                        "q": inp["q"], "ahead": top["ahead"], "state": inp["state"]},
             "evidence": dict(zip(("seen", "at"), evidence_of(inp["sales"], step["price"], full["floor"]))),
             "tested": tested_of(rated)}
@@ -708,23 +696,25 @@ def sell_item(key, row, rows, units, ctx, yours=()):
     price, sales = sell_price(steps, strict, row.get("price"), inp["sales"], floor)
     import backtest
     level = backtest.level_of(price, floor)
-    demand, under, groups = queue(sales, undercuts_at(inp["under"], price, floor), ctx["fit"], ctx["under"], hours,
-                                  cycles, key, crowd_of(inp))
+    demand, groups, before = queue(sales, ctx["fit"], hours, cycles, key, inp["age"])
     moves = walk_prices(inp["q"], inp["age"], hours, cycles, inp["breaks"], key, inp["state"])
-    sold = sold_by(demand, under, ahead(ladder_of(list(rows) + list(yours)) if yours else steps, price, strict))
+    front = ahead(ladder_of(list(rows) + list(yours)) if yours else steps, price, strict)
+    sold = sold_by(demand, front, before)
     top = None
     fee = ctx["fees"]
     for n in sorted({max(1, int(round(units * f))) for f in (0.1, 0.25, 0.5, 0.75, 1.0)} | {1, units}):
-        gold, got, up = outcome(sold, n, price, moves, fee, vendor)
+        gold, got, _ = outcome(sold, n, price, moves, fee, vendor)
+        span = np.minimum(sale_hours(demand, front, before, n, hours, sales["units"], key), hours * cycles)
         worst = worst_of(n, n * vendor, vendor, fee, cycles)
         draws, w, _, p, c = recalibrate(
-            {"gain": gold - n * vendor, "gold": gold, "sold": got, "up": up}, got >= n, np.ones(len(got), dtype=bool),
+            {"gain": gold - n * vendor, "gold": gold, "sold": got, "hours": span}, got >= n, np.ones(len(got), dtype=bool),
             backtest.map_of(ctx["cal"], "sells", level), np.zeros(len(got), dtype=int),
-            {"unsold": {"gain": worst, "gold": worst + n * vendor, "sold": 0, "up": cycles},
-             "sold": {"gain": n * price * (1 - fee["cut"]) - n * vendor, "gold": n * price * (1 - fee["cut"]), "sold": n, "up": 1}})
+            {"unsold": {"gain": worst, "gold": worst + n * vendor, "sold": 0, "hours": hours * cycles},
+             "sold": {"gain": n * price * (1 - fee["cut"]) - n * vendor, "gold": n * price * (1 - fee["cut"]), "sold": n,
+                      "hours": hours}})
         if top is None or mean_of(draws["gain"], w) > mean_of(top["gain"], top["w"]):
             top = {"price": price, "units": n, "w": w, "p": p, "c": c, "one": float((sold[:, 0] >= n).mean()), **draws}
-    top["days"] = mean_of(top["up"], top["w"]) * hours / 24
+    top["days"] = mean_of(top["hours"], top["w"]) / 24
     way = "vendor" if vendor and expects_loss(mean_of(top["gain"], top["w"])) else "house"
     if way == "vendor":
         return vendor_only(key, row, units)
@@ -784,8 +774,8 @@ def left_out(key, fault):
 
 
 CANDIDATES = "picks-candidates.json.gz"
-SHAPE = 4
-PICKS_MARK = 3
+SHAPE = 5
+PICKS_MARK = 5
 ANSWERS = "picks.json.gz"
 
 
@@ -815,7 +805,7 @@ def listed_mark(rows):
 
 POOL_LEAST = 200
 BATCH = 40
-WEIGH_CTX = ("model", "fit", "under", "rules", "fees", "now", "newest", "survive", "cal", "moved")
+WEIGH_CTX = ("model", "fit", "rules", "fees", "now", "newest", "survive", "cal", "moved")
 
 
 def weigh(ctx, item):
@@ -960,7 +950,7 @@ def answer(folder, market, model, listing, scans, held, budget, which, infos, ve
     newest = market.get("newest")
     share = math.exp(-survive * max(0.0, now - (newest or now)) / ad.HOUR) if survive is not None else 1.0
     week = sorted(m["started"] for m in scans if m.get("complete") and not m.get("missing") and m["started"] >= now - 7 * ad.DAY)
-    ctx = {"model": model, "fit": market.get("sales"), "under": market.get("under"), "moved": market.get("moved"),
+    ctx = {"model": model, "fit": market.get("sales"), "moved": market.get("moved"),
            "rules": rules, "fees": fees,
            "now": now, "newest": newest, "newestId": market.get("newestId"), "survive": share,
            "age": max(0.0, now - (newest or now)), "gap": max((b - a for a, b in zip(week, week[1:])), default=0.0),

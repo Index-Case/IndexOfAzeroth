@@ -1,0 +1,14 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+title = Map pins
+intro.p1 = A pin marks a spot on the map for everyone on the group server. A pin goes when its owner disconnects.
+placing = Placing a pin
+placing.li1 = A <b>double-click</b> on the map drops a pin there. Each player has 5 pins at most.
+placing.li2 = A click on a pin opens its card. On a pin the player placed, the card takes a note of up to 140 letters, which everyone who sees the pin can read.
+placing.li3 = <b>Everyone</b> shows the pin to every player who may see the owner's place. <b>Game group</b> shows it only to the game group.
+placing.li4 = The <b>x</b> on the card removes the pin for everyone.
+others = Other players' pins
+others.li1 = A click on a pin opens its card with the owner's name and the note.
+others.li2 = On a pin of someone in the game group, <b>Guide me here</b> starts a guide to the pin.
+others.li3 = A <b>double-click</b> on a pin hides it on this Index alone. The Group drawer lists hidden pins under Dismissed pins, where <b>Show</b> brings one back.

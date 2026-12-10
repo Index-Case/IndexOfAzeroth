@@ -67,6 +67,14 @@ local function Colored(c, words)
   return string.format("|cff%02x%02x%02x%s|r", byte(c[1]), byte(c[2]), byte(c[3]), words)
 end
 
+local function ClassColour(class)
+  local Plain, Call = ns.Plain, ns.Call
+  local c = class and Call(C_ClassColor and C_ClassColor.GetClassColor, class)
+  if not c and class and type(RAID_CLASS_COLORS) == "table" then c = RAID_CLASS_COLORS[class] end
+  local r, g, b = c and Plain(c.r), c and Plain(c.g), c and Plain(c.b)
+  return (r and g and b) and { r, g, b, 1 } or C.ivory
+end
+
 local function Text(parent, font, color, justify)
   local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
   if color then t:SetTextColor(unpack(color)) end
@@ -812,7 +820,7 @@ end)
 
 ns.UI = { C = C, GUIDE = GUIDE, AutoFlyMark = AutoFlyMark, ColourName = ColourName, MARKS = MARKS, MarkText = MarkText, WHITE = WHITE, Skin = Skin, Tint = Tint, Panel = Panel, Box = Box,
           STOP_WORDS = STOP_WORDS, EpicLook = EpicLook, SayStop = SayStop,
-          Text = Text, Colored = Colored, Cursor = Cursor,
+          Text = Text, Colored = Colored, ClassColour = ClassColour, Cursor = Cursor,
           FlatButton = FlatButton, FLAT_PAD = FLAT_PAD, LayKeys = LayKeys, Ask = Ask, Tabs = Tabs, Rows = Rows, Cell = Cell, Chart = Chart,
           TickBox = TickBox, Scroller = Scroller, SlideAlong = SlideAlong, Line = Line, Circle = Circle, Icon = Icon, Mark = Mark, WARN_ART = WARN_ART,
           Pulse = Pulse }

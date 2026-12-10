@@ -7,6 +7,7 @@ moving-map.li1 = <b>F</b> follows the character. <b>F</b> twice zooms in on the 
 moving-map.li2 = <b>H</b> switches between north up and heading up.
 moving-map.li3 = <b>Ctrl+click</b> any spot on the map to start a guide there.
 moving-map.li4 = <b>Sticky</b>, when ticked, brings the map back to the character after 15 seconds of the character moving.
+moving-map.li5 = A <b>double-click</b> on the map drops a pin for everyone on the group server, and a double-click on a pin hides that pin. The Follow key and <b>F</b> turn following back on.
 while-game = While the game is closed
 while-game.p1 = While the game is closed or its window is covered, the map shows where the character was last seen. Follow and the guides wait until the game is back.
 zones = Zones

@@ -2,6 +2,7 @@
 import bisect
 import contextlib
 import datetime
+import functools
 import glob
 import gzip
 import json
@@ -59,8 +60,16 @@ def safe(key):
     return re.sub(r"[^\w .-]", "_", key or "").strip() or "_"
 
 
+QUARTER = 900
+
+
 def day_of(t):
-    return datetime.date.fromtimestamp(t).isoformat()
+    return _day_of_quarter(int(t // QUARTER))
+
+
+@functools.lru_cache(maxsize=65536)
+def _day_of_quarter(q):
+    return datetime.date.fromtimestamp(q * QUARTER).isoformat()
 
 
 def is_day(name):

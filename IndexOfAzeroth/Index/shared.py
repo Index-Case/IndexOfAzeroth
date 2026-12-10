@@ -11,6 +11,7 @@ import hashlib
 import json
 from characters import char_key, same_char
 import datafiles
+import groupplan
 import words
 import planreport
 from gamedata import WARNING_TODO, quest_item_id
@@ -69,7 +70,8 @@ CARD = (("name", "questName"), ("npc", "npc"), ("zone", "zone"), ("min", "min"),
         ("made", "made"),
         ("or", "others"),
         ("fq", "forQuest"), ("rn", "reason"),
-        ("pt", "part"))
+        ("pt", "part"),
+        ("sid", "sid"), ("mb", "members"))
 LOOP_MOST = 40
 WALK_MOST = 60
 MOBS_MOST = 6
@@ -84,6 +86,7 @@ ROUTE_KEEP = 5
 ROUTES_KEPT = 8
 PAGE_DRAWN = (("spn", "spawns"), ("who", "who"), ("pat", "patrols"), ("wk", "walker"), ("aln", "alone"),
               ("red", "red"))
+WRITTEN_ONLY = (("gk", "gk"),)
 PAGE_STEP = ("k", "ids", "text", "inst", "at", "name", "npc", "zone", "min", "tl", "target", "count", "mobs", "lv", "bosses",
              "things", "limit", "what", "cost", "careful", "xp", "sec", "along", "grp", "grind", "gc", "req",
              "pre", "any",
@@ -117,6 +120,7 @@ PAGE_STEP = ("k", "ids", "text", "inst", "at", "name", "npc", "zone", "min", "tl
              "nr",
              "cl",
              "hg",
+             "sid", "mb", "gk",
              ) + tuple(k for k, _ in PAGE_DRAWN)
 BOSSES_MOST = 16
 TALK_CODES = ("P", "T", "S")
@@ -126,6 +130,7 @@ PRICES_PART = 30000
 TAIL_PARTS = ("prices",)
 PLAN_LINE = re.compile(r"^  version = \d+,$", re.M)
 SAVED_DIR = "plans"
+JOINT_DIR = "joint"
 SAVED_BRIEF = ("key", "name", "char", "plan", "written", "line", "prof", "ic", "mode", "anchor", "anchorIndoors",
                "questLevels", "questColours", "dungeonsOut", "reaches")
 
@@ -206,6 +211,12 @@ def rock_line(maps):
     return f"  rock = {lua_value(sorted(maps))}," if maps else ""
 
 
+def group_line(status, offer=None):
+    if not status:
+        return ""
+    return f"  group = {{ status = {lua_value(status)}{f', offer = {lua_value(offer)}' if offer else ''} }},"
+
+
 def nodes_line(nodes):
     return f"  nodes = {lua_value(dict(sorted(nodes.items())))}," if nodes else ""
 
@@ -270,16 +281,23 @@ def next_line(nxt):
 
 
 def epic_lines(name, epic, indent="  "):
-    meta = "".join(f"{k} = {lua_value(v)}, " for k, v in epic.items()
+    sync = epic.get("group")
+    named = groupplan.names(sync) if sync else {}
+    shown = {**epic, "group": groupplan.lua_record(sync)} if sync else epic
+    meta = "".join(f"{k} = {lua_value(v)}, " for k, v in shown.items()
                    if k != "steps" and k not in PAGE_ONLY and v is not None)
-    drawn = {k for k, _ in PAGE_DRAWN}
+    drawn = {k for k, _ in PAGE_DRAWN + WRITTEN_ONLY}
+
+    def entry(st):
+        return {k: [named.get(m, m) for m in v] if k == "mb" else v for k, v in st.items() if k not in drawn}
     return ([f"{indent}{name}{{ {meta}steps = {{"]
-            + [f"{indent}  {lua_value({k: v for k, v in st.items() if k not in drawn})}," for st in epic["steps"]]
+            + [f"{indent}  {lua_value(entry(st))}," for st in epic["steps"]]
             + [f"{indent}}} }},"])
 
 
 def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None, rewards=None, nxt=None, towns=None,
-           places=None, roles=None, profs=None, nodes=None, rock=None, prices=None):
+           places=None, roles=None, profs=None, nodes=None, rock=None, prices=None, group=None, offer=None,
+           group_offer=None):
     if not has_rewards(rewards):
         rewards = None
     if not has_next(nxt):
@@ -289,7 +307,8 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
     if not has_prices(prices):
         prices = None
     if not data and not quiet and not watch and not stars and not legacy and not services and not rewards and not nxt \
-            and not towns and not places and not roles and not profs and not nodes and not rock and not prices:
+            and not towns and not places and not roles and not profs and not nodes and not rock and not prices \
+            and not group:
         return HEADER + "IndexOfAzerothShared = nil\n"
     lines = [HEADER.rstrip("\n"), "IndexOfAzerothShared = {"]
     if data:
@@ -304,6 +323,8 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
         lines.append(legacy_line(legacy))
     if rock:
         lines.append(rock_line(rock))
+    if group:
+        lines.append(group_line(group, group_offer))
     if nodes:
         lines.append(nodes_line(nodes))
     if roles:
@@ -319,6 +340,8 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
     if places:
         lines.append(places_line(places))
     epic = (data or {}).get("epic")
+    if epic and offer and offer.get("key") == epic.get("key") and same_char(offer.get("char"), epic.get("char")):
+        epic = {**epic, "offer": {k: offer[k] for k in ("id", "kind", "name", "waiting")}}
     if epic:
         lines += epic_lines("epic = ", epic)
     if profs:
@@ -554,7 +577,7 @@ def epic_steps(steps, find_way, find_route=None, start=None, find_ground=None, a
             walk = st["patrols"][0]
             keep = walk if len(walk) <= WALK_MOST else [walk[round(k * (len(walk) - 1) / (WALK_MOST - 1))] for k in range(WALK_MOST)]
             entry["walk"] = [[round(float(n), 1), round(float(w), 1)] for n, w in keep]
-        for key, src in PAGE_DRAWN:
+        for key, src in PAGE_DRAWN + WRITTEN_ONLY:
             if st.get(src):
                 entry[key] = st[src]
         if len(out) >= ahead:
@@ -821,7 +844,7 @@ def plan_notes(epic):
              for q in epic.get("later") or () if q.get("skill") and q.get("inLog")]
     return {"notes": notes or None, "brief": brief if any(brief) else None, "hidden": hidden or None,
             "missing": missing or None, "later": later or None, "skillShort": short or None, "skips": epic.get("skips") or None,
-            "speed": speed_note(epic.get("speed"), epic.get("steps"))}
+            "speed": speed_note(epic.get("speed"), epic.get("steps")), "walks": epic.get("walks") or None}
 
 
 SPEED_GRIND = ("xp", "sec", "name", "mobs", "map", "zone", "perHour", "inst", "at")
@@ -840,6 +863,7 @@ def speed_note(speed, steps=(), reaches=None):
 def epic_notes(record):
     brief = record.get("brief") or ()
     return {"speed": record.get("speed"),
+            "walks": record.get("walks"),
             "errandNotes": [{"text": t, **({"brief": brief[k]} if k < len(brief) and brief[k] else {})}
                             for k, t in enumerate(record.get("notes") or ())]
             + [{"text": t, "hidden": True} for t in record.get("hidden") or ()],
@@ -974,6 +998,7 @@ class Shared:
         self.profs = []
         self.saved = {}
         self.saved_bodies = {}
+        self.joint_bodies = {}
         self.find_ground = None
         self.find_danger = None
         self.find_covered = None
@@ -994,6 +1019,9 @@ class Shared:
         self.places = None
         self.roles = None
         self.rock = None
+        self.group = None
+        self.offer = None
+        self.group_offer = None
         self.prices = None
         self.find_rewards = None
         self.find_ends = None
@@ -1092,6 +1120,24 @@ class Shared:
         folder = self.saved_folder()
         return store.load_json(saved_file(folder, sid), None) if folder else self.saved_bodies.get(sid)
 
+    def keep_joint(self, body):
+        had = self.joint_body(body["id"])
+        if had and had["version"] > body["version"]:
+            return False
+        folder = self.state_path and os.path.join(os.path.dirname(self.state_path), JOINT_DIR)
+        if folder:
+            store.save_json(os.path.join(folder, f"{body['id']}.json"), body, indent=None)
+        self.joint_bodies[body["id"]] = body
+        return True
+
+    def joint_body(self, plan_id):
+        if plan_id not in self.joint_bodies and self.state_path and groupplan.PLAN_ID.fullmatch(str(plan_id)):
+            path = os.path.join(os.path.dirname(self.state_path), JOINT_DIR, f"{plan_id}.json")
+            got = store.load_json(path, None)
+            if got is not None:
+                self.joint_bodies[plan_id] = got
+        return self.joint_bodies.get(plan_id)
+
     def saved_running(self, brief):
         if self.main_of(brief) and not self.main_of(brief).get("closed"):
             return True
@@ -1169,6 +1215,24 @@ class Shared:
     def set_prices(self, prices):
         return self.set_part("prices", prices if has_prices(prices) else None, prices_line)
 
+    def set_group(self, status):
+        return self.set_part("group", status or None, lambda s: group_line(s, self.group_offer))
+
+    def set_group_offer(self, offer):
+        self.group_offer = offer
+        return self.set_part("group", self.group, lambda s: group_line(s, self.group_offer))
+
+    def set_offer(self, offer):
+        with self.lock:
+            if offer == self.offer:
+                return False
+            self.offer = offer
+            path = self.path()
+            if not path or self.data is None:
+                return False
+            write_in_place(path, self.table_text(self.data))
+            return True
+
     def set_part(self, name, value, line_of):
         with self.lock:
             setattr(self, name, value)
@@ -1192,7 +1256,7 @@ class Shared:
             dress_steps(epic["steps"], self.find_spawns, legs_start(epic))
         return render(data, self.quiet, self.watch, self.stars, self.legacy, self.services, self.rewards, self.next,
                       self.towns, self.places, self.roles, self.profs if profs is None else profs, self.nodes, self.rock,
-                      self.prices)
+                      self.prices, self.group, self.offer, self.group_offer)
 
     def plan_report(self, key, stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None,
                     rounds=None, tried=None, walked=None, won=None):
@@ -1386,6 +1450,7 @@ class Shared:
                         "missing": meta.get("missing") or None,
                         "skillShort": meta.get("skillShort") or None,
                         "skips": meta.get("skips") or None,
+                        "walks": meta.get("walks") or None,
                         "later": meta.get("later") or None,
                         "speed": speed_note(meta.get("speed"), steps, meta.get("reaches")),
                         "reaches": meta.get("reaches") or None, "ahead": meta.get("ahead") or None,
@@ -1396,6 +1461,8 @@ class Shared:
                         "ends": ends or None,
                         "places": places,
                         "qt": quest_texts(steps),
+                        "group": {**meta["group"], "steps": [e["sid"] for e in steps if e.get("sid")]}
+                        if meta.get("group") else None,
                         "steps": steps}
                 if meta.get("side"):
                     return self.put_side(finished({**epic, **meta["side"],

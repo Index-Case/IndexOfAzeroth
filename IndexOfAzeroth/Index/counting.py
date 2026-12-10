@@ -5,7 +5,7 @@ import time
 
 import auctiondays as ad
 import auctionmarket as am
-from auction import in_house, read_whole
+from auction import SERVED, in_house, read_whole
 from dayrecord import day_of
 
 
@@ -29,14 +29,15 @@ def arrived(meta):
 
 def scan_row(meta, record, chars, house, days):
     by, how = meta.get("by"), meta.get("byFrom")
-    if not by:
+    served = meta.get("source") == SERVED
+    if not by and not served:
         told = by_record(meta, record, chars, house, days)
         by, how = (told["name"], "record") if told else (None, None)
     return {"t": meta["started"], "ended": meta.get("ended"), "state": meta.get("state"),
             "whole": bool(meta.get("complete") and not meta.get("missing")), "auctions": meta.get("auctions", 0),
             "arrived": arrived(meta),
             "items": meta.get("items"), "counted": "items" in meta, "seconds": meta.get("seconds"), "by": by,
-            "from": "scan" if how == "scan" else ("record" if by else None)}
+            "from": "scan" if how == "scan" else ("record" if by else None), "served": served}
 
 
 def budget(purses, current, house):
@@ -227,7 +228,7 @@ def item(hub, house=None, key=None, since=0):
 
 MARKET_COLUMNS = ["item", "name", "q", "icon", "sub", "price", "profit", "margin", "low", "high", "steps", "scans",
                   "state", "change", "listed", "average", "auctions", "cheapest", "wall", "seen", "bait", "reset",
-                  "vendor", "day", "dayLow", "dayHigh", "daySteps", "dayCraft", "from", "pairs", "short", "resetUnits",
+                  "vendor", "day", "dayLow", "dayHigh", "daySteps", "dayCraft", "from", "pairs", "resetUnits",
                   "uncertain"]
 HOLD_LEAST = 0.5
 
@@ -247,16 +248,17 @@ def uncertain_state(state, holds):
 
 
 def craft_profits(rows, cut, recipes):
+    import craftmoney
     prices, days, known = {}, {}, {r["item"] for r in rows}
     for r in rows:
-        prices[r["item"]] = (r.get("price") or {}).get("price")
+        prices[r["item"]] = craftmoney.market_worth(r)
         days[r["item"]] = (r.get("sales") or {}).get("day")
     base_known = {k.split(":")[0] for k in known if ":" not in k or k.endswith(":pooled")}
 
-    def price_of(item):
+    def price_of(item, side):
         for key in (str(item), f"{item}:pooled"):
             if prices.get(key) is not None:
-                return prices[key]
+                return prices[key][side]
         return None
     best, left = {}, 0
     for rec in recipes.values():
@@ -266,13 +268,13 @@ def craft_profits(rows, cut, recipes):
         made, count = int(makes[0]), int(makes[1]) if len(makes) > 1 else 1
         if str(made) not in base_known:
             continue
-        unit = price_of(made)
+        unit = price_of(made, "sell")
         if unit is None:
             left += 1
             continue
         cost, priced = 0.0, True
         for item, n in rec.get("reagents") or ():
-            reagent = price_of(item)
+            reagent = price_of(item, "buy")
             if reagent is None:
                 priced = False
                 break
@@ -302,7 +304,7 @@ def market_row(r, info, holds, crafts=None):
             p.get("low"), p.get("high"), p.get("steps"), r["scans"], st.get("state"), st.get("change"), r["listed"],
             r["average"], r["auctions"], r["cheapest"], r["wall"], r["seen"], r["bait"], r["reset"], r["vendor"],
             s.get("day"), s.get("low"), s.get("high"), s.get("steps"), day_craft, s.get("from"), s.get("pairs"),
-            s.get("short"), s.get("reset"),
+            s.get("reset"),
             uncertain_state(st, holds)["uncertain"] if st.get("state") else None]
 
 
@@ -319,7 +321,7 @@ def market(hub, house=None):
     infos = hub.auction.infos(sorted({r["item"] for r in m["items"]}))
     _, classes, subs, _ = gamedata.item_classes()
     used = {r["sub"] for r in m["items"]}
-    out.update({k: m.get(k) for k in ("made", "newest", "scans", "pairs", "short", "days", "rules")})
+    out.update({k: m.get(k) for k in ("made", "newest", "scans", "pairs", "edge", "days", "rules", "provisional")})
     out["fees"] = house_fees(hub, got["house"])
     crafts, left, left_sales = craft_profits(m["items"], out["fees"]["cut"], camping.load().recipes)
     out["crafts"] = {"left": left, "leftSales": left_sales}
@@ -458,18 +460,38 @@ def rounded(v):
 
 
 def state_answer(scans, price, now, low=None, high=None):
-    near = [s for s in scans if s["level"] is not None and s["t"] >= now - ad.LEVEL_DAYS * ad.DAY and not s.get("reset")]
-    by_day = collections.defaultdict(list)
-    for s in near:
-        by_day[day_of(s["t"])].append(s["level"])
-    days = len(by_day)
-    if days < ad.LEVEL_DAYS_LEAST:
+    level, days = level_of(scans, now)
+    if level is None:
         return {"state": None, "days": days}
-    level = sum(sum(v) / len(v) for v in by_day.values()) / days
     change = price / level - 1
     state = ad.state_of(change)
     sure = None if low is None or high is None else ad.state_of(low / level - 1) == state == ad.state_of(high / level - 1)
     return {"state": state, "change": round(change, 4), "level": round(level, 2), "days": days, "sure": sure}
+
+
+def level_of(scans, now):
+    by_day = collections.defaultdict(list)
+    for s in scans:
+        if s["level"] is not None and s["t"] >= now - ad.LEVEL_DAYS * ad.DAY and not s.get("reset"):
+            by_day[day_of(s["t"])].append(s["level"])
+    if len(by_day) < ad.LEVEL_DAYS_LEAST:
+        return None, len(by_day)
+    return sum(sum(v) / len(v) for v in by_day.values()) / len(by_day), len(by_day)
+
+
+HELD_SCANS = 3
+
+
+def state_run(scans, state, now, hold):
+    priced = [s for s in scans if s["level"] is not None]
+    since, run = now, 0
+    for s in reversed(priced):
+        if ad.state_of(s["level"] / state["level"] - 1) != state["state"]:
+            break
+        since, run = s["t"], run + 1
+    before, _ = level_of([s for s in priced if s["t"] < since], now)
+    return {"since": since, "run": run, "held": run >= HELD_SCANS and now - since >= hold,
+            "before": None if before is None else round(before, 2)}
 
 
 def house_fees(hub, house):

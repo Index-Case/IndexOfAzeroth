@@ -1,0 +1,8 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+name = Auction house
+server-prices = Auction prices from the Index server
+server-prices.text = The Index asks its price server for your auction house's prices every few minutes. The price server reads the auction house from Blizzard every hour, and your scans add to those prices. The Index goes online by itself only for these prices and for the group server under Options, Group server, when Connect at startup is on there. With this off, the Index asks nothing and its prices come from your scans alone.
+session-hours = Session length
+session-hours.text = How long you play a profession in one sitting. The Professions panel of the Auction House window works out gold an hour over a session of this length.

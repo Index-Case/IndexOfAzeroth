@@ -1,6 +1,38 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.21-alpha
+
+### Playing together
+- New: Group servers. Log in to a group server with your friends in Options under Group server, and the Group key on the top bar lists who is there, where each of them is and their status.
+- The group server is a separate download on the release page. It runs on Windows and Linux and needs only Python.
+- The player who runs the group server sets one password, and only players with that password can log in. The group server stores nothing, and when you disconnect you are gone from it.
+- New: The other members show on the map with their trails in their class colour, their blood, their fights and where they died. Options under Group server picks which of these show.
+- New: Pins. Double-click the map to drop a pin for your group. Its card holds a note and a guide to it.
+- New: Click a member to inspect their gear, talents, kills, quests, dungeons, professions and PvP.
+- Pick Online, Busy or Appear offline, and Away shows while the game has you AFK.
+- New: Questing together. A member of your game group can offer the group a plan, and every member who syncs plays the same plan.
+- New: A group panel beside the card in game shows each member's step and counts in a synced plan, and your step says who you are waiting for.
+
+### Auction House
+- New: Auction prices without scanning. The Index gets your auction house's prices from the Index server about once an hour, for EU and US. Your scans still count and add to them.
+- New: Each update from the Index server shows as a blue line in Scans, among your scans.
+- Where the Index can't tell which auction house is yours yet, one full scan settles it.
+- A switch in Options turns the Index server's prices off. The Index then works from your scans alone.
+- New: A Professions tab ranks what your crafting professions earn at your auction house, with the Crafting tab in it and cooldown crafts listed to cast.
+- The chance to sell, the sales a day and the days to sell are worked out again and follow what sells at your house more closely.
+- A price that spikes counts at its price before the spike in every value, and its hover says why.
+- New: With Auctionator installed, the Index gives it its prices at every login and /reload. A newer Auctionator scan replaces them.
+- Fixed: Your auction record lists each sale and return once and reads the house's cut as 5%.
+
+### Dungeons
+- New: Hyjal Summit and The Barrow Deeps are in, with their bosses and the loot known so far.
+
+### Quests and plans
+- New: A plan says when it walks because your flight paths on a continent are unknown. Open a flight master's map there and the plan is made again with flights.
+- Fixed: The way on the map starts where you stand when you reach a step's area by a flight or your Hearthstone.
+- Fixed: A plan saves your Hearthstone for last where that spares a trip back across the sea.
+
 ## 0.1.20-alpha
 
 ### Speed leveling

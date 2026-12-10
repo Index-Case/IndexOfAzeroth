@@ -13,3 +13,6 @@ tip.age.minutes = {n} min
 tip.age.hours = {n} h
 tip.age.days = {n} days
 tip.error = the Auction price line in item tooltips
+
+feed.error = the feed of the Index's prices into Auctionator
+feed.failed =The Index could not put its auction prices into Auctionator. This version of Auctionator has changed the price function the Index uses, so Auctionator shows only the prices of Auctionator scans.

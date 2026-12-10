@@ -1,0 +1,24 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: name, level, race, class, guild, realm, tree, n
+title = Inspect
+close.tip = Close (Escape)
+who = Level {level} {race} {class}
+guild = <{guild}>
+realm = {realm}
+tab.gear = Gear
+tab.talents = Talents
+tab.kills = Kills
+tab.quests = Quests
+tab.dungeons = Dungeons
+tab.professions = Professions
+tab.pvp = PvP
+asking = The Index is asking for the sheet.
+none = The sheet did not come. The member may have gone offline or the game may not have sent the sheet yet.
+again = Ask again
+failed = No sheet
+gear.none = The sheet holds no gear yet.
+talents.none = The sheet holds no talents yet.
+talents.tree = {tree}
+talents.points = {n} points
+talents.points.one = {n} point
+stats.none = The sheet holds no numbers for this tab yet.

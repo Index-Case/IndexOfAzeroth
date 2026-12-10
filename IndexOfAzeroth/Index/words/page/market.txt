@@ -1,0 +1,11 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: ago
+
+served.age = Prices from the Index server, read from Blizzard {ago}
+served.credit = Auction data from Blizzard Entertainment's World of Warcraft API.
+served.lost = The Index server can't be reached right now. Your scans still count, and the Index keeps trying.
+served.none = The Index server can't be reached right now, so the prices come from your scans. The Index keeps trying.
+served.off = Prices from the Index server are off in Options, so the prices come from your scans.
+served.why.scan = The Index can't tell yet which of Blizzard's auction houses your realm trades in. One full scan of your auction house settles it.
+served.why.unclear = Your last scan didn't show clearly which of Blizzard's auction houses your realm trades in. Your next full scan tries again.
+served.why.name = The Index can't tell from your realm's name which of Blizzard's auction houses it trades in, so the prices come from your scans.

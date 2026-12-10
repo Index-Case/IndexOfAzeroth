@@ -1,7 +1,7 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 # placeholders: ago, n, cut, low, high, name, names, coins, count, each, item
 
-title = Crafting
+title = Craft or sell the reagents
 latest = from the market prices of the last scan {ago}
 latest.older = from the market prices of the scan {ago} ago
 loading = The Index is reading the recipes and their prices.
@@ -20,6 +20,13 @@ fees.after = Every figure has the AH cut of {cut} and the deposit for one listin
 odds = The chance that a crafted item sells is not worked out yet. Each recommendation compares market prices only, and its confidence rests on the scans behind those prices.
 ranges = Each figure has a 90% range, worked out from the 90% ranges of the market prices.
 prices = Each reagent is counted at the lower of the price a vendor sells it for and its market price. A reagent with no market price is counted at its vendor price. Tools are kept, so their cost is not counted.
+spikes = An item whose price spiked or was reset sells for its price before the spike until the new price holds for a full listing time. A reagent you buy while its price spikes costs what is listed now. No item sells for more than its cheapest auction now.
+cell.spike = spike
+cell.spike.tip = The price of the crafted item spiked {ago} ago. One unit counts at {coins}, its price before the spike, until the new price holds for a full listing time.
+cell.reset = reset
+cell.reset.tip = Someone bought out the cheap auctions of the crafted item in the last scan to post them higher. One unit counts at {coins}, its price before the reset.
+diagram.auction.spike = Auction house, {each} each as listed now, since the price spiked {ago} ago
+diagram.auction.reset = Auction house, {each} each as listed now, since the cheap auctions were bought out in the last scan
 
 chart = Gain from crafting per craft
 chart.key = Each bar is what the items of one craft sell for, minus what the reagents sell for. Click a bar to see the reagents of the recipe.

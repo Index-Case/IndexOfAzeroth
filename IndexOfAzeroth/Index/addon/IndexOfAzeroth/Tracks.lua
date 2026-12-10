@@ -506,9 +506,15 @@ local function Update(tr, dt)
     end
     if nxt then goal = { t.wx, t.wy } end
   end
-  if t.path and not roam then
-    toward, along, off, t.leg = ns.FollowPath(t.path, t.leg, px, py)
-    t.join = off and toward or nil
+  if t.path then
+    local onward, left, away
+    onward, left, away, t.leg = ns.FollowPath(t.path, t.leg, px, py)
+    if roam then
+      t.join = t.path[#t.path]
+    else
+      toward, along, off = onward, left, away
+      t.join = off and toward or nil
+    end
   end
   t.along = along
   local s = tr.kind == "e" and guide and guide.cur and guide.steps[guide.cur]
@@ -1087,7 +1093,7 @@ ns.On({ "TAXIMAP_OPENED", "TAXIMAP_CLOSED" }, function(event)
 end)
 
 
-local G = { TODO = 0, DONE = 1, WAIT = 2, BLOCKED = 3, PARKED = 4, SKIPPED = 5 }
+local G = { TODO = 0, DONE = 1, WAIT = 2, BLOCKED = 3, PARKED = 4, SKIPPED = 5, HELD = 6 }
 ns.GUIDE = G
 
 local function NearWay(bends, px, py, side) return ns.Geo.NearLine(bends, px, py, side) end
@@ -1764,8 +1770,12 @@ local function Expected(s)
   return true
 end
 
-local function StepState(s)
+local function StepState(s, was)
   local st, why = BaseState(s, guide)
+  if st == G.DONE and s.sid and was ~= G.DONE and ns.GroupChat then
+    local waiting = ns.GroupChat.WaitingFor(s)
+    if waiting[1] then return G.HELD, ns.GroupChat.WaitingLine(waiting), G.HELD end
+  end
   if st ~= G.DONE and StepParked(s) then
     return G.PARKED, st == G.WAIT and ns.Word("both.step-why.parked.waiting", { why = why }) or ns.Word("both.step-why.parked"), st
   end
@@ -1900,7 +1910,8 @@ local function GuideStep(e, i)
               rn = type(e.rn) == "table" and type(e.rn[1]) == "string" and e.rn or nil,
               nr = type(e.nr) == "string" and e.nr or nil,
               hg = type(e.hg) == "string" and e.hg or nil,
-              cq = tonumber(e.cq) }
+              cq = tonumber(e.cq),
+              sid = tonumber(e.sid), mb = type(e.mb) == "table" and e.mb or nil }
   if type(e.at) == "table" then s.wx, s.wy, s.z = e.at[1], e.at[2], e.at[3] end
   local h = e.hearth
   if type(h) == "table" and type(h.b) == "table" and type(h.at) == "table" then
@@ -2326,12 +2337,12 @@ local function Evaluate()
     s.still = s.kind == "S" and chore.StillNeeded(s, guide) or nil
     local line = ns.ItemStepLine and ns.ItemStepLine(s)
     if line and line ~= s.text then s.text, s.name, changed = line, line, true end
-    local st, why, base = StepState(s)
+    local st, why, base = StepState(s, guide.state[i])
     guide.base[i] = base
     if guide.state[i] ~= st or guide.why[i] ~= why then
       local was = guide.state[i]
       guide.state[i], guide.why[i], changed = st, why, true
-      if was ~= nil and st == G.DONE then
+      if was ~= nil and (st == G.DONE or st == G.HELD) and was ~= G.DONE and was ~= G.HELD then
         guide.doneAt[i] = time()
         play.Done(s)
         Event("done", i)
@@ -2356,7 +2367,7 @@ local function Evaluate()
     end
     cur, extra = nil, nil
     for i = 1, #guide.steps do
-      if guide.state[i] == G.TODO then
+      if guide.state[i] == G.TODO or guide.state[i] == G.HELD then
         cur = i
         break
       end
@@ -2381,7 +2392,7 @@ local function Evaluate()
   if afterKey ~= guide.afterKey then guide.afterKey, changed = afterKey, true end
   local over = not cur
   for i = 1, over and #guide.steps or 0 do
-    if guide.state[i] == G.TODO or guide.state[i] == G.WAIT then over = false; break end
+    if guide.state[i] == G.TODO or guide.state[i] == G.WAIT or guide.state[i] == G.HELD then over = false; break end
   end
   if over and guide.over == false and not guide.stopSaid then guide.stopSaid = ns.UI.SayStop(ns.UI.EpicLook(guide.key)) end
   guide.over = over
@@ -2960,7 +2971,8 @@ function ns.GuideLoad(force)
             reach = tonumber(epic.reach),
             later = type(epic.later) == "table" and epic.later or {},
             speed = type(epic.speed) == "table" and epic.speed or nil,
-            reaches = type(epic.reaches) == "table" and epic.reaches or nil }
+            reaches = type(epic.reaches) == "table" and epic.reaches or nil,
+            walks = type(epic.walks) == "table" and epic.walks or nil }
   guide.quests = {}
   for _, s in ipairs(steps) do for _, id in ipairs(s.ids) do guide.quests[id] = true end end
   for _, e in ipairs(guide.ends) do if type(e) == "table" and e.q then guide.quests[e.q] = true end end
@@ -3002,6 +3014,10 @@ function ns.GuideLoad(force)
 end
 
 function ns.GuideInfo() return guide end
+function ns.GuideWaiting(i)
+  local s = guide and guide.steps[i]
+  return (s and ns.GroupChat) and ns.GroupChat.WaitingFor(s) or {}
+end
 
 function ns.GuideRun(g)
   g = g or guide

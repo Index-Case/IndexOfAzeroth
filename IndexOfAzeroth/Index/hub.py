@@ -4,7 +4,7 @@ import threading
 import time
 
 from dungeons import Dungeons, share_stars
-from layers import WorldLayers, lay_gathered, service_names
+from layers import WorldLayers, guide_cut, lay_gathered, service_names
 from indoors import Indoors
 from characters import Characters, realm_type
 import nav
@@ -21,6 +21,9 @@ import races
 from firespots import Firespots
 from statorder import StatOrders
 from auction import Auctions, house_key, house_listed
+import pricesclient
+import groupclient
+import groupsync
 import questplan
 from questpois import QuestPois
 from offers import GiverAnswers
@@ -140,6 +143,7 @@ class Hub:
         self.moves_seen, self.moves_lock = None, threading.Lock()
         self.decks = Decks(self.paths)
         self.xp_pace = XPPace()
+        self.later = False
         self.zone_levels = {}
         self.zone_pvp = {}
         self.city_areas = None
@@ -154,6 +158,7 @@ class Hub:
         self.routes.reach = self.paths.reach
         self.characters.starting_taxi = lambda race, faction, class_id: self.routes.starting_flights(
             races.id_of(race, faction), class_id)
+        self.characters.flight_maps = self.routes.flight_maps
         self.firespots = Firespots()
         self.heights_seen = SeenHeights()
         self.fog = FogPictures()
@@ -166,6 +171,12 @@ class Hub:
                                 vendor_seen=self.vendor_seen.note)
         self.auction.told = lambda brief: self.publish(auction=brief)
         self.auction.marketed = lambda key: share_prices(self)
+        self.prices = pricesclient.Prices()
+        self.auction.served_now = lambda: pricesclient.brief(self, self.prices)
+        self.groupserver = groupclient.Group(self)
+        self.extra["groupServer"] = self.groupserver.brief()
+        self.groupsync = groupsync.Sync(self, self.groupserver)
+        self.extra["groupAsks"] = []
         self.patches = None
         realign.REALIGN.told = self.publish
         realign.REALIGN.place_of = lambda instance, north, west: mapzones.place_name(self, instance, north, west)
@@ -392,6 +403,11 @@ def class_spell_levels(hub, key):
     return out
 
 
+def loop_cut(hub):
+    import counting
+    house = hub.auction.key_of() if getattr(hub, "auction", None) else None
+    return counting.house_fees(hub, house)["cut"] if house else guide_cut()
+
 
 def wire_world(hub, world, wait):
     world.measured_respawn = measured_respawn(hub)
@@ -399,6 +415,7 @@ def wire_world(hub, world, wait):
     world.stand_at = lambda inst, pts: standable(hub, inst, pts)
     world.stand_heights = lambda inst, stops, spawns: stand_heights(hub, inst, stops, spawns)
     world.ah_prices = lambda: hub.auction.loop_prices() if getattr(hub, "auction", None) else (None, {})
+    world.ah_cut = lambda: loop_cut(hub)
     world.pace.current = hub.characters.current
     world.level_cap = hub.characters.max_level
     world.attack_kind = lambda: attack_kind(hub)

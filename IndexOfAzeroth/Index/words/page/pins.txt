@@ -1,0 +1,29 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: name, note, n, most
+label = {name}
+label.note = {name}: {note}
+card.mine = Your pin
+card.of = {name}'s pin
+note.box = A note for everyone who sees the pin, up to {most} letters
+note.none = No note
+save = Save note
+scope = Who sees the pin
+scope.all = Everyone
+scope.all.tip = Everyone on the group server who may see your place sees the pin
+scope.group = Game group
+scope.group.tip = Only the players in your game group see the pin
+remove.tip = Removes the pin for everyone
+guide = Guide me here
+guide.tip = Starts a guide to the pin
+guide.name = {name}'s pin
+guide.sub = a pin on the group server
+hide = A double-click on a pin hides the pin on this Index only.
+full = You have {n} pins already. Remove one before dropping another
+nowhere = The map here has no place for a pin. Zoom in to a continent or a zone
+inside = No pins go inside a dungeon
+offline = Pins need a connection to a group server. Options, Group server holds the Connect key
+failed = No pin change
+dismissed = Dismissed pins
+dismissed.line = {name}: {note}
+dismissed.show = Show
+dismissed.show.tip = Shows the pin on the map again

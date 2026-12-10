@@ -23,6 +23,10 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.join(ROOT, "data", "auction")
 FEED_KEPT = 3000
 SCANS_KEPT = 40
+SERVED = "served"
+SERVED_KEPT = 48
+SERVED_DAYS = 30
+SERVED_BANDS = (0, 1800, 7200, 43200)
 SALES_KEPT = 500
 INTERRUPTED = 5
 STRIP_LOST = 2
@@ -390,6 +394,14 @@ def value_of(listed, sales):
 
 
 
+def kept_scans(metas, now):
+    served = [m for m in metas if m.get("source") == SERVED]
+    mine = [m for m in metas if m.get("source") != SERVED]
+    keep = {id(m) for m in mine[-SCANS_KEPT:]}
+    keep |= {id(m) for m in served[-SERVED_KEPT:] if now - m["started"] <= SERVED_DAYS * DAY}
+    return [m for m in metas if id(m) in keep], [m for m in metas if id(m) not in keep]
+
+
 class House:
 
     def __init__(self, key, folder, keep=True, others=()):
@@ -529,20 +541,13 @@ class House:
     def put(self, scan):
         with self.lock:
             metas = sorted([m for m in self.scans if m["id"] != scan.id] + [scan.meta()], key=lambda m: m["started"])
-            cut = max(0, len(metas) - SCANS_KEPT)
-            dropped, metas = metas[:cut], metas[cut:]
+            metas, dropped = kept_scans(metas, time.time())
             kept = any(m["id"] == scan.id for m in metas)
             if self.keep and kept:
                 os.makedirs(self.folder, exist_ok=True)
                 store.write_bytes(self.scan_path(scan.id), gzip.compress(jsontext.dumps(scan.to_json()).encode("utf-8")))
             self.scans = metas
-            for old in dropped:
-                self.loaded.pop(old["id"], None)
-                if self.keep:
-                    try:
-                        os.remove(self.scan_path(old["id"]))
-                    except OSError:
-                        pass
+            self._forget(dropped)
             if kept:
                 self.loaded[scan.id] = scan
             if scan.keys:
@@ -554,6 +559,24 @@ class House:
             self.index = None
             self.save()
             return added
+
+    def _forget(self, dropped):
+        for old in dropped:
+            self.loaded.pop(old["id"], None)
+            if self.keep:
+                try:
+                    os.remove(self.scan_path(old["id"]))
+                except OSError:
+                    pass
+
+    def drop(self, now):
+        with self.lock:
+            metas, dropped = kept_scans(self.scans, now)
+            if dropped:
+                self.scans = metas
+                self._forget(dropped)
+                self.index = None
+                self.save()
 
     def reckon(self, scan):
         if not scan.complete():
@@ -666,6 +689,7 @@ class Auctions:
         self.version = 0
         self.told = None
         self.marketed = None
+        self.served_now = None
         self.strip_at = self.strip_back = None
         self.saved_seen = {}
         self.demo_thread = None
@@ -865,7 +889,9 @@ class Auctions:
                 out.update(scan=s.id, realm=s.realm, faction=s.faction, state=s.state, complete=s.complete(),
                            whole=s.whole_in(), total=s.total, read=s.read, sent=s.sent, received=s.received(),
                            missing=len(s.missing()), started=s.started, seconds=s.seconds, demo=s.source == "demo")
-            return out
+        if self.served_now:
+            out["served"] = self.served_now()
+        return out
 
     def default_house(self):
         realm, faction = self.realm_now(), self.faction_now()
@@ -1108,6 +1134,17 @@ class Auctions:
         return {"house": h.key, "items": out}
 
 
+    def take_served(self, realm, faction, answer):
+        scan = served_scan(answer, realm, faction)
+        return self._put(self.house(realm, faction), scan)
+
+    def expire_served(self):
+        with self.lock:
+            houses = list(self.houses.values())
+        for house in houses:
+            house.drop(self.now())
+
+
     def import_saved(self, table, now=None):
         now = self.now() if now is None else now
         changed = []
@@ -1238,6 +1275,28 @@ class Auctions:
         brief = self.take_head(data) if kind == "auction" else self.take_chunk(data)
         if self.told:
             self.told(brief)
+
+
+def served_scan(answer, realm, faction):
+    t = int(answer["modified"])
+    s = Scan(t, realm, faction, t, source=SERVED)
+    s.state, s.whole, s.keys, s.ended, s.finished = "done", True, True, t, True
+    s.bands = list(SERVED_BANDS)
+    rows = []
+    for key, entry in (answer.get("prices") or {}).items():
+        item, bonuses = split_key(key)
+        if item is None:
+            continue
+        tail = ":".join(map(str, bonuses))
+        for buy, count, band, n in entry.get("listings") or ():
+            flags = band if 0 <= band <= 3 else AUCTION_BAND
+            rows += [(item, tail, int(count), int(buy), 0, flags, "")] * int(n)
+        for bid, count, band, n in entry.get("bidOnly") or ():
+            flags = (band if 0 <= band <= 3 else AUCTION_BAND) | AUCTION_MIN_BID
+            rows += [(item, tail, int(count), 0, int(bid), flags, "")] * int(n)
+    s.chunks = {1: rows}
+    s.parts, s.total, s.read, s.sent = 1, len(rows), len(rows), len(rows)
+    return s
 
 
 def _item_infos(keys):

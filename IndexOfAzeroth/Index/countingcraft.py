@@ -8,8 +8,9 @@ import auctiondays as ad
 from auction import in_house
 import auctionmarket as am
 import crafting
+import craftmoney
 import gamedata
-from counting import steps_of
+from counting import house_fees, steps_of
 
 DRAWS = 2000
 SEED = 1613
@@ -40,8 +41,8 @@ class HouseSources(crafting.Sources):
         return self._kept("vendor", item, make)
 
     def auction(self, item, spots):
-        p = (self.prices.get(str(item)) or {}).get("price")
-        return {"price": p["price"], "cheaper": True, "seconds": 0.0} if p else None
+        w = craftmoney.market_worth(self.prices.get(str(item)))
+        return {"price": w["buy"], "cheaper": True, "seconds": 0.0} if w else None
 
     def spot(self, item, way, short=None):
         return None
@@ -50,18 +51,17 @@ class HouseSources(crafting.Sources):
         return None
 
 
-def fees_of(rules):
-    cut, deposit = (rules or {}).get("cut"), (rules or {}).get("deposit")
-    return None if cut is None or deposit is None else (cut, deposit)
+def shown_fees(fees):
+    return fees if fees["read"] else None
 
 
 def sold_at(sims, item, units, fees):
     gross = sims * units
     if not fees:
         return gross
-    cut, deposit = fees
-    paid = max(deposit.get("least") or 0, (deposit.get("rate") or 0) * (gamedata.item_sell_price(item) or 0) * units)
-    return gross * (1 - cut) - paid
+    deposit = fees["deposit"]
+    paid = max(deposit["least"], deposit["share"] * (gamedata.item_sell_price(item) or 0) * units)
+    return gross * (1 - fees["cut"]) - paid
 
 
 def price_draws(row, rng, n=DRAWS):
@@ -90,12 +90,14 @@ def craft_row(src, spell, prices, fees, who):
            "steps": None, "scans": None, "seen": None, "odds": None}
     used = []
     row = priced(prices, rec["item"])
-    product = price_draws(row, rng) if row else None
+    sells = craftmoney.market_worth(row) if row else None
+    product = price_draws(row, rng) * sells["scale"] if row else None
     if row:
         p, s = row["price"], row.get("sales") or {}
         out["product"] = {"price": p["price"], "low": p["low"], "high": p["high"], "steps": p["steps"],
                           "scans": row["scans"], "seen": row["seen"], "day": s.get("day"), "dayLow": s.get("low"),
-                          "dayHigh": s.get("high"), "daySteps": s.get("steps")}
+                          "dayHigh": s.get("high"), "daySteps": s.get("steps"), "worth": round(sells["sell"], 2),
+                          "why": sells["why"], "since": sells["since"]}
         used.append(row)
     else:
         out["missing"].append("product")
@@ -108,11 +110,17 @@ def craft_row(src, spell, prices, fees, who):
             continue
         item, n, way, market = r["item"], r["need"], r["pick"], priced(prices, r["item"])
         got = {"item": item, "name": r["name"], "count": n, "way": way, "unit": None, "low": None, "high": None,
-               "sell": None, "sellUnit": None}
+               "sell": None, "sellUnit": None, "why": None, "since": None}
         draws = price_draws(market, rng) if market else None
+        w = craftmoney.market_worth(market) if market else None
+        if w:
+            got.update(why=w["why"], since=w["since"])
         if way == "vendor":
             got["unit"] = r["ways"]["vendor"]["price"]
             cost, cost_mid = cost + got["unit"] * n, cost_mid + got["unit"] * n
+        elif way == "auction" and w["why"]:
+            got.update(unit=w["buy"], low=w["buy"], high=w["buy"])
+            cost, cost_mid = cost + w["buy"] * n, cost_mid + w["buy"] * n
         elif way == "auction":
             p = market["price"]
             got.update(unit=p["price"], low=p["low"], high=p["high"])
@@ -121,9 +129,9 @@ def craft_row(src, spell, prices, fees, who):
             costed = False
         pays = None if market else gamedata.item_sell_price(item)
         if market:
-            got.update(sell="auction", sellUnit=market["price"]["price"])
-            value = value + sold_at(draws, item, n, fees)
-            value_mid += float(sold_at(np.array([market["price"]["price"]]), item, n, fees)[0])
+            got.update(sell="auction", sellUnit=round(w["sell"], 2))
+            value = value + sold_at(draws * w["scale"], item, n, fees)
+            value_mid += float(sold_at(np.array([w["sell"]]), item, n, fees)[0])
             used.append(market)
         elif pays:
             got.update(sell="vendor", sellUnit=pays)
@@ -137,7 +145,7 @@ def craft_row(src, spell, prices, fees, who):
         out["cost"] = figure(cost_mid, cost)
     if row:
         worth = sold_at(product, rec["item"], rec["makes"], fees)
-        worth_mid = float(sold_at(np.array([row["price"]["price"]]), rec["item"], rec["makes"], fees)[0])
+        worth_mid = float(sold_at(np.array([sells["sell"]]), rec["item"], rec["makes"], fees)[0])
         out["value"] = figure(worth_mid, worth)
         if costed:
             out["margin"] = figure(worth_mid - cost_mid, worth - cost)
@@ -175,13 +183,14 @@ def answer(hub, house=None, every=False, which="all"):
              if in_house(b["realm"], b["faction"], got["house"]) and (only is None or k in only)]
     known = {s for b in books for s in b["known"]}
     pd = planning.prof_data()
-    stamp = (m.get("rests"), id(pd), tuple(sorted((b["name"], tuple(sorted(b["known"]))) for b in books)))
+    fees = shown_fees(house_fees(hub, got["house"]))
+    stamp = (m.get("rests"), id(pd), tuple(sorted((b["name"], tuple(sorted(b["known"]))) for b in books)),
+             fees and (fees["cut"], fees["deposit"]["share"], fees["deposit"]["least"]))
     slot = (got["folder"], bool(every), only is None)
     kept = _kept.get(slot)
     if kept and kept[0] == stamp:
         return {**kept[1], "now": out["now"], "summarising": got["summarising"]}
     prices = {r["item"]: r for r in m["items"]}
-    fees = fees_of(m.get("rules"))
     src = HouseSources(pd, prices)
     rows = [craft_row(src, s, prices, fees, sorted(b["name"] for b in books if str(s) in b["known"]))
             for s in recipes_for(pd.cd, prices, known, every)]
@@ -193,6 +202,6 @@ def answer(hub, house=None, every=False, which="all"):
         for g in r["reagents"]:
             g["icon"] = (infos.get(str(g["item"])) or {}).get("icon")
     out.update(made=m.get("made"), newest=m.get("newest"), recipes=rows,
-               fees=None if not fees else {"cut": fees[0], "deposit": fees[1]})
+               fees=None if not fees else {"cut": fees["cut"], "deposit": fees["deposit"]})
     _kept[slot] = (stamp, out)
     return out

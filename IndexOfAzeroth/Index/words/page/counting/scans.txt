@@ -39,3 +39,5 @@ by.record = was playing then
 by.record.tip = This scan has no character recorded. The name is the character who was playing at the time.
 by.none = Unknown
 by.none.tip = This scan has no character recorded, and no character was recorded as playing at the time.
+served = Prices from the Index server
+served.tip = The Index got these prices from its server, which reads your auction house from Blizzard every hour. A line shows here only when new prices arrived. Auction data from Blizzard Entertainment's World of Warcraft API.
