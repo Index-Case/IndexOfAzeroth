@@ -27,6 +27,7 @@ IN_RELEASE = {
     "game.json": PLAYER,
     "trainerprices.json": PLAYER,
     "entrances_seen.json": PLAYER,
+    "realms.json": SHIPS,
 }
 STORES = frozenset(IN_RELEASE)
 _main = []

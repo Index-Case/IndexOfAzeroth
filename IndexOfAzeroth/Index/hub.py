@@ -168,7 +168,9 @@ class Hub:
                                 faction_now=lambda: (self.characters.last() or {}).get("faction"),
                                 who_now=lambda: (self.characters.current,
                                                  (self.characters.data["chars"].get(self.characters.current) or {}).get("name")),
-                                vendor_seen=self.vendor_seen.note)
+                                vendor_seen=self.vendor_seen.note,
+                                realm_for=self.characters.realm_for)
+        self.characters.on_realm = lambda: start_thread("houses kept under no realm joining it", self.auction.rehome)
         self.auction.told = lambda brief: self.publish(auction=brief)
         self.auction.marketed = lambda key: share_prices(self)
         self.prices = pricesclient.Prices()

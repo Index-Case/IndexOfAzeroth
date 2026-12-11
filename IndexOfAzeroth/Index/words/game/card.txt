@@ -53,3 +53,5 @@ here = While you're here
 then = Then
 
 later-back = Click to take this quest back into the plan.
+
+errand-drop = drop a quest for room

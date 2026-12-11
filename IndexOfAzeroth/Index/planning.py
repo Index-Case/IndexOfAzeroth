@@ -4847,7 +4847,7 @@ def weigh_route(hub, start, goal, name, side, taxi, hearth, patience=None, ghost
                     known[w[:3]] = math.inf if cut else counted
 
     def rank(p):
-        return bool(p.get("cut")), bool(p.get("late")), p["cost"]
+        return bool(p.get("cut") or p.get("late")), p["cost"]
     weighed = second is not None or bool(level)
     if not weighed:
         plans = ahead[:1]

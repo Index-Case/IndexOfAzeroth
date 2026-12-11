@@ -1293,7 +1293,7 @@ function doorHtml(s, steps, states, live) {
     ...why].filter(Boolean).join(" ") + inside)}</div>`;
 }
 function doorCarry(s, log) {
-  const bags = typeof alts !== "undefined" ? alts.data?.chars?.[app.character]?.bags?.items : null;
+  const bags = alts.data?.chars?.[app.character]?.bags?.items;
   const have = [], gets = [];
   for (const c of s.cy || []) {
     if (!c.n || !log.has(c.q)) continue;

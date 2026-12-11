@@ -79,12 +79,13 @@ function statOrderPicked(e) {
 }
 function statOrderKey(e) {
   const b = e.target.closest?.(".so-box");
-  if (!b) return;
+  if (!b) return false;
   const at = +b.dataset.soAt, last = soShown().row.length - 1;
   const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last }[e.key];
-  if (to === undefined) return;
+  if (to === undefined) return false;
   e.preventDefault();
   moveStat(at, Math.max(0, Math.min(last, to)));
+  return true;
 }
 function statOrderDrag(e) {
   const b = e.target.closest?.(".so-box");
@@ -116,7 +117,6 @@ if (typeof document !== "undefined" && document.getElementById("stat-order")) {
   const box = $("stat-order");
   box.addEventListener("click", statOrderClicked);
   box.addEventListener("change", statOrderPicked);
-  box.addEventListener("keydown", statOrderKey);
   for (const kind of ["dragstart", "dragover", "drop", "dragend"]) box.addEventListener(kind, statOrderDrag);
   document.addEventListener("click", (e) => { if (e.target.closest?.("[data-stat-order]")) openStatOrder(); });
   closable(LAYER.question, () => statOrder.open, closeStatOrder);

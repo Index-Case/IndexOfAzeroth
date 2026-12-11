@@ -2508,10 +2508,10 @@ button.up-slot-head:hover { color: var(--ivory); }
 .giver-name { display: block; color: var(--ivory); font: 14px var(--serif); }
 .giver-row small { display: block; font: 11px var(--sans); color: var(--text-dim); }
 .giver-row td.num > span { display: block; }
-.giver-row.unplaced { cursor: default; }
+.giver-row.unplaced { cursor: var(--cursor-open, default); }
 .giver-row.shown { background: color-mix(in srgb, var(--list-blue) 70%, transparent); }
 .market-row[data-find] .market-item { cursor: var(--cursor-open, pointer); }
-.givers-item .market-row[data-find] .market-item { cursor: default; }
+.givers-item .market-row[data-find] .market-item { cursor: var(--cursor-open, default); }
 .plan-materials { margin-top: 6px; }
 .plan-material { padding: 4px 0 2px calc(var(--depth, 0) * 14px); }
 .plan-material .pm-item { display: flex; align-items: center; gap: 6px; }
@@ -2745,7 +2745,7 @@ body.replay-open .plan-stage { display: none; }
   flex: 1 1 0; min-width: min-content; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px;
   padding: 5px 4px 6px; font: 600 11px/1.2 var(--sans); color: var(--forever-cream); text-align: center; word-break: keep-all;
   background: linear-gradient(color-mix(in srgb, var(--forever-teal) 45%, var(--panel-deep)), color-mix(in srgb, var(--forever-teal) 18%, var(--panel-deep)));
-  border: 1px solid var(--black); box-shadow: inset 0 0 0 1px var(--bronze-dark); cursor: var(--cursor-grab, grab);
+  border: 1px solid var(--black); box-shadow: inset 0 0 0 1px var(--bronze-dark); cursor: var(--cursor-open, grab);
 }
 .so-box small { font: 11px var(--serif); color: var(--forever-tan); }
 .so-box.top { box-shadow: inset 0 0 0 1px var(--bronze-light); }

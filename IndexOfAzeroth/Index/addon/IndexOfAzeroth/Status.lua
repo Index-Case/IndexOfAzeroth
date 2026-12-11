@@ -2115,13 +2115,22 @@ local PROFESSIONS = { Alchemy = true, Blacksmithing = true, Enchanting = true, E
   Leatherworking = true, Mining = true, Skinning = true, Tailoring = true, Jewelcrafting = true, Inscription = true,
   Cooking = true, ["First Aid"] = true, Fishing = true, Lockpicking = true }
 
+local realmNamed
+function ns.RealmName()
+  local name = PlainText(Call(GetRealmName))
+  local named = name ~= nil and name:find("%S") ~= nil
+  if named and not realmNamed then ns.characterDirty = true end
+  realmNamed = named
+  return named and name or ""
+end
+
 function ns.NameParts()
   local first, second = Call(UnitFullName, "player")
   first, second = Plain(first), Plain(second)
   if not first then first, second = Call(UnitName, "player"); first, second = Plain(first), Plain(second) end
   first = first or ""
   if not second and first:find("-", 1, true) then first, second = first:match("^([^-]+)%-(.+)$") end
-  local realm = Plain(Call(GetRealmName)) or ""
+  local realm = ns.RealmName()
   local normalized = Plain(Call(GetNormalizedRealmName)) or realm:gsub("[%s%-]", "")
   local surname = second
   if surname then surname = surname:match("^([^-]+)") end

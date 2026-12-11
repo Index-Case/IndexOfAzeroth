@@ -1,6 +1,16 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.23-alpha
+
+### Planning
+- Fixed: A step a short ride away could get a trip of flights and zeppelins many times longer than the walk. The walk now wins.
+- Fixed: A route never comes back to a town it left.
+
+### The Index
+- Fixed: A character whose realm the game doesn't name takes the realm's name from the Index's list of realms.
+- Fixed: Three places on the page showed the plain cursor in place of the gauntlet.
+
 ## 0.1.22-alpha
 
 ### Playing together

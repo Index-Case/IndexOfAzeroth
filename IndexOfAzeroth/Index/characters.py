@@ -7,6 +7,7 @@ import statistics
 import threading
 import time
 import legacynodes
+import mainstores
 import playerstores
 import store
 import storewriter
@@ -51,7 +52,40 @@ def realm_of(c, every):
         return c["realm"].strip()
     number = realm_number((c or {}).get("guid"))
     return next((o["realm"].strip() for o in every if number and realm_number(o.get("guid")) == number
-                 and realm_readable(o.get("realm"))), "")
+                 and realm_readable(o.get("realm"))), "") or (known_realms().get(number, "") if number else "")
+
+
+_realms_lock = threading.Lock()
+_realms = {}
+
+
+def _realms_path():
+    return os.path.join(os.path.dirname(STATE), "realms.json")
+
+
+def known_realms():
+    path = _realms_path()
+    with _realms_lock:
+        if path not in _realms:
+            got = store.load_json(mainstores.standing(path), {})
+            _realms[path] = {str(k): v.strip() for k, v in (got.items() if isinstance(got, dict) else ())
+                             if str(k).isdigit() and realm_readable(v)}
+        return dict(_realms[path])
+
+
+def learn_realm(number, name):
+    number = str(number or "")
+    if not number.isdigit() or not realm_readable(name):
+        return False
+    name, path = name.strip(), _realms_path()
+    known_realms()
+    with _realms_lock:
+        table = _realms[path]
+        if table.get(number) == name:
+            return False
+        table[number] = name
+        storewriter.save_json_later(path, dict(sorted(table.items(), key=lambda p: int(p[0]))))
+        return True
 
 
 _REGION_WORD = re.compile(r"(EU|NA|US)\d*", re.I)
@@ -99,8 +133,9 @@ def same_realm(a, b):
 
 
 def realm_id(c):
-    if realm_readable((c or {}).get("realm")):
-        return c["realm"].strip()
+    named = realm_of(c, ())
+    if named:
+        return named
     number = realm_number((c or {}).get("guid"))
     return f"#{number}" if number else ""
 
@@ -224,6 +259,7 @@ class Characters:
         self.data = self.load()
         self.current = None
         self.on_move = None
+        self.on_realm = None
         self.held = False
         self.pending = None
         self.saved = 0
@@ -241,6 +277,8 @@ class Characters:
         d.setdefault("chars", {})
         d.setdefault("samples", [])
         every = list({**d.get("removed", {}), **d["chars"]}.values())
+        for c in sorted(every, key=lambda c: c.get("lastSeen") or 0):
+            learn_realm(realm_number(c.get("guid")), c.get("realm"))
         for c in every:
             if not realm_readable(c.get("realm")) and realm_of(c, every):
                 c["realm"] = realm_of(c, every)
@@ -269,6 +307,7 @@ class Characters:
             if key not in chars and key in removed:
                 chars[key] = removed.pop(key)
                 chars[key].pop("removedAt", None)
+            named = realm_readable(ch.get("realm")) and not realm_readable((chars.get(key) or {}).get("realm"))
             record = chars.setdefault(key, {"name": ch["name"], "realm": ch.get("realm", "")})
             other = before is not None and key != before
             if key != self.current:
@@ -280,10 +319,12 @@ class Characters:
                           professions=ch.get("professions", []), **({"guid": ch["guid"]} if ch.get("guid") else {}),
                           **({"guild": ch["guild"]} if "guild" in ch else {}))
             self.version += 1
-            if changed or renamed:
+            if changed or renamed or named:
                 self.save()
         if moved and self.on_move:
             self.on_move(*moved)
+        if (named or renamed) and self.on_realm:
+            self.on_realm()
         return other
 
     def _realm(self, ch, key):
@@ -292,6 +333,7 @@ class Characters:
             return {**ch, "realm": realm_of({**ch, "realm": (every.get(key) or {}).get("realm")}, every.values())}, False
         name, number = ch["realm"].strip(), realm_number(ch.get("guid"))
         renamed = False
+        learn_realm(number, name)
         for c in every.values() if number else ():
             if realm_number(c.get("guid")) == number and c.get("realm") != name:
                 if realm_readable(c.get("realm")):
@@ -307,6 +349,12 @@ class Characters:
                        if c.get("realm") == realm} - {None}
             return [n for num in sorted(numbers) for n in (self.data.get("realmNames") or {}).get(num, []) + [f"#{num}"]
                     if n != realm]
+
+    def realm_for(self, key):
+        with self.lock:
+            every = {**self.data.get("removed", {}), **self.data["chars"]}
+            c = every.get(self._resolve(key)) if key else None
+            return realm_of(c, every.values()) if c else ""
 
     def _key_of(self, ch):
         if ch.get("guid"):

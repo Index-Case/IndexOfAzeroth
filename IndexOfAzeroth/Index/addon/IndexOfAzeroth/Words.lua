@@ -325,6 +325,7 @@ local WORDS = {
   ["game.card.here"] = "While you're here",
   ["game.card.then"] = "Then",
   ["game.card.later-back"] = "Click to take this quest back into the plan.",
+  ["game.card.errand-drop"] = "drop a quest for room",
   ["game.declutter.title"] = "Abandon quests in {zone}",
   ["game.declutter.help"] = "Every ticked quest in this list is abandoned when you click Abandon. Untick a quest to keep it. Hover over a reward to see its tooltip.",
   ["game.declutter.quest"] = "[{level}] {quest}",

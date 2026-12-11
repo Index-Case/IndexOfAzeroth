@@ -109,6 +109,7 @@ function keyed(e) {
   }
   ctpSkip();
   if (!e.altKey && e.target?.closest?.(".ol-item") && legendKey(e)) return;
+  if (e.target?.closest?.(".so-box") && statOrderKey(e)) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.target?.closest?.("input, textarea, select, [contenteditable]")) return;
   if (e.target?.closest?.(".lg-row[data-lit]") && zoneRowKey(e)) return;
   const hotkey = HOTKEYS.get(e.key.toLowerCase());

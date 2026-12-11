@@ -206,7 +206,7 @@ local naming = {
   verbs = { P = "Pick up", O = "Finish", T = "Turn in", D = "Go into the dungeon for" },
   errand = { train = "train", repair = "repair", sell = "sell", restock = "buy what you're low on",
              bind = "set your hearth", flightpath = "learn the flight path", learn = "learn", supplies = "buy supplies",
-             craft = "craft", camp = "make camp", wall = "what comes next waits", drop = "drop a quest for room" },
+             craft = "craft", camp = "make camp", wall = "what comes next waits", drop = ns.Word("game.card.errand-drop") },
 }
 function naming.Chore(step)
   if step.text and step.text ~= "" then return step.text end

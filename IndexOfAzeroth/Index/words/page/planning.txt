@@ -30,6 +30,7 @@ mark.inn = Set your hearth
 mark.flight = Learn a flight path
 mark.camp = Make camp
 mark.warning = Steps for later
+mark.incomplete = Drop a quest
 tip.chain = This quest comes after {after} in its chain.
 stage.log = Reading your quest log
 stage.offers = Finding the quests you can pick up

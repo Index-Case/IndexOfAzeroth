@@ -482,6 +482,17 @@ class House:
         if (d.get("nextScanAt") or 0) > (self.next_scan_at or 0):
             self.next_scan_at, self.no_answer = d["nextScanAt"], bool(d.get("noAnswer"))
 
+    def join(self, folders):
+        with self.lock:
+            for other in folders:
+                if other in self.folders:
+                    continue
+                self.folders.append(other)
+                if os.path.basename(other) not in self.merged:
+                    self.take_in(store.load_json(playerstores.standing(os.path.join(other, "house.json")), {}))
+                    self.merged.append(os.path.basename(other))
+            self.save()
+
     def note_next(self, at, silent):
         with self.lock:
             if at is None or (self.next_scan_at or 0) > at or (at, bool(silent)) == (self.next_scan_at, self.no_answer):
@@ -673,8 +684,9 @@ class House:
 class Auctions:
 
     def __init__(self, folder=FOLDER, infos=None, realm_now=None, now=time.time, faction_now=None, who_now=None,
-                 vendor_seen=None):
+                 vendor_seen=None, realm_for=None):
         self.folder, self.now = folder, now
+        self.realm_for = realm_for or (lambda key: "")
         self.vendor_seen = vendor_seen
         self.who_now = who_now or (lambda: None)
         self.infos = infos or _item_infos
@@ -704,9 +716,36 @@ class Auctions:
             d = store.load_json(playerstores.standing(os.path.join(folder, "house.json")), {})
             if d.get("realm") is not None and d.get("faction") is not None:
                 newest = max((m.get("started") or 0 for m in d.get("scans") or ()), default=0)
-                self.stored[house_key(d["realm"], d["faction"])].append((newest, folder))
+                key = self._home_of(d["realm"], d["faction"], d.get("scans") or ()) or house_key(d["realm"], d["faction"])
+                self.stored[key].append((newest, folder))
         for key in list(self.stored):
             self.house(*key.split("|", 1))
+
+    def _home_of(self, realm, faction, scans):
+        if realm_readable(realm):
+            return None
+        homes = {house_key(r, faction) for r in (self.realm_for(m.get("byKey")) for m in scans if m.get("byKey")) if r}
+        return homes.pop() if len(homes) == 1 else None
+
+    def rehome(self):
+        with self.lock:
+            for key, h in list(self.houses.items()):
+                if h.realm or not h.keep:
+                    continue
+                with h.lock:
+                    scans = list(h.scans)
+                home = self._home_of("", h.faction, scans)
+                if not home:
+                    continue
+                del self.houses[key]
+                self.stored.pop(key, None)
+                newest, have = max((m.get("started") or 0 for m in scans), default=0), {f for _, f in self.stored[home]}
+                self.stored[home] += [(newest, f) for f in h.folders if f not in have]
+                if home in self.houses:
+                    self.houses[home].join(h.folders)
+                else:
+                    self.house(*home.split("|", 1))
+                self.version += 1
 
     def _folders(self, key):
         named = slug(*key.split("|", 1))

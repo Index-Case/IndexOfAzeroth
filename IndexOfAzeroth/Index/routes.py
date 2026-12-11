@@ -124,8 +124,9 @@ def walk_cost(a, b):
 
 class Network:
 
-    def __init__(self, points, links, dungeon_inside, door_points):
+    def __init__(self, points, links, dungeon_inside, door_points, places=None):
         self.points, self.dungeon_inside, self.door_points = points, dungeon_inside, door_points
+        self.places = places or {}
         self.links_from = [[] for _ in points]
         for link, (i, j, cost, leg) in enumerate(links):
             self.links_from[i].append((j, cost, leg, link))
@@ -402,8 +403,10 @@ class Routes:
         mine = lambda item: ("doors", item["dungeon"]) in opened if item.get("needs") else yours(item, side, race)
         points = [("start", None), ("goal", None)]
         links = []
+        places = {}
         for ride in () if ghost else filter(mine, self.data["rides"]):
             stops, first = ride_stops(ride), len(points)
+            places.update((first + k, name) for k, (name, _, _) in enumerate(stops))
             points += [(name, at) for name, at, _ in stops]
             wait = sum(s[2] for s in stops) / 2
             kind = RIDE_WORDS.get(ride["kind"], "Boat")
@@ -433,9 +436,11 @@ class Routes:
         where, learn_at = {}, {}
         for fid, n in flights.items():
             where[fid] = len(points)
+            places[len(points)] = place_of(n["name"])
             points.append((f"the {place_of(n['name'])} flight master", (n["map"], *n["at"][:3])))
         for fid, n in learnable.items():
             learn_at[fid] = len(points)
+            places[len(points)] = place_of(n["name"])
             points.append((f"the {place_of(n['name'])} flight master, to learn its flight path", (n["map"], *n["at"][:3])))
         for a, b, yards, *rest in self.data.get("flights", {}).get("hops", ()):
             if b not in where or (a not in where and a not in learn_at):
@@ -451,6 +456,7 @@ class Routes:
                 continue
             ia, ib = len(points), len(points) + 1
             a, b = m.get("stops") or (m["a"], m["b"])
+            places.update({ia: m["ends"][0], ib: m["ends"][1]})
             points += [(m["ends"][0], (m["map"], *a[:2])), (m["ends"][1], (m["map"], *b[:2]))]
             cost = ride_seconds(m) * speed
             for i, j, end in ((ia, ib, m["ends"][1]), (ib, ia, m["ends"][0])):
@@ -477,7 +483,7 @@ class Routes:
             links.append((io_, ii, DOOR_COST, {"kind": "door", "name": f"Enter {door['dungeon']}", **needs}))
             links.append((ii, io_, DOOR_COST, {"kind": "door", "name": f"Leave {door['dungeon']}", **needs}))
             dungeon_inside.add(ii)
-        return Network(points, links, dungeon_inside, door_points)
+        return Network(points, links, dungeon_inside, door_points, places)
 
     @staticmethod
     def rides_on(leg):
@@ -536,11 +542,14 @@ class Routes:
         return best[goal], steps
 
     @staticmethod
-    def pointless(steps):
+    def pointless(steps, places=None):
         been = [steps[0][0]] + [s[1] for s in steps]
         rides = [s[3] for s in steps]
-        return len(set(been)) < len(been) or any(a and b and a.get("line") and a.get("line") == b.get("line")
-                                                 for a, b in zip(rides, rides[1:]))
+        if len(set(been)) < len(been) or any(a and b and a.get("line") and a.get("line") == b.get("line")
+                                             for a, b in zip(rides, rides[1:])):
+            return True
+        towns = [t for t, _ in itertools.groupby(t for t in map((places or {}).get, been) if t is not None)]
+        return len(set(towns)) < len(towns)
 
     @staticmethod
     def legs_of(points, steps, goal_name):
@@ -609,6 +618,7 @@ class Ways:
         self.start, self.goal_name, self.speed, self.cuts = start, goal_name, speed, cuts
         self.weighed = {} if weighed is None else weighed
         self.points, self.adj = graph
+        self.places = getattr(getattr(self.adj, "network", None), "places", None)
         self.walkable, self.cut = routes.walkable(self.points, ghost, allow, wait), set()
         self.floor, self.floors, self.pairs, self.learned = floor, {}, {}, 0
         self.same, self.plain = start[0] == goal[0], None
@@ -685,7 +695,7 @@ class Ways:
             split(key, root, banned | {ids[len(root)]}, avoid)
             for m in range(len(root) + 1, len(steps)):
                 split(key, steps[:m], frozenset({ids[m]}), frozenset(s[0] for s in steps[:m]))
-            if not any(s[4] is not None for s in steps) or R.pointless(steps):
+            if not any(s[4] is not None for s in steps) or R.pointless(steps, self.places):
                 continue
             legs, walks = R.legs_of(self.points, steps, self.goal_name)
             way = way_of(self.start, legs)

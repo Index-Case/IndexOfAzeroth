@@ -42,7 +42,7 @@ end
 A.DB = DB
 
 local houseSide
-local function Realm() return PlainText(Call(GetRealmName)) or "" end
+local function Realm() return ns.RealmName() end
 local function Side() return houseSide or PlainText(Call(UnitFactionGroup, "player")) or "Neutral" end
 function A.House() return Realm() .. "|" .. Side() end
 
