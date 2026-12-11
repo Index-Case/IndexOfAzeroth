@@ -2807,14 +2807,38 @@ def mobs_passed(start, pts, mobs):
 
 class Capitals:
 
-    def __init__(self, area_city, sides, rooms=()):
+    def __init__(self, area_city, sides, rooms=(), reach=()):
         self.area_city = np.asarray(area_city, np.int64)
         self.side = dict(sides)
         self.rooms = list(rooms)
+        self.reach = list(reach)
+        self.reached = {c for _, c, *_ in self.reach}
         held = (array_digest(self.area_city), sorted((int(c), str(s)) for c, s in self.side.items()),
                 [(int(i), int(c), float(t), float(left), float(cell), array_digest(np.asarray(m, bool)))
-                 for i, c, t, left, cell, m in self.rooms])
+                 for i, c, t, left, cell, m in self.rooms],
+                [(int(i), int(c), float(t), float(left), float(cell), array_digest(np.asarray(m, bool)))
+                 for i, c, t, left, cell, m in self.reach])
         self.stamp = hashlib.blake2b(repr(held).encode("utf-8"), digest_size=16).hexdigest()
+
+    def in_reach(self, inst, north, west, city):
+        city = np.asarray(city, np.int64)
+        if not self.reached or not city.any():
+            return city
+        north, west = np.broadcast_to(np.asarray(north, np.float64), city.shape), \
+            np.broadcast_to(np.asarray(west, np.float64), city.shape)
+        near = np.zeros(city.shape, bool)
+        for at, c, top, left, cell, mask in self.reach:
+            if at != inst:
+                continue
+            mine = city == c
+            if not mine.any():
+                continue
+            r, k = np.floor((top - north[mine]) / cell).astype(np.int64), np.floor((left - west[mine]) / cell).astype(np.int64)
+            on = (r >= 0) & (r < mask.shape[0]) & (k >= 0) & (k < mask.shape[1])
+            hit = np.zeros(len(r), bool)
+            hit[on] = mask[r[on], k[on]]
+            near[mine] |= hit
+        return np.where(np.isin(city, list(self.reached)) & ~near, 0, city)
 
     def enemy(self, side):
         if side not in facts.FACTION_BITS:
@@ -2841,7 +2865,7 @@ class Capitals:
         return out
 
     def at(self, inst, north, west, z, ground, area):
-        out = self.of_areas(area)
+        out = self.in_reach(inst, north, west, self.of_areas(area))
         z, ground = np.asarray(z, np.float64), np.asarray(ground, np.float64)
         with np.errstate(invalid="ignore"):
             under = z < ground - CITY_UNDER
@@ -2992,7 +3016,7 @@ class Paths:
     def city_at(self, instance, point, z=None, indoors=None):
         north, west = np.array([point[0]], np.float64), np.array([point[1]], np.float64)
         area, ground = self.ground_at(instance, north, west)
-        got = int(self.capitals.of_areas(area)[0])
+        got = int(self.capitals.in_reach(instance, north, west, self.capitals.of_areas(area))[0])
         top = max(z) if isinstance(z, tuple) else z
         if got or indoors is False and top is None or (top is not None and np.isfinite(ground[0]) and top >= ground[0] - CITY_UNDER):
             return got
@@ -3542,11 +3566,16 @@ class Paths:
             over &= ~np.isin(zone, list(ends))
         g["over"], g["zone"] = over, zone
 
-    def mark_capitals(self, g, costly):
+    def mark_capitals(self, g, costly, inst=None, r0=0, c0=0, stride=1):
         if self.capitals is None or "area" not in g:
             return
         city = self.capitals.of_areas(g["area"])
         city = np.where(np.isin(city, list(costly)), city, 0)
+        if city.any() and inst is not None:
+            h, w = city.shape
+            north = CORNER - (r0 + (np.arange(h) + 0.5) * stride) * CELL
+            west = CORNER - (c0 + (np.arange(w) + 0.5) * stride) * CELL
+            city = self.capitals.in_reach(inst, north[:, None], west[None, :], city)
         if city.any():
             g["city"], g["capital"] = city, city > 0
 
@@ -3756,7 +3785,7 @@ class Search:
                                  exempt=self.exempt)
         self.costly = frozenset() if dungeon else self.paths.costly(self.walker)
         if self.costly:
-            self.paths.mark_capitals(g, self.costly)
+            self.paths.mark_capitals(g, self.costly, self.instance, self.r0, self.c0)
 
     def coarse(self):
         r0, c0, stride = self.r0, self.c0, self.stride

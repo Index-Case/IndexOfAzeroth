@@ -451,7 +451,7 @@ def opened(q, offered):
 class Epic:
     def __init__(self, dungeon, chain, to_world, level, side, class_id, done, log, anchor, door=None, parked=(),
                  faces=None, spawns_of=None, danger_of=None, mob_level=None, counts=None, offered=(),
-                 with_gets=None, objectives=None, book=None, heights_of=None, levels=None, zone_side=None):
+                 with_gets=None, objectives=None, book=None, heights_of=None, levels=None, zone_side=None, walled=None):
         counts, offered, said, levels = counts or {}, set(offered), objectives or {}, levels or {}
         gets = with_gets or (lambda q: q)
         table = places()
@@ -469,7 +469,7 @@ class Epic:
                                               table)))
                       for k, q in chain.items()}
         self.spawns_of, self.danger_of, self.mob_level, self.heights_of = spawns_of, danger_of, mob_level, heights_of
-        self.zone_side = zone_side
+        self.zone_side, self.walled = zone_side, walled
         self.level, self.side, self.class_id = level, side, class_id
         self.done, self.log, self.anchor, self.door = set(done), dict(log), anchor, door
         self.parked = set(parked)
@@ -524,16 +524,21 @@ class Epic:
 
 
     def place(self, givers):
-        for g in givers or []:
-            if g.get("map") is not None:
-                at = self.to_world(g["map"], g["x"], g["y"])
-                if at:
-                    return ((*at, g["z"]) if g.get("z") is not None else at), g["name"]
+        g = self.giver(givers)
+        at = g and g.get("map") is not None and self.to_world(g["map"], g["x"], g["y"])
+        if at:
+            return ((*at, g["z"]) if g.get("z") is not None else at), g["name"]
         return None, (givers[0]["name"] if givers else None)
 
     def giver(self, givers):
-        on_map = (g for g in givers or [] if g.get("map") is not None and self.to_world(g["map"], g["x"], g["y"]))
-        return next(on_map, (givers or [None])[0])
+        on_map = [(g, at) for g in givers or [] if g.get("map") is not None
+                  for at in [self.to_world(g["map"], g["x"], g["y"])] if at]
+        if len(on_map) > 1 and self.walled:
+            shut = self.walled([(*at, g["z"]) if g.get("z") is not None else at for g, at in on_map])
+            open_ = [g for (g, _), s in zip(on_map, shut) if not s]
+            if open_:
+                return open_[0]
+        return on_map[0][0] if on_map else (givers or [None])[0]
 
     def thing(self, givers):
         g = self.giver(givers) or {}

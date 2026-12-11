@@ -2201,6 +2201,28 @@ def mob_ranks(hub):
 GUARD_REACH = 60.0
 
 
+def walled_spots(hub, side):
+    paths = getattr(hub, "paths", None)
+    caps = getattr(paths, "capitals", None)
+    enemy = caps.enemy(side) if isinstance(caps, nav.Capitals) else frozenset()
+    if not enemy:
+        return None
+    kept = {}
+
+    def walled(spots):
+        for p in spots:
+            key = tuple(round(float(v), 1) for v in p)
+            if key not in kept:
+                try:
+                    z = np.array([p[3] if len(p) > 3 else np.nan], np.float64)
+                    got = paths.cities_at(p[0], np.array([p[1]], np.float64), np.array([p[2]], np.float64), z)
+                    kept[key] = got is not None and int(got[0]) in enemy
+                except (OSError, ValueError, KeyError):
+                    kept[key] = False
+        return [kept[tuple(round(float(v), 1) for v in p)] for p in spots]
+    return walled
+
+
 def guards_near(hub):
     rows = None
 
@@ -3534,6 +3556,7 @@ def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=No
                                    skills if m is None else m.skills or {}, done if m is None else m.done or set(),
                                    log if m is None else m.log or {}, anchor, parked if m is None else (),
                                    follow=follow, bags=bags_, dungeon_of=dungeon_of, band=band,
+                                   walled=walled_spots(hub, (who.side if m is not None else None) or side),
                                    objectives=objectives if m is None else m.objectives,
                                    levels=who.quest_levels,
                                    pois=hub.questpois.world(lambda m, x, y: world_pos(m, x / 100, y / 100)),

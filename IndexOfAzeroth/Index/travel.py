@@ -993,7 +993,7 @@ class Region:
                             exempt=profile.exempt)
         costly = frozenset() if self.dungeon else paths.costly(profile.walker)
         if costly:
-            paths.mark_capitals(g, costly)
+            paths.mark_capitals(g, costly, self.inst, self.r0, self.c0, STRIDE)
         pop = paths.populated_of(self.inst) if paths.populated_of and not self.dungeon else None
         if pop is not None and not profile.gather:
             top, left, cell, grid = pop

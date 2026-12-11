@@ -7,6 +7,7 @@ import numpy as np
 
 import datafiles
 import geo
+import layers
 import pictures
 from serverlog import log_error, start_thread
 from versioned import Versioned
@@ -15,6 +16,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 MAPS = datafiles.load(os.path.join(ROOT, "data", "maps.json"), {}).get("maps", {})
 HIGHLIGHTS = {m["highlight"] for m in MAPS.values() if m.get("highlight")}
 AREAS = datafiles.load(os.path.join(ROOT, "data", "cities.json"), {}).get("cities", {})
+CITY_REACH = layers.AGGRO_RANGE[1]
+REACH_CELL = 4.0
 
 
 def reload_maps():
@@ -445,7 +448,61 @@ def zone_pvp(maps, rows):
     return out
 
 
-def capital_table(rows, barred=()):
+def city_reach(caps, people, reach=CITY_REACH, cell=REACH_CELL):
+    import facts
+    from scipy.ndimage import distance_transform_edt
+    from scipy.spatial import Delaunay, QhullError, cKDTree
+    by = {}
+    for inst, north, west, z, ground, area, fr, en in people:
+        city = int(caps.at(inst, np.array([north]), np.array([west]), np.array([z]), np.array([ground]),
+                           np.array([area]))[0])
+        side = caps.side.get(city)
+        if not side:
+            continue
+        foe = next((bit for s, bit in facts.FACTION_BITS.items() if s != side), 0)
+        if foe and en & foe and not fr & (1 | foe):
+            by.setdefault((inst, city), []).append((north, west))
+    out = []
+    for (inst, city), spots in sorted(by.items()):
+        pts = np.array(spots, np.float64)
+        top, left = pts[:, 0].max() + reach + cell, pts[:, 1].max() + reach + cell
+        rows = int(math.ceil((top - (pts[:, 0].min() - reach - cell)) / cell))
+        cols = int(math.ceil((left - (pts[:, 1].min() - reach - cell)) / cell))
+        north = top - (np.arange(rows) + 0.5) * cell
+        west = left - (np.arange(cols) + 0.5) * cell
+        grid = np.stack(np.meshgrid(north, west, indexing="ij"), -1).reshape(-1, 2)
+        inside = np.isfinite(cKDTree(pts).query(grid, distance_upper_bound=cell)[0])
+        try:
+            inside |= Delaunay(pts).find_simplex(grid) >= 0
+        except QhullError:
+            pass
+        near = distance_transform_edt(~inside.reshape(rows, cols)) * cell <= reach
+        out.append((inst, city, float(top), float(left), float(cell), near))
+    return out
+
+
+def city_people(hub):
+    import struct
+    by_inst, ground_at = {}, getattr(getattr(hub, "paths", None), "ground_at", None)
+    for sv in getattr(hub.world, "services", None) or () if ground_at else ():
+        for area, pts in sv["s"].items():
+            for x, y in pts:
+                w = hub.world.geo.area_to_world(area, x, y)
+                if w:
+                    by_inst.setdefault(w[2], []).append((w[0], w[1], sv.get("z"), sv.get("fr", 0), sv.get("en", 0)))
+    out = []
+    for inst, group in by_inst.items():
+        try:
+            area, ground = ground_at(inst,np.array([g[0] for g in group], np.float64),
+                                               np.array([g[1] for g in group], np.float64))
+        except (OSError, ValueError, KeyError, struct.error):
+            continue
+        out += [(inst, n, w, np.nan if z is None else z, float(gz), int(a), fr, en)
+                for (n, w, z, fr, en), a, gz in zip(group, area.tolist(), ground.tolist())]
+    return out
+
+
+def capital_table(rows, barred=(), people=()):
     import nav
     parent = {int(r["ID"]): int(r["ParentAreaID"] or 0) for r in rows}
     sides = capital_sides(rows, barred)
@@ -462,7 +519,8 @@ def capital_table(rows, barred=()):
         cells = np.repeat(np.array(runs[0::2], np.int64), runs[1::2])
         named = np.array(g["zones"], np.int64)[cells].reshape(g["rows"], g["cols"])
         rooms.append((m["instance"], city, w["top"], w["left"], g["cell"], named == int(k)))
-    return nav.Capitals(area_city, sides, rooms)
+    whole = nav.Capitals(area_city, sides, rooms)
+    return nav.Capitals(area_city, sides, rooms, city_reach(whole, people)) if people else whole
 
 
 def city_names(hub, cities):
@@ -534,7 +592,7 @@ def set_zone_tables(hub):
             rows = client.rows("AreaTable", stored=True)
             hub.zone_pvp = zone_pvp(MAPS, rows)
             hub.city_areas = city_areas(rows, barred)
-            capitals = capital_table(rows, barred)
+            capitals = capital_table(rows, barred, city_people(hub))
             hub.paths.set_tables(zone_levels=walk_levels, capitals=capitals)
             hub.world.set_cities(capitals, hub.paths.cities_at)
         except Exception:

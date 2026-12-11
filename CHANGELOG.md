@@ -1,6 +1,12 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.24-alpha
+
+### Planning
+- Fixed: Ground beside a city of the other side counted as the city. Steps there got no way on foot. Only the ground near the city's people is closed now.
+- Fixed: A quest you can turn in at several NPCs no longer picks one inside a city of the other side.
+
 ## 0.1.23-alpha
 
 ### Planning

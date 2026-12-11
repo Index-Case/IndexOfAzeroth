@@ -430,12 +430,13 @@ class QuestPlan(Epic):
                  raids=False, found_in=None, runs=(), spells=None, log_most=None, closed=None, kept=(),
                  heights_of=None, ways=None, levels=None, seconds=None, mob_rank=None, guards_near=None, zone_side=None,
                  towns=None, holdings=None, dungeons_out=(), colours=None, trivial=None, start_from=None, speed=None,
-                 homes=None, step_busy=None, member=None, members=()):
+                 homes=None, step_busy=None, member=None, members=(), walled=None):
         book_ = book_.for_side(side, class_id)
         super().__init__({"key": key, "name": name, "quests": list(extra)}, book_.quests, to_world, level, side, class_id,
                          done, log, anchor, None, parked, faces, spawns_of=spawns_of, danger_of=danger_of,
                          mob_level=mob_level, counts=counts, offered=offered, with_gets=with_gets, objectives=objectives,
-                         book=book_.quests if extra else None, heights_of=heights_of, levels=levels, zone_side=zone_side)
+                         book=book_.quests if extra else None, heights_of=heights_of, levels=levels, zone_side=zone_side,
+                         walled=walled)
         self.book, self.follow, self.stops = book_, follow, list(stops)
         self.member, self.members, self.who = member, list(members), {}
         self.band_of = "zone" if key.startswith("zone:") else "dungeon"
