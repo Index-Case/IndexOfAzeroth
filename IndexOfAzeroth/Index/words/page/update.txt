@@ -2,7 +2,7 @@
 # placeholders: version, size, game, index
 
 updated = The Index has been updated. This page reloads by itself once you've finished typing or closed the open window.
-offer = Version {version} of the Index is out. The update is {size} MB, so the Index asks before it downloads the update. Do you want to update?
+offer = Version {version} of the Index is out. The update is {size} MB. Do you want to update?
 installer = Version {version} of the Index is out, and it needs the new installer. The Index can't update itself to this version. Download the new installer to get version {version}.
 installing = Version {version} of the Index is going in. The Index restarts for it once it has finished any plan it's making, and this page reloads by itself.
 installed = The Index has been updated to version {version}.

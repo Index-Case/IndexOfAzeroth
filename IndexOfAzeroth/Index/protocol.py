@@ -259,6 +259,9 @@ SHEET = 54
 SHEET_GEAR, SHEET_TALENT, SHEET_NUMBER, SHEET_WORDS = 1, 2, 3, 4
 GROUP_ANSWER = 55
 PLAN_ID_MOST = 24
+ASK_AGAIN = 2
+READY = 3
+READY_WHY_MOST = 16
 SAMPLE = 56
 SAMPLE_SIDES = {1: "Alliance", 2: "Horde", 3: "Neutral"}
 
@@ -278,9 +281,24 @@ def parse_sample(data):
 def parse_group_answer(data):
     r = Reader(data)
     yes = r.take("<B")
+    if yes > READY:
+        raise StripError(f"an answer byte {yes} this Index doesn't read")
     plan = r.str()
     if not plan or len(plan) > PLAN_ID_MOST or not plan.isascii() or not all(ch.isalnum() or ch == "-" for ch in plan):
         raise StripError("a plan id of other characters or length")
+    if yes == READY:
+        ready, why = r.take("<B"), r.str() or None
+        if ready > 1 or (why is not None and not (len(why) <= READY_WHY_MOST and why.isascii() and why.isalpha()
+                                                   and why.islower())):
+            raise StripError("a ready mark of another shape")
+        return {"plan": plan, "ready": ready == 1, "why": why}
+    if yes == ASK_AGAIN:
+        member = r.str() or ""
+        head, _, tail = member.rpartition("-")
+        if not (head.startswith("Player-") and head[7:].isdigit() and len(head) <= 13 and len(tail) == 8
+                and all(ch in "0123456789ABCDEF" for ch in tail)):
+            raise StripError("an ask again with no member's GUID")
+        return {"yes": False, "plan": plan, "again": member}
     return {"yes": yes == 1, "plan": plan}
 
 

@@ -164,7 +164,7 @@ function openVideo(back = null) {
   renderCatchUp();
   renderSound();
   $("video-title").innerHTML = "Video";
-  $("video-screen").innerHTML = `<p class="vd-idle">The orb waits for a link from YouTube, Twitch or Kick.</p>`;
+  $("video-screen").innerHTML = `<p class="vd-idle">The orb plays a link from YouTube, Twitch or Kick.</p>`;
   showVideoLink(true);
 }
 function closeVideo() {

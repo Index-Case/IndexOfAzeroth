@@ -13,7 +13,7 @@ hunt.9 = The innkeeper will gossip for an ale
 hunt.10 = Your pet has gone ahead on the scent
 
 box = Find an NPC or mob by name
-full.tip = This is the full search. It allows more letters off and also searches the titles and zones
+full.tip = This is the full search. It allows more typos and also searches the titles and zones
 failed = The trail went cold. The search didn't go through
 found = {n} found, with the nearest at the top
 found.more = {n} found, with the nearest at the top. Press Enter to search further

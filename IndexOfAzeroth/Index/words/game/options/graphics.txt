@@ -7,7 +7,7 @@ sparkles.help = The game shows the sparkle on lootable quest objects only while 
 sparkles.tip = Forever Loot Sparkles does the same. Both add-ons can run together. While Forever Loot Sparkles runs, the sparkle stays on even with this off.
 
 ground = Ground cover
-ground.help = More grass, seen further out. These boxes change game graphics settings, so they hold on every character.
+ground.help = These boxes show more grass further out. They change game graphics settings, so they hold on every character.
 ground.density = Grass density
 ground.fade = Grass fade
 ground.distance = Grass distance

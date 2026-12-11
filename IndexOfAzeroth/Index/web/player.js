@@ -167,7 +167,7 @@ function gatedHoverHtml(name) {
     parts.push(line(`${who[0].toUpperCase()}${who.slice(1)} teaches ${e.name}${near ? `. The nearest is ${near.name}${near.zone ? ` in ${near.zone}` : ""}` : ""}`));
   }
   if (e.skill) parts.push(line(`${e.name} lets your skill go up to ${e.skill}`));
-  if (e.classic && !e.game) parts.push(line("This level is Classic's, because Forever's own data gives none"));
+  if (e.classic && !e.game) parts.push(line("This level is Classic's, because Forever's data gives none"));
   if (e.cost != null) parts.push(`<div class="sp-line">${money(e.cost)} at the trainer${e.game ? ", which is the game's price" : e.forever ? "" : ", which is Classic's price"}</div>`);
   return `<div class="sp-tip">${parts.join("")}</div>`;
 }
@@ -192,7 +192,7 @@ DRAWERS.player = function () {
   askProfessions();
   const d = player.data;
   if (!d) {
-    return `${emit("playerHead").join("")}<p class="muted">${spellsNote("This shows the class's spells level by level, from the game's own tables. The spells show once the game has said who's playing.")}</p>
+    return `${emit("playerHead").join("")}<p class="muted">${spellsNote("This shows the class's spells level by level, from the game's tables. The spells show once the game has said who's playing.")}</p>
       ${emit("playerDrawer").join("")}`;
   }
   const levels = Object.entries(d.levels);
@@ -296,7 +296,7 @@ function renderTimeline(toYou) {
       d && Object.values(d.levels).some((v) => v.spells.some((s) => s.pet)) ? " and the pet's skills" : ""} by the level they're learnt at, and what else each level opens</small></span>
     <span class="rd-keys">${helpButton("timeline")}<button class="key small square x-mark" data-tl="close" title="Close (Escape)">&times;</button></span></div>`;
   if (!d) {
-    setHtml(box, `${bar}<div class="rd-scroll"><p class="muted">${spellsNote("The class's spells come from the game's own tables once the game has said who's playing.")}</p></div>`);
+    setHtml(box, `${bar}<div class="rd-scroll"><p class="muted">${spellsNote("The class's spells come from the game's tables once the game has said who's playing.")}</p></div>`);
     box.hidden = false;
     return;
   }

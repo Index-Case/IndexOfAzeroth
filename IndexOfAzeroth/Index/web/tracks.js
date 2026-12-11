@@ -772,7 +772,7 @@ function trackPanelHtml(kind, t, legRow) {
   if (!d && t.waiting) return `${head}<div class="guide-line plan-why wait">Waiting for the game: ${esc(t.waiting)}</div>`;
   if (!d) return `${head}<div class="guide-line">${askNote("epic", { what: "the epic's steps", again: () => { refreshEpic(); renderTracks(); } })}</div>`;
   const plan = planInGame(t), nums = app.status?.nums || {};
-  const planLine = planNote(t) || (app.shared?.working ? `<div class="guide-line muted">The Index is writing the epic's plan for the addon...</div>`
+  const planLine = planNote(t) || (app.shared?.working ? `<div class="guide-line muted">The Index is writing the epic's plan for the addon</div>`
     : `${plan === "running" ? `<div class="guide-line plan-loaded">The epic's guide runs in game${nums.epicStep ? `, at step ${nums.epicStep}` : ", but the guide has nothing to do right now"}</div>`
       : plan === "loaded" ? `<div class="guide-line plan-ready">The epic's plan is in game, but its guide isn't running. Type /ioa guide start</div>`
       : plan === "ready" && newerPlan(t) ? newerPlanHtml(newerPlan(t)) : ""}${waysLine(t)}${unbuiltLine(t)}`);
@@ -902,7 +902,7 @@ function keepLoop(t, sub, spots) {
   if (spots) t.spots = spots;
   saveTrack("loop");
   renderTracks();
-  showToast(`${replannedWords(t.name)}, round the same stops. Nothing new for the game`);
+  showToast(`${replannedWords(t.name)}, round the same stops, so the game needs nothing new`);
 }
 
 function trackPanelClicked(e) {

@@ -763,7 +763,7 @@ class EpicWatch:
         reckon = (lambda steps: self.reckon(steps, others)) if others and self.reckon else self.reckon
         how = (log, reckon, level, wrote_at, self.ways and self.ways(here, here_in), c.get("clocks") or ())
         fly = flown(epic, c)
-        first = bool(owned) and not place.joint
+        first = bool(owned) and (not place.joint or bool(owned.get("fresh")))
         merged = None if fly or copy_of or first else merge(ordered, quests["steps"], here, *how)
         steps, new, gone = merged if merged else (quests["steps"], [plain(s) for s in quests["steps"]], left)
         if copy_of:

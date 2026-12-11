@@ -8,6 +8,6 @@ ranking.p1 = An upgrade ranks higher the bigger it is, the longer it will be wor
 wear = How long a piece is worn
 wear.p1 = While levelling, a piece that better gear soon replaces counts for less than its stats say. At level 60 every upgrade counts in full.
 rare = Rare drops
-rare.p1 = <b>Rare</b> marks a drop from a rare mob, which is not there every time. Where it is known how often the rare is up, the mark shows it, such as <b>Rare, up about 1 run in 5</b>.
+rare.p1 = <b>Rare</b> marks a drop from a rare mob, which is not up every time. Where it is known how often the rare is up, the mark shows it, such as <b>Rare, up about 1 run in 5</b>.
 keys = Keys
 keys.p1 = The keys on each row work as they do in the search. The <b>+</b> beside a slot shows all of its upgrades.

@@ -16,12 +16,15 @@ except (AttributeError, OSError):
     pass
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+GA_ROOT = 2
 SRCCOPY = 0x00CC0020
 DIB_RGB_COLORS = 0
 SCAN_WIDTH = 8 * MAX_BLOCKS
 SCAN_HEIGHT = 8 * MAX_ROWS
 
 EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wt.POINT], wt.HWND
+user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wt.HWND, wt.UINT], wt.HWND
 
 
 class BITMAPINFOHEADER(ctypes.Structure):
@@ -129,6 +132,18 @@ class StripReader:
         size, colors = read_blocks(raw, SCAN_WIDTH, SCAN_HEIGHT)
         seq, payload, adjusted = decode_blocks(colors)
         return seq, payload, {"block": size, "adjusted": adjusted}
+
+    def sight(self):
+        if not self.hwnd or not user32.IsWindow(self.hwnd):
+            self.hwnd = find_wow_window()
+            if not self.hwnd:
+                return "missing"
+        if user32.IsIconic(self.hwnd):
+            return "minimized"
+        corner = wt.POINT(0, 0)
+        user32.ClientToScreen(self.hwnd, ctypes.byref(corner))
+        over = user32.WindowFromPoint(wt.POINT(corner.x + 1, corner.y + 1))
+        return "shown" if over and user32.GetAncestor(over, GA_ROOT) == self.hwnd else "covered"
 
 
 class WindowRegion:

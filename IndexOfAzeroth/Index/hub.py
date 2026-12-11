@@ -81,6 +81,7 @@ class Hub:
         self.link = {"ok": False, "message": "starting", "reads": 0, "errors": 0, "rate": 0.0}
         self.strip_tap = None
         self.read_at = 0.0
+        self.started = time.time()
         self.dungeons = Dungeons()
         self.extra = {"run": None, "guide": None, "group": None, "quests": None, "data": None, "addons": None, "game": None,
                       "epic": None,

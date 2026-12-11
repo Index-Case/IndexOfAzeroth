@@ -22,7 +22,7 @@ high = the quest's mobs are level {mob}, too far above you for a good pace befor
 set = the quest and the {others} other quests done beside it would make the plan about {slower} slower, as together they earn about {rate} XP/hour and the plan earns about {bar} XP/hour at level {level}
 even = the quest would bring level {to} less than a minute sooner, too little to change the plan for
 tried = the plan tried the quest on its way, and it brought level {to} no sooner
-log-full = your quest log is full wherever the plan could pick the quest up ({room} quests), and the quests in it are ones the plan needs or ones you would lose for good by dropping them: a quest started by an item can't be picked up again, and one given inside a dungeon only in there
+log-full = your quest log is full ({room} quests) wherever the plan could pick the quest up. Each quest in your log is one the plan needs or one you would lose for good by dropping it. A quest started by an item can't be picked up again, and a quest given inside a dungeon can only be picked up in there
 
 drop = Drop {quest} to make room for {new}
 drop.free = You haven't started {quest} yet, so getting it back later is only a trip to {giver}.

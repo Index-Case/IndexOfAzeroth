@@ -6,7 +6,11 @@ local Plain, Call = ns.Plain, ns.Call
 local K = { PREFIX = "IndexGroup", VERSION = "2", SEP = "^", MOST = 250, FIELDS = 15, PACE = 2, GATHER = 1,
             ASK_EVERY = 10, OFFER_EVERY = 30, FLOOD = 10, FLOOD_WINDOW = 10, PLAN = 24, NAME = 24, KIND = 12,
             LABEL = 60, OFFER_NAME = 60, THING = 32, COUNTS = 3, NUMBER = 999, SID = 9999, PLAN_VERSION = 999999,
-            REPLY_MIN = 0.5, REPLY_MOST = 2 }
+            REPLY_MIN = 0.5, REPLY_MOST = 2, UNLOAD_MOST = 60, WHY = 16 }
+K.REASONS = { "break", "food", "repair", "soon" }
+function K.Reason(why)
+  for _, r in ipairs(K.REASONS) do if r == why then return r end end
+end
 K.MARKS, K.RUN = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-", "."
 ns.GroupChat = K
 
@@ -194,7 +198,8 @@ function K.WriteDone(plan, st)
   return head .. K.DoneMap(st.first, st.done or {}, K.MOST - #head)
 end
 function K.WriteOffer(o)
-  return K.Write("O", o.id, K.Clean(o.kind, K.KIND), K.Clean(o.name, K.OFFER_NAME))
+  local again = o.again and (o.again:gsub("^Player%-", "")) or nil
+  return K.Write("O", o.id, K.Clean(o.kind, K.KIND), K.Clean(o.name, K.OFFER_NAME), again)
 end
 
 
@@ -231,12 +236,21 @@ K.KINDS = {
     return st
   end },
   O = { sync = false, Read = function(f)
-    if #f ~= 2 then return nil end
+    if #f ~= 2 and #f ~= 3 then return nil end
     local kind, name = f[1], Words(f[2], K.OFFER_NAME)
     if not (name and type(kind) == "string" and #kind <= K.KIND and kind:match("^%a+$")) then return nil end
-    return { kind = kind, name = name }
+    local again = f[3] and type(f[3]) == "string" and f[3]:match("^%d+%-%x+$") and Guid("Player-" .. f[3])
+    if f[3] and not again then return nil end
+    return { kind = kind, name = name, again = again or nil }
   end },
   A = { sync = false, Read = function(f) if #f == 1 and (f[1] == "1" or f[1] == "0") then return { yes = f[1] == "1" } end end },
+  U = { sync = true, Read = function(f) if #f == 0 then return {} end end },
+  R = { sync = true, Read = function(f)
+    if (#f ~= 1 and #f ~= 2) or (f[1] ~= "1" and f[1] ~= "0") then return nil end
+    local why = f[2]
+    if why and not (#why <= K.WHY and why:match("^%l+$")) then return nil end
+    return { ready = f[1] == "1", why = f[1] == "0" and why or nil }
+  end },
 }
 
 K.heard = {}
@@ -264,7 +278,7 @@ function K.Hear(prefix, text, channel, sender)
   if kind.sync then
     local sync = K.Sync()
     if not sync or f[3] ~= sync.id then return false end
-    local member = false
+    local member = (K.PlanList() or {})[who] ~= nil
     for _, g in ipairs(K.Members(sync)) do if g == who then member = true end end
     if not member then return false end
   end
@@ -272,6 +286,7 @@ function K.Hear(prefix, text, channel, sender)
   local got = kind.Read({ unpack(f, 5, n) })
   if not got then return false end
   got.plan = f[3]
+  if K.heard[who] then K.heard[who].unloadAt = nil end
   K.On[f[1]](who, got)
   K.Moved()
   return true
@@ -286,12 +301,31 @@ end
 
 K.On = {
   H = function(who) K.seen[who] = true; K.ReplySoon() end,
-  S = function(who, st) K.seen[who] = true; K.heard[who] = { state = st, done = (K.heard[who] or {}).done } end,
+  S = function(who, st)
+    K.seen[who] = true
+    K.heard[who] = K.heard[who] or {}
+    K.heard[who].state, K.heard[who].left = st, nil
+  end,
   D = function(who, d) K.seen[who] = true; K.heard[who] = K.heard[who] or {}; K.heard[who].done = d end,
   L = function(who) K.heard[who] = K.heard[who] or {}; K.heard[who].left = true end,
   O = function(who, o) o.owner = who; K.Offered(o) end,
-  A = function(who, a) K.AnswerHeard(who, a) end,
+  A = function(who, a)
+    K.answers[a.plan] = K.answers[a.plan] or {}
+    K.answers[a.plan][who] = a.yes
+    K.AnswerHeard(who, a)
+  end,
+  U = function(who) K.heard[who] = K.heard[who] or {}; K.heard[who].unloadAt = GetTime() end,
+  R = function(who, r) K.heard[who] = K.heard[who] or {}; K.heard[who].mark = { ready = r.ready, why = r.why } end,
 }
+K.answers = {}
+function K.Unloading()
+  local sync = K.Sync()
+  if sync then K.Send(K.Write("U", sync.id)) end
+end
+function K.Unloaded(who)
+  local at = K.heard[who] and K.heard[who].unloadAt
+  return at ~= nil and GetTime() - at < K.UNLOAD_MOST
+end
 
 
 local function Answered()
@@ -300,11 +334,56 @@ local function Answered()
   return sv.groupAnswered
 end
 function K.Offered(o)
-  if K.Status() ~= "online" or Answered()[o.plan] then return end
+  local again = o.again ~= nil and o.again == K.Me()
+  if K.Status() ~= "online" or (Answered()[o.plan] and not again) or (o.again and not again) then return end
   local sync = K.Record()
   if sync and sync.id == o.plan then return end
+  o.again = again or nil
   K.offer = o
-  K.ShowOffer()
+  if not (ns.guideCard and ns.guideCard:IsShown()) and ns.Print then ns.Print(K.OfferWords(o).chat) end
+  if ns.GroupPanel then ns.GroupPanel.Notice() end
+end
+K.ASK_AGAIN = 2
+function K.AskAgain(who)
+  local sync, epic = K.Record(), Epic()
+  who = Guid(who)
+  if not (sync and who and PlanId(sync.id)) then return end
+  local w = ns.NewWriter()
+  w:u8(K.ANSWER_FRAME); w:u8(K.ASK_AGAIN); w:str(sync.id, K.PLAN); w:str(who, 40)
+  ns.SendFrame(w.bytes, K.ANSWER_COPIES, K.ANSWER_GAP, true)
+  K.out.O = K.WriteOffer({ id = sync.id, kind = "quest", name = epic and epic.name or "", again = who })
+  K.askedAgain = K.askedAgain or {}
+  K.askedAgain[who] = true
+  K.Moved()
+end
+function K.Joinable()
+  local group = type(IndexOfAzerothShared) == "table" and IndexOfAzerothShared.group
+  local j = type(group) == "table" and type(group.join) == "table" and group.join or nil
+  if not (j and PlanId(j.plan)) or K.Status() == "invisible" then return nil end
+  local sync = K.Record()
+  if sync and sync.id == j.plan then return nil end
+  return j
+end
+function K.JoinPlan()
+  local j = K.Joinable()
+  if not j or K.joined == j.plan then return end
+  K.joined = j.plan
+  ns.GroupOfferAnswer(j.plan, nil, true)
+  K.out.A = K.Write("A", j.plan, "1")
+  local names = {}
+  for _, n in ipairs(type(j.names) == "table" and j.names or {}) do names[#names + 1] = K.Short(n) end
+  K.Making(j.plan, names)
+  K.Moved()
+end
+function K.Outside()
+  local group = type(IndexOfAzerothShared) == "table" and IndexOfAzerothShared.group
+  local list = type(group) == "table" and type(group.outside) == "table" and group.outside or {}
+  local roster, out = K.Roster(), {}
+  for _, g in ipairs(list) do
+    g = Guid(g)
+    if g and roster[g] then out[#out + 1] = g end
+  end
+  return out
 end
 K.ANSWER_FRAME, K.ANSWER_COPIES, K.ANSWER_GAP = 55, 3, 0.1
 function K.SayAnswer(plan, _, yes)
@@ -316,97 +395,69 @@ function K.SayAnswer(plan, _, yes)
 end
 ns.GroupOfferAnswer = K.SayAnswer
 
+K.READY = 3
+function K.SayReady(plan, ready, why)
+  local w = ns.NewWriter()
+  w:u8(K.ANSWER_FRAME); w:u8(K.READY); w:str(plan, K.PLAN); w:u8(ready and 1 or 0); w:str(why or "", K.WHY)
+  ns.SendFrame(w.bytes, K.ANSWER_COPIES, K.ANSWER_GAP, true)
+end
+function K.SetReady(ready, why)
+  local sync, list, me = K.Sync(), K.PlanList(), K.Me()
+  if not (sync and list and list[me] and list[me].inPlan) then return end
+  why = not ready and K.Reason(why) or nil
+  K.SayReady(sync.id, ready, why)
+  K.out.R = K.Write("R", sync.id, ready and "1" or "0", why)
+  K.myMark = { ready = ready, why = why }
+  K.Moved()
+end
+function K.MarkOf(who, entry)
+  if not (type(entry) == "table" and entry.inPlan) then return nil end
+  local live = who == K.Me() and K.myMark or (K.heard[who] and K.heard[who].mark)
+  if live then return live end
+  return { ready = entry.ready == true, why = type(entry.why) == "string" and entry.why or nil }
+end
+function K.AnswerOf(who, entry, plan)
+  local heard = K.answers[plan] and K.answers[plan][who]
+  if heard ~= nil then return heard and "yes" or "no" end
+  return type(entry) == "table" and entry.answer or nil
+end
+
 local OFFER_KIND = { quest = ns.Word("game.group-panel.offer.kind.quest"), route = ns.Word("game.group-panel.offer.kind.route"),
                      loop = ns.Word("game.group-panel.offer.kind.loop") }
-function K.ShowOffer()
+function K.OfferWords(o)
+  local fill = { who = K.NameOf(o.owner), kind = OFFER_KIND[o.kind] or ns.Word("game.group-panel.offer.kind.plan"), name = o.name }
+  return { title = ns.Word(o.again and "game.group-panel.offer.again" or "game.group-panel.offer.title", fill),
+           text = ns.Word("game.group-panel.offer.text", fill), chat = ns.Word("game.group-panel.offer.chat", fill) }
+end
+function K.AnswerOffer(yes)
   local o = K.offer
-  if not o or ns.InFight() then return end
+  if not o then return end
   K.offer = nil
-  local owner = K.NameOf(o.owner)
-  local fill = { who = owner, kind = OFFER_KIND[o.kind] or ns.Word("game.group-panel.offer.kind.plan"), name = o.name }
-  local function Answer(yes)
-    Answered()[o.plan] = true
-    ns.GroupOfferAnswer(o.plan, o.owner, yes)
-    K.out.A = K.Write("A", o.plan, yes and "1" or "0")
-    if yes then K.Making(o.plan, { owner }) end
-  end
-  K.asking = ns.UI.Ask({ title = ns.Word("game.group-panel.offer.title", fill), text = ns.Word("game.group-panel.offer.text", fill),
-    keys = { { label = ns.Word("game.group-panel.offer.yes"), on = function() Answer(true) end },
-             { label = ns.Word("game.group-panel.offer.no"), on = function() Answer(false) end } } })
+  Answered()[o.plan] = true
+  ns.GroupOfferAnswer(o.plan, o.owner, yes)
+  K.out.A = K.Write("A", o.plan, yes and "1" or "0")
+  if yes then K.Making(o.plan, { K.NameOf(o.owner) }) end
+  K.Moved()
 end
 
 
-local function MakingKept()
-  local sv = ns.GuideSaved()
-  return type(sv.groupMaking) == "table" and PlanId(sv.groupMaking.plan) and sv.groupMaking or nil
-end
-local MAKING_W, MAKING_PAD = 440, 14
-function K.MakingWindow()
-  if K.makingWin then return K.makingWin end
-  local UI, C = ns.UI, ns.UI.C
-  local f = UI.Panel(CreateFrame("Frame", "IndexOfAzerothGroupMaking", UIParent, "BackdropTemplate"))
-  f:SetFrameStrata("DIALOG")
-  f:SetPoint("CENTER", UIParent, "CENTER", 0, 220)
-  f:SetWidth(MAKING_W)
-  f:EnableMouse(true)
-  f:Hide()
-  f.title = UI.Text(f, "GameFontNormalLarge", C.gold)
-  f.text = UI.Text(f, "GameFontHighlight", C.ivory)
-  f.reload = UI.FlatButton(f, ns.Word("game.group-panel.making.reload"), 88)
-  f.reload:SetScript("OnClick", function() ns.Reload() end)
-  f.reload:SetScript("OnMouseDown", function() ns.ReloadPressed() end)
-  f.close = UI.FlatButton(f, ns.Word("game.group-panel.making.close"), 88)
-  f.close:SetScript("OnClick", function()
-    ns.GuideSaved().groupMaking = nil
-    f:Hide()
-  end)
-  K.makingWin = f
-  return f
-end
-function K.ShowMaking(again)
-  local m = MakingKept()
-  if not m then return end
-  local f = K.MakingWindow()
-  local y = MAKING_PAD
-  f.title:ClearAllPoints()
-  f.title:SetPoint("TOPLEFT", f, "TOPLEFT", MAKING_PAD, -y)
-  f.title:SetWidth(MAKING_W - 2 * MAKING_PAD)
-  f.title:SetText(ns.Word("game.group-panel.making.title", { names = K.Names(m.names) }))
-  y = y + math.ceil(f.title:GetStringHeight() or 16) + 8
-  f.text:ClearAllPoints()
-  f.text:SetPoint("TOPLEFT", f, "TOPLEFT", MAKING_PAD, -y)
-  f.text:SetWidth(MAKING_W - 2 * MAKING_PAD)
-  f.text:SetText(ns.Word(again and "game.group-panel.making.again" or "game.group-panel.making.text"))
-  y = y + math.ceil(f.text:GetStringHeight() or 12) + 16
-  y = y + ns.UI.LayKeys({ f.reload, f.close }, f, MAKING_PAD, y, MAKING_W - 2 * MAKING_PAD, 88, 6, 28) + 24
-  f:SetHeight(y + MAKING_PAD)
-  f:Show()
-end
 function K.Making(plan, names)
   plan = PlanId(plan)
   if not plan then return end
-  local m = MakingKept()
+  local m = K.making
   local list = (m and m.plan == plan) and m.names or {}
   for _, name in ipairs(names) do
     local seen = false
     for _, n in ipairs(list) do if n == name then seen = true end end
     if not seen then list[#list + 1] = name end
   end
-  ns.GuideSaved().groupMaking = { plan = plan, names = list }
-  K.ShowMaking(false)
+  local fresh = not (m and m.plan == plan)
+  K.making = { plan = plan, names = list }
+  if fresh and ns.GroupPanel then ns.GroupPanel.Notice() end
+  K.Moved()
 end
 function K.AnswerHeard(who, a)
   if a.yes and K.myOffer == a.plan then K.Making(a.plan, { K.NameOf(who) }) end
-end
-function K.MakingLoaded()
-  local m = MakingKept()
-  if not m then return end
-  local record = K.Record()
-  if record and record.id == m.plan then
-    ns.GuideSaved().groupMaking = nil
-  else
-    K.ShowMaking(true)
-  end
 end
 
 
@@ -470,7 +521,7 @@ function K.Tick()
     end
   end
   if now - K.sent.at < K.PACE then return end
-  for _, kind in ipairs({ "L", "A", "O", "H", "S", "D" }) do
+  for _, kind in ipairs({ "L", "A", "R", "O", "H", "S", "D" }) do
     local text = K.out[kind]
     if text and ((kind ~= "S" and kind ~= "D") or now - (K.changedAt or 0) >= K.GATHER) then
       if K.Send(text) then
@@ -509,16 +560,44 @@ function K.Moved()
 end
 
 
+function K.PlanList()
+  local group = type(IndexOfAzerothShared) == "table" and IndexOfAzerothShared.group
+  local plan = type(group) == "table" and type(group.plan) == "table" and group.plan or nil
+  local sync = K.Record()
+  if not (plan and sync and plan.id == sync.id and type(plan.members) == "table") then return nil end
+  local out = {}
+  for _, m in ipairs(plan.members) do
+    local g = type(m) == "table" and Guid(m.guid)
+    if g then out[g] = m end
+  end
+  return out
+end
+function K.LoadedVersion(who)
+  if who == K.Me() then
+    local sync = K.Record()
+    return sync and tonumber(sync.version)
+  end
+  local st = K.heard[who] and K.heard[who].state
+  return st and st.version
+end
+function K.NeedsReload(who, entry)
+  local want = type(entry) == "table" and tonumber(entry.reload)
+  if not want then return false end
+  local have = K.LoadedVersion(who)
+  return not have or have < want
+end
+
 function K.PanelMembers()
   local sync = K.Sync()
   if not sync then return {} end
   local roster, g = K.Roster(), ns.GuideInfo and ns.GuideInfo()
   local cur = g and g.cur and g.steps[g.cur]
   local _, myClass = Call(UnitClass, "player")
-  local me = K.Me()
+  local me, list = K.Me(), K.PlanList()
   local out = { { guid = me, name = K.NameOf(me), class = Plain(myClass), you = true,
                   status = Plain(Call(UnitIsAFK, "player")) and "away" or K.Status(),
                   step = cur and ((cur.text ~= "" and cur.text) or cur.name), counts = cur and K.Counts(cur) or {} } }
+  local shown = { [me] = out[1] }
   for _, who in ipairs(K.Members(sync)) do
     local unit = roster[who]
     if who ~= me and (unit or K.seen[who]) then
@@ -528,12 +607,56 @@ function K.PanelMembers()
       local m = { guid = who, name = K.NameOf(who), class = Plain(class), status = st and st.status or "online",
                   step = st and st.label, counts = st and st.counts or {} }
       if unit and Plain(Call(UnitIsAFK, unit)) then m.status = "away" end
+      if K.Unloaded(who) then m.status = "reloading" end
       if not unit or heard.left then m.gone = "left"
       elseif not Plain(Call(UnitIsConnected, unit)) then m.gone = "offline" end
-      out[#out + 1] = m
+      out[#out + 1], shown[who] = m, m
+    end
+  end
+  local asked = {}
+  for who in pairs(list or {}) do
+    if not shown[who] and roster[who] then asked[#asked + 1] = who end
+  end
+  table.sort(asked, function(a, b) return K.NameOf(a) < K.NameOf(b) end)
+  for _, who in ipairs(sync.owner == me and K.Outside() or {}) do
+    if not shown[who] and not (list and list[who]) then asked[#asked + 1] = who end
+  end
+  for _, who in ipairs(asked) do
+    local _, class = Call(UnitClass, roster[who])
+    local m = { guid = who, name = K.NameOf(who), class = Plain(class), notIn = true,
+                status = Plain(Call(UnitIsAFK, roster[who])) and "away" or "online", counts = {} }
+    out[#out + 1], shown[who] = m, m
+  end
+  for _, who in ipairs(sync.owner == me and K.Outside() or {}) do
+    local m = shown[who]
+    if m then m.outside, m.asked = true, K.askedAgain and K.askedAgain[who] or nil end
+  end
+  for _, m in ipairs(out) do
+    m.holder = m.guid ~= nil and m.guid == sync.owner or nil
+    local entry = list and list[m.guid]
+    if list then
+      m.answer = not m.holder and (K.AnswerOf(m.guid, entry, sync.id) or (not m.notIn and "yes") or "asked") or nil
+      m.inPlan = m.holder or m.answer == "yes"
+      m.mark = m.inPlan and not m.gone and K.MarkOf(m.guid, { inPlan = true, ready = entry and entry.ready,
+                                                              why = entry and entry.why }) or nil
+      m.reload = K.NeedsReload(m.guid, entry)
     end
   end
   return out
+end
+function K.Everyone(members)
+  local n = 0
+  for _, m in ipairs(members) do
+    if m.inPlan then
+      if m.gone or not (m.mark and m.mark.ready) then return false end
+      n = n + 1
+    end
+  end
+  return n >= 2
+end
+function K.MineInPlan(members)
+  local m = members[1]
+  return m and m.you and m.inPlan and m or nil
 end
 
 local function SaysDone(heard, sid)
@@ -606,13 +729,15 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender)
 end)
 ns.On({ "GROUP_ROSTER_UPDATE", "GROUP_LEFT", "UNIT_CONNECTION" }, function() K.RosterChanged() end)
 ns.On("PLAYER_FLAGS_CHANGED", function() if ns.GroupPanel then ns.GroupPanel.Render() end end)
-ns.On("PLAYER_REGEN_ENABLED", function() K.ShowOffer() end)
 ns.On("PLAYER_LOGIN", function()
   local record = K.Record()
   if K.Status() == "invisible" and record then K.Leave(record.id) end
   if K.Sync() then K.Ask(); K.ReplySoon() end
   K.RosterChanged()
-  K.MakingLoaded()
 end)
-K.ticker = CreateFrame("Frame")
-ns.OnTick(K.ticker, ns.Word("game.group-panel.chat-name"), 0.5, function() K.Tick() end)
+if C_Timer.NewTicker then
+  C_Timer.NewTicker(0.5, function()
+    local ok, err = pcall(K.Tick)
+    if not ok then ns.Report(ns.Word("game.group-panel.chat-name"), err) end
+  end)
+end

@@ -21,6 +21,6 @@ fade.tip = The walked path fades from faint at its start to full strength at the
 follow = Follow
 follow.tip = Keep the map centred on the replayed character
 close.tip = Closes the replay and switches Replay off in Options
-timeline.tip = The mouse wheel over the timeline zooms in and out around the pointer. Dragging across the whole day zooms into that stretch. Zoomed in, dragging moves along the day and Shift with a drag zooms into a stretch. A double-click shows the whole day again
+timeline.tip = The mouse wheel over the timeline zooms in and out around the pointer. Dragging across the whole day zooms into that stretch. When you are zoomed in, dragging moves along the day and Shift with a drag zooms into a stretch. A double-click shows the whole day again
 edge.back = Go back to {day}
 edge.on = Go on to {day}

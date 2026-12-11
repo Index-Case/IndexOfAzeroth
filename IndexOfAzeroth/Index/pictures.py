@@ -42,7 +42,8 @@ UI_PICTURES = {"gold": "interface/moneyframe/ui-goldicon.blp", "silver": "interf
                "explore": "interface/cursor/directions.blp", "escort": "interface/gossipframe/battlemastergossipicon.blp",
                "bank": "interface/gossipframe/bankergossipicon.blp", "inn": "interface/minimap/tracking/innkeeper.blp",
                "camp": "interface/minimap/tracking/food.blp",
-               "need": "interface/buttons/ui-grouploot-dice-up.blp", "greed": "interface/buttons/ui-grouploot-coin-up.blp"}
+               "need": "interface/buttons/ui-grouploot-dice-up.blp", "greed": "interface/buttons/ui-grouploot-coin-up.blp",
+               "thumbsup": "interface/cursor/thumbsup.blp", "pass": "interface/buttons/ui-grouploot-pass-up.blp"}
 CARD_CROP = [0, 1, 0.3, 0.7]
 
 _turns = threading.Semaphore(4)

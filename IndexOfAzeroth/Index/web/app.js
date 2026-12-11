@@ -174,12 +174,19 @@ function drawerHide(name, list, shown) {
 }
 
 let askShown = null;
+const askWaiting = [];
 function ask(q) {
-  const box = $("ask-box");
-  if (askShown) askShown.settle(null);
   let settle;
   const answer = new Promise((done) => { settle = done; });
-  askShown = { ...q, settle };
+  askWaiting.push({ ...q, settle });
+  if (!askShown) askNext();
+  return answer;
+}
+function askNext() {
+  const q = askWaiting.shift();
+  if (!q) return;
+  const box = $("ask-box");
+  askShown = q;
   const list = (q.list || []).length ? `<ul class="ask-list">${q.list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   const lines = (q.lines || []).length ? `<div class="ask-lines">${q.lines.map((x) => x.differs
     ? `<div class="ask-differs">${esc(`${x.text} ${x.differs}`)}</div>` : `<div>${esc(x.text)}</div>`).join("")}</div>` : "";
@@ -191,16 +198,25 @@ function ask(q) {
       <button class="key small" data-ask="yes"${yesOff}>${esc(q.yes || "Yes")}</button></div>`;
   box.hidden = false;
   box.querySelector(`button[data-ask="${q.yesOff && q.also ? "also" : "yes"}"]`)?.focus();
-  return answer;
 }
 function dropAsk() {
+  for (const q of askWaiting.splice(0)) q.settle(null);
   takeAsk()?.settle(null);
+}
+function takeBackAsk(key) {
+  if (key == null) return;
+  const at = askWaiting.findIndex((q) => q.key === key);
+  if (at >= 0) askWaiting.splice(at, 1)[0].settle(null);
+  if (askShown?.key !== key) return;
+  takeAsk().settle(null);
+  askNext();
 }
 function answerAsk(yes, which = 0) {
   const q = takeAsk();
   if (!q) return;
   q.settle(yes);
   (yes === "also" ? [].concat(q.also || [])[which]?.on : yes ? q.onYes : q.onNo)?.();
+  if (!askShown) askNext();
 }
 function takeAsk() {
   const q = askShown;
@@ -1017,12 +1033,12 @@ const DRAWERS = {
       </table>
       ${kinds ? `<h3>Each kind of frame, last minute</h3>
       <table class="list"><tr><th>Frame</th><th class="num">Came</th><th class="num">Every</th><th class="num">Longest gap</th><th class="num">Last</th></tr>${kinds}</table>
-      <p class="muted">A lost frame is one the game drew and the Index never read. A stall is the Index staying busy for longer than a frame shows. Both are lag. Every and Longest gap say how long each kind of frame waits for its turn on the strip.</p>` : ""}
+      <p class="muted">A lost frame is one the game drew and the Index never read. A stall is the Index staying busy for longer than a frame shows. Both are lag. Every and Longest gap show how long each kind of frame waits for its turn on the strip.</p>` : ""}
       <h3>How it works</h3>
       <p>The Index's addon draws a row of colored blocks in the top left corner of the game window. The Index copies that corner of the screen about 15 times a second and decodes position, facing, experience and the guide's waypoints from the colors.</p>
       <h3>In game</h3>
       <table class="facts">
-        <tr><th><code>/ioa test</code></th><td>Draws a fixed pattern. This page says "test pattern OK" when every value arrives intact.</td></tr>
+        <tr><th><code>/ioa test</code></th><td>Draws a fixed pattern. This page shows "test pattern OK" when every value arrives intact.</td></tr>
         <tr><th><code>/ioa strip on</code></th><td>Resumes live data, or turns the strip back on.</td></tr>
         <tr><th><code>/ioa size 6</code></th><td>Makes the blocks bigger. The size goes from 2 to 8 pixels.</td></tr>
         <tr><th><code>/ioa debug</code></th><td>Prints what the addon is sending.</td></tr>

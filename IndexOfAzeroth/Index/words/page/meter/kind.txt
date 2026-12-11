@@ -4,7 +4,7 @@
 single = Single enemy
 single.tip = Show the fights against one enemy
 multi = Multi enemy
-multi.tip = Show the fights against two or more enemies, the pulls
+multi.tip = Show the pulls: the fights against two or more enemies
 all = Single and multi enemy
 all.tip = Show the fights against one enemy and those against several together
 single.fights = single enemy fights
@@ -16,7 +16,7 @@ dungeon = Dungeons
 dungeon.tip = Show the fights inside dungeons
 both = Open world and dungeons
 both.tip = Show the fights out in the world and inside dungeons
-none = None of the fights recorded is of the kind and place the keys above pick.
+none = No recorded fight matches the enemy and place keys you picked above.
 target.more = {name} +{n}
 target.more.tip = You damaged {n} more enemies in this fight.
 target.more.tip.one = You damaged 1 more enemy in this fight.

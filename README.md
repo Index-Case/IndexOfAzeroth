@@ -8,7 +8,7 @@
 
 **Early days.** This is version 0.1 alpha. The Index works, but it still has rough edges, and updates come often while they're smoothed out.
 
-*Being a complete account of everything... probably.*
+*Being a complete account of everything, probably.*
 
 The Index of Azeroth is a companion for World of Warcraft: Forever. It runs on your PC beside the game. It shows a map of Azeroth with your character on it and plans your levelling: which quests to take, in what order and where to go next. A small addon shows the same plan in the game.
 
@@ -17,9 +17,9 @@ The Index of Azeroth is a companion for World of Warcraft: Forever. It runs on y
 **What it does**
 
 - Shows a map of Azeroth with a full day-night cycle and a simulated sea. Your character's position and facing update live as you play.
-- It plans quests for a zone, a dungeon or a set of quests you choose, and redoes the plan whenever your quest log changes.
+- Plans quests for a zone, a dungeon or a set of quests you choose, and redoes the plan whenever your quest log changes.
 - Leads you to each step with an arrow in the game and names the step on a card.
-- It keeps a record of your alts, with their gear and bags as they were when you last logged out.
+- Keeps a record of your alts, with their gear and bags as they were when you last logged out.
 - Saves a complete log of your play on your PC, which you can replay on the map.
 - Shows the world's places on the map, with overlays for mob densities and the best places to grind.
 - Keeps a live panel beside the map with your supplies, gold and bags, gear, weapon skill, levelling pace, travel and time.
@@ -36,11 +36,16 @@ The Index of Azeroth is a companion for World of Warcraft: Forever. It runs on y
 
 The Index gives you information. It's there to give you an overview and help you keep track of what you're doing, and the one thing it does for you is plan. It never presses a key, never reads the game's memory and never plays the game for you.
 
-Nothing you play leaves your PC. The Index connects to the internet only to check for updates and, if you open its video window, to play the stream you choose.
+The Index goes online for four things and nothing else:
+
+- **Updates.** It checks for a new version and downloads it.
+- **Auction prices.** It asks the Index server for the prices of the auction house your realm uses. The first time on a realm it also sends a sample of that auction house's listings, so the server learns which house the realm uses. It sends no character name and nothing about your account. A switch in Options turns this off.
+- **A group server, when you log in to one.** The players on that server see your character's name, level, class and guild, where you are, your quest progress, and your gear and talents when they inspect you. The group server stores nothing, and you are gone from it when you disconnect.
+- **Video.** If you open the video window, it plays the stream you choose.
 
 **How it works**
 
-The addon draws a thin strip of coloured pixels at the edge of the game window. The Index reads that strip from the screen to know where you are and what's in your quest log. It never reads the game's memory, never touches its files while it runs, and never sends keys or clicks to the game. The same method has been used in public for years, by CraftPresence among others, and we found no reports of anyone banned for a display-only reader like this.
+The addon draws a thin strip of coloured pixels at the edge of the game window. The Index reads that strip from the screen to find where you are and what's in your quest log. It never reads the game's memory, never touches its files while it runs, and never sends keys or clicks to the game. The same method has been used in public for years, by CraftPresence among others, and we found no reports of anyone banned for a display-only reader like this.
 
 **Getting started**
 
@@ -48,7 +53,7 @@ The addon draws a thin strip of coloured pixels at the edge of the game window. 
 2. Unpack it wherever you like and double-click **Start the Index**.
 3. Windows may ask whether you really want to run it, because it comes from the internet and isn't signed. Choose **Run**.
 
-The Index finds your game by itself and uses the game's own data. It installs its addon while the game is closed, so the addon appears after you restart the game. Each time it starts, it checks this page on GitHub for a new release, and it takes the liberty of installing small updates by itself.
+The Index finds your game by itself and uses the game's data. It installs its addon while the game is closed, so the addon appears after you restart the game. Each time it starts, it checks this page on GitHub for a new release, and it takes the liberty of installing small updates by itself.
 
 To remove it, delete its folder and the `IndexOfAzeroth` folder in your game's AddOns folder. The notes it keeps about your characters are set aside first, never deleted.
 

@@ -5,8 +5,8 @@ level = Grind to {level} now
 skill = Raise {skill} to {rank} now
 
 instead = Quest instead
-instead.tip = The guide leads the quests in your quest log that wait for a higher level. Some of them are above your level. {step} still waits for level {level} and leads again when you reach it.
-instead.tip.skill = The guide leads the quests in your quest log that wait for a higher level. Some of them are above your level. {step} still waits until you raise {skill} to {rank} and leads again when you reach it.
+instead.tip = The guide leads you through the quests in your quest log that the plan holds for a higher level. Some of those quests are above your level. {step} comes back into the guide when you reach level {level}.
+instead.tip.skill = The guide leads you through the quests in your quest log that the plan holds for a higher level. Some of those quests are above your level. {step} comes back into the guide when you raise {skill} to {rank}.
 questing = Questing until level {level}
 questing.skill = Questing until you raise {skill} to {rank}
 questing.detail = You chose to quest instead of grinding to level {level}. Grind instead takes you back to the grind.

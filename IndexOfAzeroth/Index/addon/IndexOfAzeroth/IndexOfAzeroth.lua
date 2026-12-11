@@ -319,7 +319,11 @@ function ns.Reload()
   if not ReloadUp() then ns.ReloadPressed() end
   ReloadUI()
 end
-local function Hooked() pcall(SayReloading, HOOKED) end
+local function Hooked()
+  if type(IndexOfAzerothDB) == "table" then IndexOfAzerothDB.reloadAt = time() end
+  if ns.GroupChat then pcall(ns.GroupChat.Unloading) end
+  pcall(SayReloading, HOOKED)
+end
 if C_UI and C_UI.Reload then hooksecurefunc(C_UI, "Reload", Hooked) end
 hooksecurefunc("ReloadUI", Hooked)
 local function HoldSlashReload()

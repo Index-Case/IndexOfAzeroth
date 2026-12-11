@@ -2,7 +2,7 @@
 # placeholders: none
 
 title = Crafting epic
-intro.p1 = A crafting epic gets every material an item takes and ends with crafting the item. <b>Craft it</b> in Items and gear starts one. The key shows on an item that a profession of the character makes, or one the character has room to learn, and then the epic starts with learning that profession.
+intro.p1 = A crafting epic gets every material an item takes and ends with crafting the item. <b>Craft it</b> in Items and gear starts one. The key shows on items from the character's professions and from professions the character has room to learn. For a profession still to learn, the epic starts with learning that profession.
 materials = The materials
 materials.p1 = For each material missing from the bags, the plan buys it from a vendor when one sells it, and buys it at the auction house when that costs less than farming it. Otherwise the plan grinds, gathers, quests or crafts the material, whichever is quickest.
 materials.p2 = Each material's row under <b>Materials</b> has a key for each way to get it, and the plan's way is lit. Pressing another key makes the plan get that material that way.

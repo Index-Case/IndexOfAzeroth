@@ -45,7 +45,9 @@ from mapzones import (city_names, dock_pois, learnt_entrances, learnt_way_in, ne
                       zone_names)
 import npcs
 import market
+from groupserver import groupwire as wire
 import groupplan
+import groupsync
 import counting
 import countingcraft
 import profearn
@@ -1465,6 +1467,22 @@ def post_groupserver_answer(h, hub, body):
     if not isinstance(body, dict) or not isinstance(body.get("plan"), str) or not isinstance(body.get("yes"), bool):
         return h.send_error(400)
     return h.send_json({"sent": hub.groupsync.answer(body["plan"], body["yes"])})
+
+
+@serves("POST", "/api/groupserver/ready")
+def post_groupserver_ready(h, hub, body):
+    ready, why = (body.get("ready"), body.get("why")) if isinstance(body, dict) else (None, None)
+    if type(ready) is not bool or why not in (None, *groupsync.READY_WHY) or (ready and why is not None):
+        return h.send_error(400)
+    return h.send_json({"set": hub.groupsync.set_ready(ready, why)})
+
+
+@serves("POST", "/api/groupserver/askagain")
+def post_groupserver_askagain(h, hub, body):
+    member = body.get("member") if isinstance(body, dict) else None
+    if not isinstance(member, str) or not wire.GUID.fullmatch(member):
+        return h.send_error(400)
+    return h.send_json({"sent": hub.groupsync.ask_again(member)})
 
 
 @serves("POST", "/api/groupserver/plan")

@@ -230,8 +230,8 @@ function renderTodo() {
       ${stIcon(todoIcon(i.id, st), "st-ic todo-ic")}<span class="todo-text">${todoText(i)}${i.detail ? `<small>${esc(i.detail)}</small>` : ""}</span>
       ${guideCats(i.id) ? `<button class="guide-me" data-guide="${esc(i.id)}" title="This starts the Navigation Guide to the nearest vendor or repairer for this to-do item and copies the line for the in-game arrow">Guide me</button>`
         : i.to ? `<button class="guide-me" data-guide-to="${esc(i.id)}" title="This starts the Navigation Guide to ${esc(i.to.name)} and copies the line for the in-game arrow">Guide me</button>` : ""}
-      <button data-dismiss="${esc(i.id)}" title="This takes the item out of the list while it applies. The item waits under Dismissed">Dismiss</button>
-      ${i.once ? "" : `<button data-silence="${esc(i.id)}" data-label="${esc(i.text)}" title="This keeps the item out of the list for good. The item waits under Dismissed whenever it applies">Never show</button>`}</div>`).join("")}</div>`;
+      <button data-dismiss="${esc(i.id)}" title="This takes the item out of the list while it applies. The item is listed under Dismissed">Dismiss</button>
+      ${i.once ? "" : `<button data-silence="${esc(i.id)}" data-label="${esc(i.text)}" title="This keeps the item out of the list for good. The item is listed under Dismissed whenever it applies">Never show</button>`}</div>`).join("")}</div>`;
   }).join("");
   if (app.guide?.todoId && !active.some((i) => i.id === app.guide.todoId)) {
     endGuide(app.guide.none ? null : `The guide to ${app.guide.name} is over, because its To do item is done`, { stillInGame: true });

@@ -33,7 +33,7 @@ run.bosses = {n} of {all} bosses
 run.next = next
 run.all-down = all down
 run.xp = XP {xp}
-run.rate = ({rate} an hour)
+run.rate = ({rate} XP/hour)
 run.deaths = {n} deaths
 run.deaths.one = {n} death
 
@@ -47,8 +47,8 @@ party.lead = lead
 
 cap = Instance cap reached
 cap.count = {n} of 5 instances this hour
-cap.wait = The next one frees up in {min} min
-cap.one-more = One more new instance, then wait. The oldest frees up in {min} min
+cap.wait = The next instance frees up in {min} min
+cap.one-more = You can enter one more new instance, then you have to wait. The oldest instance frees up in {min} min
 
 level.surface = Surface
 level.whole = Whole dungeon

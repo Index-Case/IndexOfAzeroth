@@ -10,7 +10,7 @@ import re
 import struct
 import zlib
 
-PROTO = 3
+PROTO = 4
 DEFAULT_PORT = 47610
 HEADER = 13
 FRAME_MOST = 64 * 1024
@@ -153,6 +153,13 @@ def EXACT(value):
     return ("exact", value)
 
 
+def OPEN(default, *values):
+    return ("open", default, values)
+
+
+WORD = re.compile(r"[a-z][a-z0-9]{0,31}")
+
+
 BOOL = ("bool",)
 ID = INT(1, 2 ** 31)
 HEX16 = STR(32, r"[0-9a-f]{32}")
@@ -171,6 +178,8 @@ def fits(spec, value):
         return isinstance(value, str) and len(value) <= spec[1] and (spec[2] is None or bool(spec[2].fullmatch(value)))
     if kind == "enum":
         return isinstance(value, str) and value in spec[1]
+    if kind == "open":
+        return isinstance(value, str) and value in spec[2]
     if kind == "exact":
         return type(value) is type(spec[1]) and value == spec[1]
     if kind == "list":
@@ -209,13 +218,73 @@ def boxed(value, depth_most, count_most, text_most):
     return True
 
 
+class Unknown(Exception):
+    pass
+
+
+def known(spec, value, passed):
+    kind = spec[0]
+    if kind == "open":
+        if not isinstance(value, str) or len(value) > 32:
+            raise Bad("a word of the wrong shape")
+        if value in spec[2]:
+            return value
+        if not WORD.fullmatch(value) or spec[1] is None:
+            raise Unknown(value) if WORD.fullmatch(value) else Bad("a word of the wrong shape")
+        passed[0] += 1
+        return spec[1]
+    if kind == "obj":
+        if not isinstance(value, dict):
+            raise Bad("not an object")
+        req, opt = spec[1], spec[2]
+        if any(k not in value for k in req):
+            raise Bad("an object without a field it needs")
+        out = {}
+        for k, v in value.items():
+            if k in req or k in opt:
+                out[k] = known(req.get(k) or opt[k], v, passed)
+            else:
+                passed[0] += 1
+        return out
+    if kind == "list":
+        if not isinstance(value, list) or len(value) > spec[1]:
+            raise Bad("a list of the wrong shape")
+        return [known(spec[2], v, passed) for v in value]
+    if kind == "tuple":
+        if not isinstance(value, list) or len(value) != len(spec[1]):
+            raise Bad("a tuple of the wrong shape")
+        return [known(s, v, passed) for s, v in zip(spec[1], value)]
+    if not fits(spec, value):
+        raise Bad("a value of the wrong shape")
+    return value
+
+
+def read(message, schemas):
+    spec = schemas.get(message.get("t"))
+    if spec is None:
+        return None, 1
+    passed = [0]
+    try:
+        out = known(spec, {k: v for k, v in message.items() if k != "t"}, passed)
+    except Unknown:
+        return None, 1
+    out = {"t": message["t"], **out}
+    if out["t"] in CARRIED:
+        whole, part = "body" in out, [k in out for k in PART]
+        if whole == any(part) or (not whole and not (all(part) and out["part"] < out["parts"])):
+            raise Bad("a carried body neither whole nor one part")
+    return out, passed[0]
+
+
 
 NAME = STR(24)
 ME = OBJ({"guid": STR(40, GUID.pattern), "name": NAME, "realm": STR(64), "faction": ENUM(*FACTIONS),
           "class": INT(1, 20), "race": STR(24), "level": INT(1, 100)},
          {"guild": STR(64)})
 STATUSES = ("online", "busy", "away", "offline")
-SHOWN = ENUM("online", "busy", "away")
+PRESENT = ("reloading", "loading", "unknown", "notingame")
+SAID = OPEN("online", *STATUSES, *PRESENT)
+SHOWN = OPEN("online", "online", "busy", "away", *PRESENT)
 MEMBER = OBJ({"id": ID, "guid": STR(40, GUID.pattern), "name": NAME, "realm": STR(64), "faction": ENUM(*FACTIONS), "class": INT(1, 20),
               "race": STR(24), "level": INT(1, 100), "planFormat": INT(0, 1000), "release": STR(32),
               "status": SHOWN},
@@ -246,30 +315,34 @@ TRACK = OBJ({"id": ID, "m": MAP, "trail": LIST(TRAIL_MOST, TUPLE(U16, U16)),
              "blood": LIST(BLOOD_MOST, TUPLE(MAP, U16, U16, INT(-1, 1000), FLAGS))})
 GK = STR(96)
 
-V = {"quests": 2, "progress": 3, "offer": 2, "answer": 1, "plan": 2, "planstate": 2, "planheard": 1, "planmember": 1}
+V = {"quests": 2, "progress": 3, "offer": 2, "answer": 1, "plan": 2, "planstate": 2, "planheard": 1, "planmember": 2}
 OBJECTIVE = OBJ({"have": COUNT, "need": COUNT}, {"text": STR(200), "type": STR(24), "done": BOOL})
 QUEST = OBJ({"id": ID}, {"level": INT(0, 100), "done": BOOL, "failed": BOOL, "timer": INT(0, 10 ** 7),
                          "objectives": LIST(10, OBJECTIVE)})
 QUESTS = {"v": EXACT(V["quests"]), "entries": LIST(35, QUEST)}
 DONE_MOST = 2000
+ANSWER = OPEN("asked", "yes", "no", "asked")
 PROGRESS = ({"v": EXACT(V["progress"])},
             {"plan": PLAN_ID, "version": BIG, "gk": GK, "text": STR(200),
              "quests": LIST(35, TUPLE(ID, LIST(10, TUPLE(COUNT, COUNT)))),
-             "done": LIST(DONE_MOST, ID)})
+             "done": LIST(DONE_MOST, ID),
+             "reload": BIG,
+             "ready": BOOL, "why": STR(16, r"[a-z]{1,16}"),
+             "answers": LIST(40, TUPLE(STR(40, GUID.pattern), ANSWER, NAME))})
 OFFER_BODY = BOX(6, 300, 400)
 PLAN_BODY = BOX(16, 400000, 2000)
 STATE_BODY = BOX(8, 40000, 400)
 PARTS_MOST = 40
 PART_CHARS = 48000
 PART = {"part": INT(0, PARTS_MOST - 1), "parts": INT(1, PARTS_MOST), "data": STR(PART_CHARS, r"[A-Za-z0-9+/]*={0,2}")}
-STANCE = ENUM("keep", "solo", "back")
+STANCE = OPEN(None, "keep", "solo", "back", "replan")
 
 CLIENT = {
     "login": OBJ({"proto": INT(0, 1000), "planFormat": INT(0, 1000), "release": STR(32), "cnonce": HEX16,
-                  "proof": HEX32, "me": ME, "status": ENUM(*STATUSES)}),
+                  "proof": HEX32, "me": ME, "status": SAID}),
     "pos": OBJ({}, {"m": MAP, "x": U16, "y": U16, "f": U16, "h": HEALTH, "s": FLAGS, "in": BIG}),
     "me": OBJ({}, {"level": INT(1, 100), "guild": STR(64)}),
-    "status": OBJ({"status": ENUM(*STATUSES)}),
+    "status": OBJ({"status": SAID}),
     "pin": OBJ({"pin": PIN, "m": INT(0, 100000), "x": U16, "y": U16, "scope": SCOPE}, {"note": STR(NOTE_MOST)}),
     "unpin": OBJ({"pin": PIN}),
     "roster": OBJ({"guids": LIST(40, STR(40, GUID.pattern))}),

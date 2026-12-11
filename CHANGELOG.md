@@ -1,12 +1,37 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.26-alpha
+
+**This release needs the new installer.** The Index can't update itself to this release. Download the new installer to get this release.
+
+This release needs the new group server. Whoever runs your group server updates it from this release's group server download. After this one, small changes no longer need a new group server.
+
+### Playing together
+- New: A Ready key for a synced plan. The group panel and the Group drawer show who is ready, and you can say why you aren't: a break, food, repairs or back in five minutes.
+- New: You see who accepted a synced plan, who said no and who still needs a /reload.
+- New: A member's state shows as an icon with its name on hover: Reloading, Loading screen, Unknown and Not in game join Online, Busy and Away.
+- New: Join the plan and Ask again bring a member into a synced plan that is running.
+- New: When the player who holds a synced plan leaves, the plan passes to another member by itself.
+- Re-plan on a synced plan makes its next version for everyone in it. Nobody is asked again.
+- On the Index an ask opens as a dialog in the middle of the page, and news shows for a moment as text over the map.
+- In game the ask and the plan being made show in the group panel. Nothing of the group opens in the middle of the screen.
+
+### Gear
+- Gear verdicts use stat weights made for Forever, so many specs rank their stats differently now.
+- Fixed: Expertise counted four times too high since 1 Dec.
+
+### The Index
+- The Index holds far less memory in reserve, about 1.5 GB less for each of its processes.
+- An update waits for a running auction scan.
+- Fixed: Some mailboxes showed twice on the map.
+
 ## 0.1.25-alpha
 
 This release needs the new group server. Whoever runs your group server updates it from this release's group server download.
 
 ### Auction House
-- New: Prices with nothing to do. The first time anyone on your realm opens the auction house with the Index, the Index learns which auction house the realm uses, and every player on that realm gets prices from then on.
+- New: Prices without any setup. Once anyone on your realm opens the auction house with the Index, every player on that realm gets prices.
 - Fixed: A character whose realm the game doesn't name got no prices and shared one auction house with every other such realm.
 
 ### Playing together
@@ -15,7 +40,7 @@ This release needs the new group server. Whoever runs your group server updates 
 - Fixed: A step another member handed in showed as still to do.
 - Fixed: A plan's new version that didn't reach a member is sent again.
 - Fixed: A synced plan stayed frozen after its sync ended. It is your plan again.
-- The page says which side is older when the Index and the group server are on different versions.
+- The page shows which side is older when the Index and the group server are on different versions.
 
 ### Updates
 - The Index never asks you to restart the game after an update. A /reload loads the new add-on, and the Index checks that it did.
@@ -25,12 +50,12 @@ This release needs the new group server. Whoever runs your group server updates 
 
 ### Planning
 - Fixed: Ground beside a city of the other side counted as the city. Steps there got no way on foot. Only the ground near the city's people is closed now.
-- Fixed: A quest you can turn in at several NPCs no longer picks one inside a city of the other side.
+- Fixed: For a quest you can turn in at several NPCs, the plan no longer sends you to an NPC inside a city of the other side.
 
 ## 0.1.23-alpha
 
 ### Planning
-- Fixed: A step a short ride away could get a trip of flights and zeppelins many times longer than the walk. The walk now wins.
+- Fixed: A step a short ride away could get a trip of flights and zeppelins many times longer than the walk. The plan now has you walk.
 - Fixed: A route never comes back to a town it left.
 
 ### The Index
@@ -40,8 +65,8 @@ This release needs the new group server. Whoever runs your group server updates 
 ## 0.1.22-alpha
 
 ### Playing together
-- New: When a plan for your group is being made, a window in the middle of the screen says so, with a Reload key. The Index page says at its top when the plan is ready.
-- Fixed: A synced plan asks every member for its /reload. Before, nobody was told and no game loaded it.
+- New: When a plan for your group is being made, a window in the middle of the screen shows it, with a Reload key. The top of the Index page shows when the plan is ready.
+- Fixed: Every member of a synced plan is asked to /reload. Before, nobody was told and no game loaded the plan.
 - Fixed: An offer to sync and a synced plan are kept when the Index restarts.
 
 ### Updates
@@ -62,12 +87,12 @@ This release needs the new group server. Whoever runs your group server updates 
 - New: Group servers. Log in to a group server with your friends in Options under Group server, and the Group key on the top bar lists who is there, where each of them is and their status.
 - The group server is a separate download on the release page. It runs on Windows and Linux and needs only Python.
 - The player who runs the group server sets one password, and only players with that password can log in. The group server stores nothing, and when you disconnect you are gone from it.
-- New: The other members show on the map with their trails in their class colour, their blood, their fights and where they died. Options under Group server picks which of these show.
-- New: Pins. Double-click the map to drop a pin for your group. Its card holds a note and a guide to it.
+- New: The other members show on the map with their trails in their class colour, their blood, their fights and where they died. You pick which of these show in Options under Group server.
+- New: Pins. Double-click the map to drop a pin for your group. A pin's card holds a note and a guide to the pin.
 - New: Click a member to inspect their gear, talents, kills, quests, dungeons, professions and PvP.
 - Pick Online, Busy or Appear offline, and Away shows while the game has you AFK.
 - New: Questing together. A member of your game group can offer the group a plan, and every member who syncs plays the same plan.
-- New: A group panel beside the card in game shows each member's step and counts in a synced plan, and your step says who you are waiting for.
+- New: A group panel beside the card in game shows each member's step and counts in a synced plan, and your step shows who you are waiting for.
 
 ### Auction House
 - New: Auction prices without scanning. The Index gets your auction house's prices from the Index server about once an hour, for EU and US. Your scans still count and add to them.
@@ -75,16 +100,16 @@ This release needs the new group server. Whoever runs your group server updates 
 - Where the Index can't tell which auction house is yours yet, one full scan settles it.
 - A switch in Options turns the Index server's prices off. The Index then works from your scans alone.
 - New: A Professions tab ranks what your crafting professions earn at your auction house, with the Crafting tab in it and cooldown crafts listed to cast.
-- The chance to sell, the sales a day and the days to sell are worked out again and follow what sells at your house more closely.
-- A price that spikes counts at its price before the spike in every value, and its hover says why.
-- New: With Auctionator installed, the Index gives it its prices at every login and /reload. A newer Auctionator scan replaces them.
+- The chance to sell, the sales per day and the days to sell are worked out again and follow what sells at your house more closely.
+- A price that spikes counts at its price before the spike in every value, and its hover text shows why.
+- New: With Auctionator installed, the Index passes its prices to Auctionator at every login and /reload. A newer Auctionator scan replaces them.
 - Fixed: Your auction record lists each sale and return once and reads the house's cut as 5%.
 
 ### Dungeons
 - New: Hyjal Summit and The Barrow Deeps are in, with their bosses and the loot known so far.
 
 ### Quests and plans
-- New: A plan says when it walks because your flight paths on a continent are unknown. Open a flight master's map there and the plan is made again with flights.
+- New: A plan shows when you walk because your flight paths on a continent are unknown. Open a flight master's map there and the plan is made again with flights.
 - Fixed: The way on the map starts where you stand when you reach a step's area by a flight or your Hearthstone.
 - Fixed: A plan saves your Hearthstone for last where that spares a trip back across the sea.
 

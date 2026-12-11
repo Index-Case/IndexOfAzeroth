@@ -13,6 +13,9 @@ const GM_TRAIL = 0.8;
 const GM_CRUMBS = 150;
 const GM_RING = 13;
 const GM_CORPSE_HIT = 16;
+const GM_SEE_THROUGH = 0.35;
+const GM_SPIN = 9;
+const GM_SPIN_TURNS = 1.2;
 
 const gmShows = (what, m) => {
   const v = options.get(`group${what}`);
@@ -142,9 +145,21 @@ function gmWidth(text) {
   return w;
 }
 
+const gmTag = (m) => ({ busy: gmWord("busy"), away: gmWord("away"), notingame: gmWord("notingame") })[m.status] || "";
+const gmLoading = (m) => m.status === "reloading" || m.status === "loading";
+const gmSeeThrough = (m) => gmLoading(m) || m.status === "unknown";
+const GM_STATES = { online: "inv_misc_gem_emerald_02", busy: "spell_holy_divineprotection", away: "spell_holy_elunesgrace",
+                    offline: "ability_stealth", notingame: "ability_vanish", reloading: "spell_frost_stun",
+                    loading: "spell_arcane_portaldalaran", unknown: "inv_misc_questionmark" };
+const gmIcon = (src, words, cls = "") => `<img class="gm-icon${cls ? ` ${cls}` : ""}" src="${src}" alt="${esc(words)}" title="${esc(words)}">`;
+function gmStateIcon(status) {
+  const s = GM_STATES[status] ? status : "online";
+  return gmIcon(`/icon/${GM_STATES[s]}.jpg`, gmWord(`state.${s}`), `gm-state ${s}`);
+}
+
 function gmLabel(m, at) {
   const label = gmWord("label", { name: m.name, level: m.level });
-  const tag = m.status === "busy" ? gmWord("busy") : m.status === "away" ? gmWord("away") : "";
+  const tag = gmTag(m);
   return [label, tag && `(${tag})`, at.inside && gmWord("label.inside", { dungeon: at.inside })].filter(Boolean).join(" ");
 }
 
@@ -156,6 +171,7 @@ function gmDraw(size, scale) {
   if (!out.length) return;
   gmFights(out);
   gmArrows(out);
+  gmSpinners(out);
   gmLabels(out, size, scale);
 }
 
@@ -219,7 +235,7 @@ function gmArrows(out) {
   const gold = { lit: tint("arrow-lit"), gold: tint("gold"), shade: tint("arrow-shade"), rim: tint("black") }, looks = new Map();
   ctx.save();
   for (const o of out) {
-    ctx.globalAlpha = o.m.status === "online" ? 1 : 0.6;
+    ctx.globalAlpha = gmSeeThrough(o.m) ? GM_SEE_THROUGH : o.m.status === "online" ? 1 : 0.6;
     if (o.at.facing == null) {
       const key = `${gmColour(o.m)}|${ctx.globalAlpha}`;
       (looks.get(key) || looks.set(key, []).get(key)).push(o);
@@ -246,6 +262,30 @@ function gmArrows(out) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+function gmSpinners(out, now = Date.now()) {
+  const turning = out.filter((o) => gmLoading(o.m));
+  if (!turning.length) return;
+  const from = ((now / 1000) * GM_SPIN_TURNS % 1) * Math.PI * 2;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const o of turning) {
+    ctx.moveTo(o.x + GM_SPIN * Math.cos(from), o.y + GM_SPIN * Math.sin(from));
+    ctx.arc(o.x, o.y, GM_SPIN, from, from + Math.PI * 1.5);
+  }
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = tint("black", 0.7);
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = tint("ivory");
+  ctx.stroke();
+  ctx.restore();
+}
+function gmTurning() {
+  const drawn = new Set(gm.drawn.map((d) => d.id));
+  return gmMembers().some((m) => gmLoading(m) && drawn.has(m.id));
 }
 
 function gmLabels(out, size, scale) {
@@ -313,7 +353,6 @@ function gmProgress(m) {
 }
 
 function gmRow(m) {
-  const tag = m.status === "busy" ? gmWord("busy") : m.status === "away" ? gmWord("away") : "";
   const there = gmPlace(m);
   const locate = `<button class="key small square alt-locate" data-gm-locate="${m.id}"${there ? "" : " disabled"}>${LOCATE_ICON}</button>`;
   const progress = m.inGroup ? gmProgress(m) : "";
@@ -321,9 +360,10 @@ function gmRow(m) {
   const corpse = dead && gm.bloods.get(m.id)?.blood.trail.some((s) => s.pic === BLOOD_POOL.name)
     ? ` <button class="key small gm-corpse" data-gm-corpse="${m.id}" title="${esc(gmWord("corpse.tip"))}">${esc(gmWord("corpse"))}</button>` : "";
   return `<div class="gm-row${m.inGroup ? " in-group" : ""}" data-gm-member="${m.id}">${locate}<div class="gm-words">`
-    + `<div class="gm-who"><b style="color:${gmColour(m)}">${esc(m.name)}</b> <span class="gm-level">${esc(m.level)}</span>`
-    + `${tag ? ` <span class="gm-tag ${m.status}">${esc(tag)}</span>` : ""}${m.inGroup ? ` <span class="gm-tag group">${esc(gmWord("ingroup"))}</span>` : ""}`
-    + `${fight ? ` <span class="gm-tag fight">${esc(gmWord("fight"))}</span>` : ""}${dead ? ` <span class="gm-tag dead">${esc(gmWord("dead"))}</span>` : ""}${corpse}</div>`
+    + `<div class="gm-who">${gmStateIcon(m.status)} <b style="color:${gmColour(m)}">${esc(m.name)}</b> <span class="gm-level">${esc(m.level)}</span>`
+    + `${m.inGroup ? ` <span class="gm-tag group">${esc(gmWord("ingroup"))}</span>` : ""}`
+    + `${fight ? ` <span class="gm-tag fight">${esc(gmWord("fight"))}</span>` : ""}${dead ? ` <span class="gm-tag dead">${esc(gmWord("dead"))}</span>` : ""}${corpse}`
+    + `${emit("grouprow", m).join("")}</div>`
     + `<div class="gm-where">${esc(gmWhere(m))}</div>`
     + `${progress ? `<div class="gm-progress">${esc(progress)}</div>` : ""}`
     + `${m.planSame === false ? `<div class="gm-version">${esc(gmWord("other.version"))}</div>` : ""}</div></div>`;
@@ -370,7 +410,7 @@ function gmClicked(e) {
     if (at) showSeen({ map: at.map, pos: { x: at.x, y: at.y } });
     return;
   }
-  const row = e.target.closest?.("[data-gm-member]");
+  const row = !e.target.closest?.("button") && e.target.closest?.("[data-gm-member]");
   if (row) emit("groupsheet", +row.dataset.gmMember);
 }
 
@@ -386,4 +426,5 @@ on("livedraw", gmDraw);
 on("crumbs", gmCrumbs);
 on("memberblood", gmBloods);
 on("animate", gmGlide);
+on("animate", gmTurning);
 on("groupserver", () => { gmFeed(); if (app.drawer === "group") renderDrawer(); redraw(); });

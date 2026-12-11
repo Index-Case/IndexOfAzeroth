@@ -60,7 +60,7 @@ function kindGuideKey(cat, picked = false) {
   const can = kindGuidable(cat, picked);
   return html`<button class="mob-go" data-near="${cat}"${can ? "" : raw(" disabled")} title="${can
     ? `This starts the Navigation Guide to the nearest ${poiWhat(cat)} and copies the line for the in-game arrow`
-    : "This key waits for the game to send where the character is"}">Guide me</button>`;
+    : "This key works once the game sends where the character is"}">Guide me</button>`;
 }
 POI_LABEL.respawn = "Respawn timer. Click the timer to be guided to it";
 POI_LABEL.node = "Gathering node. Click the node to be guided to it";

@@ -33,7 +33,7 @@ function locateKey(key, c, playing) {
   const name = esc(altName(c) || "this character");
   const known = playing || c.seen?.map != null;
   const tip = playing ? `Shows ${name} on the map` : known ? `Shows on the map where ${name} was last seen`
-    : `The Index doesn't know yet where ${name} was last seen`;
+    : `Where ${name} was last seen isn't known yet`;
   return `<button class="key small square alt-locate" data-locate="${esc(key)}" title="${tip}"${known ? "" : " disabled"}>${LOCATE_ICON}</button>`;
 }
 
@@ -364,7 +364,7 @@ function findResults(d) {
     return `<div class="find-row">${altItemIcon(id, 0)}<span class="find-text"><span class="find-name q${info.q}" data-tip="${esc(id)}">${esc(info.n)}</span>
       <small>${num(total)} in all: ${holders.map((h) => `${esc(h.who)} ${num(h.n)}${h.where ? ` in ${h.where}` : ""}`).join(", ")}</small></span></div>`;
   }).join("");
-  return `<div class="find-results">${rows || `<p class="muted">No item by that name is in any bags or bank the board has seen.</p>`}</div>`;
+  return `<div class="find-results">${rows || `<p class="muted">No item by that name is in the bags or bank of any character on the board.</p>`}</div>`;
 }
 
 function altsSearched(e) {

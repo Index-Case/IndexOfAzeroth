@@ -4,7 +4,7 @@
 title = Your road to 60
 colours = Colours
 colours.li1 = Blue spells are spells the character knows.
-colours.li2 = Gold spells are waiting at the trainer now.
+colours.li2 = Gold spells can be learnt at the trainer now.
 colours.li3 = Dim spells need a higher level first.
 colours.li4 = Dashed spells are a talent's later rank.
 colours.li5 = A hunter's pet skills are brown, edged orange when the character can learn them.

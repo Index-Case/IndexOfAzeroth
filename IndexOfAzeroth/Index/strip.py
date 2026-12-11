@@ -894,7 +894,7 @@ def strip_loop(hub):
     reloads = Reloads()
     reloading = None
     stats = LinkStats()
-    last_frame, last_message, reads, errors = None, None, 0, 0
+    last_frame, last_message, last_window, reads, errors = None, None, None, 0, 0
     trails_saved = time.time()
     last_read = 0.0
     window_start = time.time()
@@ -941,8 +941,8 @@ def strip_loop(hub):
                 hub.characters.update(r.state, r.status, live=True)
             if r.state or r.status or r.bars or r.extra or message != last_message:
                 hub.publish(state=r.state, status=r.status, bars=r.bars,
-                            link={"ok": True, "message": message, "block": info["block"]}, **r.extra)
-            last_frame, last_message = (last_frame if stale else (seq, payload)), message
+                            link={"ok": True, "message": message, "block": info["block"], "window": "shown"}, **r.extra)
+            last_frame, last_message, last_window = (last_frame if stale else (seq, payload)), message, "shown"
             stats.work(time.time() - started, time.time())
             look_moves(hub)
         except StripError as e:
@@ -954,9 +954,10 @@ def strip_loop(hub):
                 tap(None, None, {"error": message})
             if message == "anchor not found":
                 message = "The strip isn't visible. Is the WoW window on screen and uncovered?"
-            if message != last_message:
-                hub.publish(link={"ok": False, "message": message})
-                last_message = message
+            window = reader.sight() if hasattr(reader, "sight") else None
+            if message != last_message or window != last_window:
+                hub.publish(link={"ok": False, "message": message, "window": window})
+                last_message, last_window = message, window
             if "not found" in message or "minimized" in message:
                 time.sleep(1)
         except Exception as e:

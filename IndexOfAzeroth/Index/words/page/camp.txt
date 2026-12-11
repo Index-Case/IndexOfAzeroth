@@ -3,7 +3,7 @@
 
 title = Camping
 fold.close = Collapse Camping
-fold.open = Show the campfires and the character's camp features
+fold.open = Expand Camping to show the campfires and the character's camp features
 what = the camping data
 
 hours = {n} hours

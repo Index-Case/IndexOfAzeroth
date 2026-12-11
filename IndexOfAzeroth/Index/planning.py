@@ -133,8 +133,8 @@ def asked_now(hub=None):
 
 
 def planning_busy(hub):
-    sync = getattr(hub, "groupsync", None)
-    return asked_now(hub) or bool(sync is not None and sync.busy())
+    sync, auction = getattr(hub, "groupsync", None), getattr(hub, "auction", None)
+    return asked_now(hub) or bool(sync is not None and sync.busy()) or bool(auction is not None and auction.running())
 
 
 def log_most(hub):
@@ -3905,6 +3905,9 @@ def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest
                 quest_colours=(), built=None, joint=None):
     if side and not prof_epic(key):
         return None
+    sync = getattr(hub, "groupsync", None)
+    if sync is not None and not side and not joint and sync.replan(key, playing_char(hub)):
+        return True
     indoors = indoors if anchor else None
     epic = joint_epic(hub, joint, anchor, indoors) if joint else \
         build_epic(hub, key, anchor, parked=parked, quest_levels=quest_levels, dungeons_out=dungeons_out,
@@ -3943,7 +3946,6 @@ def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest
         hub.shared.keep_joint(joint)
     before = int(hub.shared.top or 0)
     started = hub.shared.start_epic(key, epic["steps"], shared_way_finder(hub, mode), meta, shared_route_finder(hub, mode))
-    sync = getattr(hub, "groupsync", None)
     if started and sync is not None and not place and not joint and groupplan.asks(key):
         sync.offer(key, meta["name"], meta["char"])
     if started and reaches:

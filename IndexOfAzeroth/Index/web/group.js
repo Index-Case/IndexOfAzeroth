@@ -21,9 +21,12 @@ function gsStateLine(c = gsConnection()) {
 }
 
 function gsStatusKeys(cls = "") {
-  const now = gsStatus() === "away" ? "online" : gsStatus(), away = groupNet.live?.statusShown === "away";
+  const now = gsStatus() === "away" ? "online" : gsStatus(), live = groupNet.live;
+  const shown = live?.inGame === false ? "notingame" : live?.statusShown === "away" ? "away" : null;
+  const tag = shown ? `<span class="gs-away"${shown === "notingame" ? ` title="${esc(gsWord("status.notingame.tip"))}"` : ""}>`
+    + `${esc(gsWord(`status.${shown}`))}</span>` : "";
   return `<span class="opt-pair gs-status${cls}">${GS_STATUSES.map((s) => `<button class="key small" data-gs-status="${s}" aria-pressed="${s === now}">`
-    + `${esc(gsWord(`status.${s}`))}</button>`).join("")}${away ? `<span class="gs-away">${esc(gsWord("status.away"))}</span>` : ""}</span>`;
+    + `${esc(gsWord(`status.${s}`))}</button>`).join("")}${tag}</span>`;
 }
 
 function gsConnectKeys() {

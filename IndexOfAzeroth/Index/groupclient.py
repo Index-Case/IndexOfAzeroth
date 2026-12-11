@@ -25,6 +25,7 @@ SEND_WAIT = 10.0
 PING_EVERY = 10.0
 QUIET_MOST = 30.0
 BACKOFF_FIRST, BACKOFF_MOST = 2.0, 120.0
+GAME_GONE = 60.0
 AIM_EVERY = 1.0
 PUBLISH_EVERY = 1 / 8
 SEND_RATE, SEND_BURST = 16.0, 30.0
@@ -180,7 +181,81 @@ def place_of(state):
     return out
 
 
-def shown_status(picked, state):
+PRESENCES = ("ingame", "reloading", "loading", "unknown", "gone")
+UNLOAD_EVERY = 0.5
+RELOAD_NEAR = 5.0
+
+
+def presence(hub, now=None):
+    from strip import STRIP_GAP
+    read = getattr(hub, "read_at", None)
+    if read is None:
+        return "ingame"
+    now = time.time() if now is None else now
+    link = getattr(hub, "link", None) or {}
+    watched = now - max(read, getattr(hub, "started", 0.0) or 0.0)
+    if link.get("reloading") and watched <= GAME_GONE:
+        return "reloading"
+    quiet = now - read
+    if quiet <= STRIP_GAP:
+        return "ingame"
+    if link.get("window") == "shown":
+        unload = saved_unload(hub, read, now)
+        if unload == "logout" or watched > GAME_GONE:
+            return "gone"
+        return "reloading" if unload == "reload" else "loading"
+    return "unknown" if quiet <= GAME_GONE or game_running() else "gone"
+
+
+RELOAD_MARK = re.compile(r'\["reloadAt"\]\s*=\s*(\d+)')
+
+
+def saved_unload(hub, since, now):
+    seen = getattr(hub, "unload_seen", None)
+    if seen and seen["since"] == since and now - seen["at"] < UNLOAD_EVERY:
+        return seen["said"]
+    said, stamps = None, dict((seen or {}).get("stamps") or {})
+    for path in saved_files(hub):
+        try:
+            written = os.path.getmtime(path)
+        except OSError:
+            continue
+        if written <= since:
+            continue
+        mark = stamps.get(path)
+        if not mark or mark[0] != written:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    found = RELOAD_MARK.findall(f.read())
+            except OSError:
+                continue
+            mark = stamps[path] = (written, int(found[-1]) if found else None)
+        if mark[1] is None:
+            continue
+        said = "reload" if mark[1] >= since - RELOAD_NEAR else said or "logout"
+    hub.unload_seen = {"since": since, "at": now, "said": said, "stamps": stamps}
+    return said
+
+
+def saved_files(hub):
+    auction = getattr(hub, "auction", None)
+    if auction is None or not hasattr(auction, "saved_files"):
+        return []
+    try:
+        import game
+        return auction.saved_files(game.wtf_dir())
+    except Exception:
+        return []
+
+
+def game_running():
+    import game
+    return game.seen_running()
+
+
+def shown_status(picked, state, where="ingame"):
+    if picked != "offline" and where != "ingame":
+        return "notingame" if where == "gone" else where
     afk = ((state or {}).get("act") or {}).get("afk")
     return "away" if picked == "online" and afk else picked
 
@@ -220,7 +295,7 @@ def _count(v):
     return max(0, min(100000, int(v or 0)))
 
 
-def progress_of(hub):
+def progress_of(hub, saying=()):
     if hub is None:
         return None
     epic = hub.extra.get("epic") or {}
@@ -232,6 +307,11 @@ def progress_of(hub):
         kept = sh.joint_body(joint["id"]) if hasattr(sh, "joint_body") else None
         out.update(plan=joint["id"], version=int((kept or joint).get("version") or 0),
                    done=handed_in(hub, plan.get("steps") or ()))
+        wanted = reload_wanted(hub, plan)
+        if wanted is not None:
+            out["reload"] = wanted
+        for say in saying:
+            out.update(say(joint["id"]))
     if epic.get("running") and epic.get("cur"):
         steps, cur = plan.get("steps") or [], epic["cur"]
         if 0 < cur <= len(steps):
@@ -246,6 +326,14 @@ def progress_of(hub):
     entries = sorted((quests or {}).get("entries", ()), key=lambda q: q["id"] not in first)
     out["quests"] = [[q["id"], [[o["have"], o["need"]] for o in q["objectives"]]] for q in entries][:35]
     return out
+
+
+def reload_wanted(hub, epic):
+    advice = getattr(getattr(hub, "watch", None), "advice", None) or {}
+    version = ((epic or {}).get("group") or {}).get("version")
+    if advice.get("rating") not in ("worth", "needed") or type(version) is not int or not wire.fits(wire.BIG, version):
+        return None
+    return version
 
 
 def handed_in(hub, steps):
@@ -307,11 +395,13 @@ class Group:
         self.outbox = queue.Queue()
         self.listeners = []
         self.ticks = []
+        self.saying = []
         self.lines = collections.deque(maxlen=LINES_MOST)
         self.keys = {}
         self.sheet_came = threading.Condition(self.lock)
         self.line = None
         self.backoff, self.reached = BACKOFF_FIRST, False
+        self.passed = 0
         self.forget()
         self.version, self.told = 0, 0
 
@@ -445,6 +535,7 @@ class Group:
             return {"state": self.state, "why": self.why, "wanted": self.wanted, "server": self.server_name,
                     "you": self.you, "status": self.settings["status"], "rate": self.rate,
                     "statusShown": shown_status(self.settings["status"], getattr(self.hub, "state", None)),
+                    "inGame": presence(self.hub) != "gone",
                     "members": members, "pins": pins,
                     "lines": list(self.lines), "bothFactions": self.both}
 
@@ -553,10 +644,10 @@ class Group:
                 pass
 
     def talk(self, line, s, me, stop):
-        hello = line.read(CONNECT_WAIT)
-        if hello.get("t") == "refused" and wire.check(hello, wire.SERVER):
+        hello = self.take(line.read(CONNECT_WAIT)) or {}
+        if hello.get("t") == "refused":
             raise Refused(hello["why"])
-        if hello.get("t") != "hello" or not wire.check(hello, wire.SERVER):
+        if hello.get("t") != "hello":
             raise wire.Bad("no hello")
         if hello["proto"] != wire.PROTO:
             raise Refused(older(hello["proto"]))
@@ -566,13 +657,13 @@ class Group:
             self.keys = {(s["password"], salt): wire.derive_key(s["password"], salt)}
             key = self.keys[(s["password"], salt)]
         cnonce = wire.new_nonce()
-        status = shown_status(s["status"], self.hub.state if self.hub else None)
+        status = shown_status(s["status"], self.hub.state if self.hub else None, presence(self.hub))
         line.send({"t": "login", "proto": wire.PROTO, "planFormat": PLAN_FORMAT, "release": release_of(),
                    "cnonce": cnonce.hex(), "proof": wire.proof(key, b"client", nonce, cnonce).hex(), "me": me,
                    "status": status})
         session = wire.proof(key, b"session", nonce, cnonce)
-        reply = line.reply(session, CONNECT_WAIT)
-        if not wire.check(reply, wire.SERVER):
+        reply = self.take(line.reply(session, CONNECT_WAIT))
+        if reply is None:
             raise wire.Bad("an answer of the wrong shape")
         if reply["t"] in ("refused", "bye"):
             raise Refused(older(reply["proto"]) if reply["why"] == "version" and "proto" in reply else reply["why"])
@@ -601,16 +692,16 @@ class Group:
             who = identity(self.hub)
             if who and who["guid"] != guid:
                 raise Refused("lost")
-            news = []
+            news, where = [], presence(self.hub)
             if now - pos_at >= 1 / self.rate:
-                news.append(place_of(self.hub.state if self.hub else None))
+                news.append(place_of(self.hub.state if self.hub else None) if where != "gone" else {"t": "pos"})
                 pos_at = now
             if who:
                 news.append({"t": "me", **{k: who[k] for k in ("level", "guild") if k in who}})
             with self.lock:
                 picked = self.settings["status"]
-            news.append({"t": "status", "status": shown_status(picked, self.hub.state if self.hub else None)})
-            news += [roster_of(self.hub), quests_of(self.hub), progress_of(self.hub)]
+            news.append({"t": "status", "status": shown_status(picked, self.hub.state if self.hub else None, where)})
+            news += [roster_of(self.hub), quests_of(self.hub), progress_of(self.hub, self.saying)]
             if now - sheet_at >= SHEET_EVERY:
                 news.append(sheet_of(self.hub))
             for msg in news:
@@ -638,14 +729,18 @@ class Group:
             if line.fill(0.05):
                 heard_at = self.now()
             while (got := line.frame()) is not None:
-                msg = wire.unpack(*got, line.session, line.got)
+                msg = self.take(wire.unpack(*got, line.session, line.got))
                 line.got += 1
-                if not wire.check(msg, wire.SERVER):
-                    raise wire.Bad("a message of the wrong shape")
-                self.heard(msg)
+                if msg is not None:
+                    self.heard(msg)
             if self.now() - heard_at > QUIET_MOST:
                 raise Refused("lost")
             self.publish_due()
+
+    def take(self, msg):
+        got, passed = wire.read(msg, wire.SERVER)
+        self.passed += passed
+        return got
 
     def publish_due(self):
         now = self.now()

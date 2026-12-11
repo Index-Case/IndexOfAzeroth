@@ -3,7 +3,7 @@
 
 name = Import/Export
 export = Export
-export.text = Saves your records into one file in your Downloads folder, so you can take them to another PC. The file holds your characters, kills, runs, wish list, to-do, settings and the ground you walked. The Index's data comes with every install, so the file leaves it out
+export.text = Saves your records into one file in your Downloads folder. The file holds your characters, kills, runs, wish list, to-do, settings and the ground you walked. The file leaves out the Index's data, which comes with every install
 export.key = Export to Downloads
 import = Import
 import.text = Reads an exported file on the other PC. The box takes the file's full path. The import brings back only your records, and the Index's data stays as this install has it. Your records go in place when you restart the Index, and a file on this PC that is newer than its copy in the export stays as it is

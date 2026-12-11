@@ -2,6 +2,8 @@
 # placeholders: have, need, thing, names, a, b, who, kind, name, count
 
 title = Group plan
+title.held = Group plan held by {who}
+title.you = Group plan held by you
 
 name = the group panel
 
@@ -9,12 +11,46 @@ chat-name = the group's add-on messages
 
 tip = Your group's progress in the synced plan. Click to open or close.
 tip-status = Away shows at once. Busy and Appear offline set on the Index show here after that member's next /reload.
+tip-marks = An answer or a ready mark given in game shows here at once. One given on the Index page shows here after your next /reload.
 
 status.online = Online
 status.busy = Busy
 status.away = Away
+status.invisible = Appear offline
 status.offline = Offline
 status.left = Left
+status.reloading = Reloading
+status.loading = Loading screen
+status.unknown = Unknown
+
+mark.holder = Holds the plan
+mark.yes = Accepted
+mark.no = Said no
+mark.asked = Not answered yet
+mark.ready = Ready
+mark.unready = Not ready
+mark.break = Not ready, needs a break
+mark.food = Not ready, getting food
+mark.repair = Not ready, repairing and restocking
+mark.soon = Not ready, back in five minutes
+mark.reload = Needs a /reload
+
+ready.everyone = Everyone is ready
+ready.key = Ready
+ready.tip = Marks you ready for everyone in the plan.
+ready.tip.off = Takes your ready mark back.
+ready.why.break = Need a break
+ready.why.food = Getting food
+ready.why.repair = Repairing and restocking
+ready.why.soon = Back in five minutes
+
+outside = This member said no, was busy or came back to the group.
+again = Ask again
+again.asked = Asked
+
+join.name = A group plan
+join.line = {names} play this plan together.
+join = Join the plan
 
 you = (you)
 
@@ -29,7 +65,9 @@ waiting-count = {name} ({count})
 and = {a} and {b}
 
 offer.title = Sync plans with {who}?
+offer.again = {who} asks you again
 offer.text = {who} offers to sync the {kind} {name} with you.
+offer.chat = {who} offers to sync the {kind} {name} with you. Click the add-on button to answer.
 offer.yes = Yes
 offer.no = No
 offer.kind.quest = quest plan
@@ -39,6 +77,4 @@ offer.kind.plan = plan
 
 making.title = Making the plan for you and {names}
 making.text = The Index page shows when the plan is ready. Then press Reload or type /reload to load it.
-making.again = The plan is not in the game yet. The Index page shows when it is ready. Then press Reload or type /reload.
 making.reload = Reload
-making.close = Close

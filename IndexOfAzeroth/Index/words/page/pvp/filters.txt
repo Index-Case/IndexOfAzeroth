@@ -9,5 +9,5 @@ losses = Losses
 away = Got away
 search = Search names, classes, races, levels or zones
 bgs = Battlegrounds only
-bgs.tip = Off, the table and every stat show your fights in the open world. On, they show your battleground fights alone.
+bgs.tip = When this is off, the table and every stat show your fights in the open world. When it is on, they show only your battleground fights.
 nothing = No fight matches.

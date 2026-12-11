@@ -4,7 +4,7 @@
 build = Build: {name}
 build.tip = Pick the build the talent planner follows
 reset = Reset
-reset.tip = Let your pick go: the build for the tree you spend the most in comes back
+reset.tip = Clears your pick, and the build for the tree you spend the most points in comes back
 title = Talents
 lit = Your build's talents are lit, each with the level its ranks are taken at
 lit.who = {who}, {name}. Your build's talents are lit, each with the level its ranks are taken at

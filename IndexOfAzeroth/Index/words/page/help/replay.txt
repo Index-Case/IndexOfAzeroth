@@ -4,7 +4,7 @@
 title = Replay your day
 intro.p1 = The replay plays back a recorded day on the map. The Replay switch under Options, Map shows the replay's controls at the foot of the map.
 playing-day = Playing a day
-playing-day.p1 = <b>{play}</b> plays and pauses, <b>{back}</b> plays backwards and <b>{fast}</b> plays faster, up to 10,000 times. While paused, <b>{prev}</b> and <b>{next}</b> step one event at a time. With Next day lit, the replay plays on into the next day or, backwards, the day before.
+playing-day.p1 = <b>{play}</b> plays and pauses, <b>{back}</b> plays backwards and <b>{fast}</b> plays faster, up to 10,000 times. While paused, <b>{prev}</b> and <b>{next}</b> step one event at a time. With Next day lit, playback continues into the next day, or the day before in reverse.
 timeline = The timeline
 timeline.p1 = The icons mark what happened. The band under the icons shows what the character was doing. Point at an icon or the band to see what happened and when.
 timeline.p2 = Click the timeline to jump to that moment, or drag the gold playhead. A click on an end of the timeline goes to the day before or after. With Next day lit, a drag past an end carries on into that day.

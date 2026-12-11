@@ -4,7 +4,7 @@
 level = Level {skill} to
 level.tip = This asks how far to level {skill} and how to get the materials, then starts the {skill} epic.
 cheap = Cheapest
-cheap.tip = Gets every material the way that costs the least, and crafts or smelts a material from cheaper ones where the skill for it is there.
+cheap.tip = Gets every material the way that costs the least, and crafts or smelts a material from cheaper ones when you have the skill to make it.
 buy = Fastest
 buy.tip = Buys every missing material from a vendor or at the auction house, and farms only what nobody sells.
 both = Best of both

@@ -5,6 +5,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(ROOT, "tools", "startup")
+BLAS_THREADS_ENV, BLAS_THREADS = "OPENBLAS_NUM_THREADS", 1
 
 
 def uname():
@@ -23,6 +24,7 @@ def answer(environ=None):
         platform._uname_cache = platform.uname_result(*uname())
     platform._wmi = None
     environ = os.environ if environ is None else environ
+    environ.setdefault(BLAS_THREADS_ENV, str(BLAS_THREADS))
     paths = [p for p in environ.get("PYTHONPATH", "").split(os.pathsep) if p]
     if not any(os.path.normcase(os.path.abspath(p)) == os.path.normcase(HOOK) for p in paths):
         environ["PYTHONPATH"] = os.pathsep.join(paths + [HOOK])

@@ -70,10 +70,10 @@ note.done = Done.
 note.counted = This recommendation counted on {n} at or under the limit. Only {have} are there now.
 note.counted.gone = This recommendation counted on {n} at or under the limit.
 note.counted.gone.one = This recommendation counted on 1 at or under the limit.
-note.scanned.minutes = It rests on a scan from {n} minutes ago.
-note.scanned.minutes.one = It rests on a scan from 1 minute ago.
-note.scanned.hours = It rests on a scan from {n} hours ago.
-note.scanned.hours.one = It rests on a scan from 1 hour ago.
+note.scanned.minutes = The recommendation is based on a scan from {n} minutes ago.
+note.scanned.minutes.one = The recommendation is based on a scan from 1 minute ago.
+note.scanned.hours = The recommendation is based on a scan from {n} hours ago.
+note.scanned.hours.one = The recommendation is based on a scan from 1 hour ago.
 
 note.search-post = Search first to see the lowest buyout before you post.
 note.lower = The lowest buyout is now {lowest} each, under your price of {price}. Post keeps your price.

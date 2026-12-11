@@ -1,6 +1,6 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 # placeholders: where
 
-walks = This plan walks on {where} because your flight paths there are unknown.
+walks = This plan has you walk on {where} because your flight paths there are unknown.
 how = Open a flight master's map on {where} and the Index makes the plan again with flights.
 replan = flies now that your flight paths are known

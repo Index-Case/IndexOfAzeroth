@@ -216,10 +216,12 @@ def rock_line(maps):
     return f"  rock = {lua_value(sorted(maps))}," if maps else ""
 
 
-def group_line(status, offer=None):
+def group_line(status, offer=None, join=None, plan=None):
     if not status:
         return ""
-    return f"  group = {{ status = {lua_value(status)}{f', offer = {lua_value(offer)}' if offer else ''} }},"
+    more = "".join(f", {k} = {lua_value(v)}" for k, v in (("offer", offer), *sorted((join or {}).items()),
+                                                          ("plan", plan)) if v)
+    return f"  group = {{ status = {lua_value(status)}{more} }},"
 
 
 def nodes_line(nodes):
@@ -275,6 +277,11 @@ def rewards_line(rewards):
     return f"  rewards = {{ char = {lua_value(rewards.get('char'))}, quests = {{ {quests} }}, recipes = {{ {recipes} }} }},"
 
 
+def same_shared_order(a, b):
+    return all(isinstance(x.get("members"), list) and isinstance(x.get("steps"), list) for x in (a, b)) \
+        and groupplan.same_order(a, b)
+
+
 def has_next(nxt):
     return bool(nxt and (nxt.get("zones") or nxt.get("cq") or nxt.get("sp")))
 
@@ -301,7 +308,7 @@ def epic_lines(name, epic, indent="  "):
 
 def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None, rewards=None, nxt=None, towns=None,
            places=None, roles=None, profs=None, nodes=None, rock=None, prices=None, group=None, offer=None,
-           group_offer=None, addon=None):
+           group_offer=None, addon=None, group_join=None, group_plan=None):
     if not has_rewards(rewards):
         rewards = None
     if not has_next(nxt):
@@ -330,7 +337,7 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
     if rock:
         lines.append(rock_line(rock))
     if group:
-        lines.append(group_line(group, group_offer))
+        lines.append(group_line(group, group_offer, group_join, group_plan))
     if nodes:
         lines.append(nodes_line(nodes))
     if roles:
@@ -1030,6 +1037,8 @@ class Shared:
         self.group = None
         self.offer = None
         self.group_offer = None
+        self.group_join = None
+        self.group_plan = None
         self.addon = None
         self.prices = None
         self.find_rewards = None
@@ -1137,6 +1146,17 @@ class Shared:
         if folder:
             store.save_json(os.path.join(folder, f"{body['id']}.json"), body, indent=None)
         self.joint_bodies[body["id"]] = body
+        with self.lock:
+            epic = (self.data or {}).get("epic") or {}
+            sync = epic.get("group") or {}
+            if had and sync.get("id") == body["id"] and sync.get("version") == had["version"] \
+                    and had["version"] < body["version"] and same_shared_order(had, body):
+                self.data = {**self.data, "epic": {**epic, "group": {**groupplan.record(body),
+                                                                     "steps": sync.get("steps")}}}
+                self.save_state()
+                path = self.path()
+                if path:
+                    write_in_place(path, self.table_text(self.data))
         return True
 
     def joint_body(self, plan_id):
@@ -1274,11 +1294,22 @@ class Shared:
         return self.set_part("prices", prices if has_prices(prices) else None, prices_line)
 
     def set_group(self, status):
-        return self.set_part("group", status or None, lambda s: group_line(s, self.group_offer))
+        return self.set_part("group", status or None, self.group_of)
+
+    def group_of(self, status):
+        return group_line(status, self.group_offer, self.group_join, self.group_plan)
 
     def set_group_offer(self, offer):
         self.group_offer = offer
-        return self.set_part("group", self.group, lambda s: group_line(s, self.group_offer))
+        return self.set_part("group", self.group, self.group_of)
+
+    def set_group_join(self, join):
+        self.group_join = join
+        return self.set_part("group", self.group, self.group_of)
+
+    def set_group_plan(self, plan):
+        self.group_plan = plan
+        return self.set_part("group", self.group, self.group_of)
 
     def set_offer(self, offer):
         with self.lock:
@@ -1314,7 +1345,7 @@ class Shared:
             dress_steps(epic["steps"], self.find_spawns, legs_start(epic))
         return render(data, self.quiet, self.watch, self.stars, self.legacy, self.services, self.rewards, self.next,
                       self.towns, self.places, self.roles, self.profs if profs is None else profs, self.nodes, self.rock,
-                      self.prices, self.group, self.offer, self.group_offer, self.addon)
+                      self.prices, self.group, self.offer, self.group_offer, self.addon, self.group_join, self.group_plan)
 
     def plan_report(self, key, stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None,
                     rounds=None, tried=None, walked=None, won=None):
@@ -1660,6 +1691,10 @@ class Shared:
 
     def main_epic(self):
         return (self.data or {}).get("epic") or {}
+
+    def epic_now(self):
+        with self.lock:
+            return self.working, self.main_epic()
 
     def written(self, version):
         if not version:

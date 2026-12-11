@@ -4,7 +4,7 @@
 title = Respawns
 running = {n} running
 show.tip = Show the timers on the map
-none = Kill a named or rare mob and its respawn timer shows here and on the map. Common mobs get no timer, because more of them are around.
+none = Kill a named or rare mob and its respawn timer shows here and on the map. Common mobs get no timer.
 what = the respawn timers
 go = Guide me
 go.tip = This starts the Navigation Guide to the spawn point of {name} and copies the line for the in-game arrow

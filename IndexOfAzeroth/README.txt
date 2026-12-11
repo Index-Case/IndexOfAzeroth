@@ -24,7 +24,7 @@ HOW TO INSTALL THE INDEX
 
 3. The first start
 
-   The Index opens in its own window and finds your World of Warcraft:
+   The Index opens in a separate window and finds your World of Warcraft:
    Forever folder by itself.
 
    The Index then downloads its data, a few gigabytes, and shows the

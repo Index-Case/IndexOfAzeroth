@@ -1,7 +1,7 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 # placeholders: none
 
-window = Start the game. The reader looks for the window of the game client you play.
+window = Start the game. The Index reads the window of the game client you play.
 minimized = Restore the game window. A minimized window has no picture to read.
 hidden = Keep the top left corner of the game window uncovered. In game, /ioa test checks the strip.
 brightness = Set Brightness back to its default of 50 in the game's graphics options, then run /ioa test.
