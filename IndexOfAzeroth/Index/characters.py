@@ -42,17 +42,27 @@ def realm_number(guid):
     return parts[1] if len(parts) == 3 and parts[0] == "Player" and parts[1].isdigit() else None
 
 
+_STAND_IN = re.compile(r"#(\d+)")
+
+
+def realm_stand_in(realm):
+    got = _STAND_IN.fullmatch(realm.strip()) if isinstance(realm, str) else None
+    return got.group(1) if got else None
+
+
 def realm_readable(realm):
     realm = (realm or "").strip() if isinstance(realm, str) else ""
-    return bool(realm) and realm.isprintable() and "�" not in realm
+    return bool(realm) and realm.isprintable() and "�" not in realm and realm_stand_in(realm) is None
 
 
 def realm_of(c, every):
     if realm_readable((c or {}).get("realm")):
         return c["realm"].strip()
     number = realm_number((c or {}).get("guid"))
-    return next((o["realm"].strip() for o in every if number and realm_number(o.get("guid")) == number
-                 and realm_readable(o.get("realm"))), "") or (known_realms().get(number, "") if number else "")
+    if not number:
+        return ""
+    return next((o["realm"].strip() for o in every if realm_number(o.get("guid")) == number
+                 and realm_readable(o.get("realm"))), "") or known_realms().get(number) or f"#{number}"
 
 
 _realms_lock = threading.Lock()
@@ -88,12 +98,71 @@ def learn_realm(number, name):
         return True
 
 
+REGION_WORDS = {"eu": "EU", "us": "NA"}
+RULESET_TYPES = {1: "PvP", 2: "PvE", 3: "RP", 15: "RP PvP"}
+_houses_lock = threading.Lock()
+_houses = {}
+
+
+def _houses_path():
+    return os.path.join(os.path.dirname(STATE), "realmhouses.json")
+
+
+def _houses_table():
+    path = _houses_path()
+    if path not in _houses:
+        got = store.load_json(playerstores.standing(path), {})
+        _houses[path] = {str(k): v for k, v in (got.items() if isinstance(got, dict) else ())
+                         if str(k).isdigit() and isinstance(v, dict) and v.get("region") in REGION_WORDS
+                         and v.get("ruleset") in RULESET_TYPES and isinstance(v.get("place"), int)}
+    return _houses[path]
+
+
+def realm_house(number):
+    with _houses_lock:
+        got = _houses_table().get(str(number or ""))
+        return dict(got) if got else None
+
+
+def learn_realm_house(number, region, ruleset, place, how):
+    number = str(number or "")
+    if not number.isdigit() or region not in REGION_WORDS or ruleset not in RULESET_TYPES or not isinstance(place, int):
+        return False
+    entry = {"region": region, "ruleset": int(ruleset), "place": place, "how": how}
+    with _houses_lock:
+        table = _houses_table()
+        was = table.get(number)
+        if was == entry or (was and was.get("how") == "matched" and how != "matched"):
+            return False
+        table[number] = entry
+        storewriter.save_json_later(_houses_path(), dict(sorted(table.items(), key=lambda p: int(p[0]))))
+        return True
+
+
+def forget_realm_house(number, how):
+    with _houses_lock:
+        table = _houses_table()
+        if (table.get(str(number)) or {}).get("how") != how:
+            return False
+        del table[str(number)]
+        storewriter.save_json_later(_houses_path(), dict(sorted(table.items(), key=lambda p: int(p[0]))))
+        return True
+
+
+def _stand_in_house(realm):
+    number = realm_stand_in(realm)
+    return realm_house(number) if number else None
+
+
 _REGION_WORD = re.compile(r"(EU|NA|US)\d*", re.I)
 _REGION_SHOWN = {"EU": "EU", "NA": "NA", "US": "NA"}
 _TYPE_WORDS = {"pvp": {"pvp"}, "pve": {"pve"}, "rp": {"rp"}, "rppvp": {"rp", "pvp"}, "rppve": {"rp", "pve"}}
 
 
 def realm_type(realm):
+    learnt = _stand_in_house(realm)
+    if learnt or realm_stand_in(realm):
+        return RULESET_TYPES.get(learnt["ruleset"]) if learnt else None
     kinds = set().union(*(_TYPE_WORDS.get(w.lower(), set()) for w in re.split(r"[\s_\-]+", realm or "")))
     if {"pvp", "pve"} <= kinds:
         return None
@@ -102,6 +171,9 @@ def realm_type(realm):
 
 
 def realm_region(realm):
+    learnt = _stand_in_house(realm)
+    if learnt or realm_stand_in(realm):
+        return REGION_WORDS.get(learnt["region"]) if learnt else None
     regions = {_REGION_SHOWN[w[:2].upper()] for w in re.split(r"[\s_\-]+", realm or "") if _REGION_WORD.fullmatch(w)}
     return regions.pop() if len(regions) == 1 else None
 
@@ -113,7 +185,13 @@ def realm_cluster(realm):
 
 def realm_label(realm):
     region, kind = realm_region(realm), realm_type(realm)
-    return f"{region} {kind}" if region and kind else (realm or "")
+    if region and kind:
+        return f"{region} {kind}"
+    return "" if realm_stand_in(realm) else (realm or "")
+
+
+def realm_shown(realm):
+    return realm_label(realm) if realm_stand_in(realm) else (realm or "")
 
 
 def same_rules(c, here):
@@ -133,11 +211,7 @@ def same_realm(a, b):
 
 
 def realm_id(c):
-    named = realm_of(c, ())
-    if named:
-        return named
-    number = realm_number((c or {}).get("guid"))
-    return f"#{number}" if number else ""
+    return realm_of(c, ())
 
 
 def counted(chars, here_key, every=False):
@@ -173,9 +247,9 @@ def same_char(a, b):
 
 
 def char_label(c, chars):
-    full = full_name(c)
+    full, label = full_name(c), realm_label(c.get("realm"))
     twin = any(full_name(o) == full and (o.get("realm") or "") != (c.get("realm") or "") for o in chars)
-    return f"{full}-{realm_label(c['realm'])}" if twin and c.get("realm") else full
+    return f"{full}-{label}" if twin and label else full
 
 
 def seen_record(key, c, chars, zone_map=lambda name: None):

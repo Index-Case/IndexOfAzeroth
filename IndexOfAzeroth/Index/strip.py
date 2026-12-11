@@ -22,6 +22,8 @@ from reloads import Reloads
 import ticks
 import regen
 import goods
+import pricesclient
+from characters import realm_number
 from gamedata import ITEM_TIPS
 from gamedata import item_name
 
@@ -491,6 +493,7 @@ def take_quests(hub, r, data):
 @handles("loaded")
 def take_loaded(hub, r, data):
     keep_extra(hub, r, "loaded", data)
+    hub.updates.note_loaded(data)
 
 
 @handles("kills")
@@ -615,6 +618,18 @@ def take_owned(hub, r, data):
     pages = got.add(data["at"], data["page"], data["pages"], data)
     if pages:
         hub.characters.containers("auctions", goods.owned_record(pages, (hub.characters.playing() or {}).get("auctions")))
+
+
+@handles("sample")
+def take_sample(hub, r, data):
+    got = r.containers.setdefault("sample", Pages())
+    pages = got.add(data["at"], data["page"], data["pages"], data)
+    number = realm_number((hub.characters.playing() or {}).get("guid"))
+    if not pages or not number or not getattr(hub, "prices", None):
+        return
+    region = pricesclient.GAME_REGIONS.get(data.get("region"))
+    hub.prices.keep_sample(number, data.get("side"), region,
+                           {tuple(t) for page in pages for t in page["listings"]}, data["at"])
 
 
 @handles("prices")

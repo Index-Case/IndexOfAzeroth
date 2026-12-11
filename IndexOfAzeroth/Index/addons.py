@@ -157,8 +157,9 @@ class AddonState:
         rows = []
         for a in MANAGED:
             e = self.state.get(a["key"], {})
-            rows.append({"key": a["key"], "label": a["label"], "folder": a["folders"][0], "url": a.get("url"), **{k: e.get(k) for k in (
-                "installed", "latest", "latestName", "status", "message", "checked", "changed", "restart", "linked", "error")}})
+            rows.append({"key": a["key"], "label": a["label"], "folder": a["folders"][0], "url": a.get("url"),
+                         "local": bool(a.get("local")), **{k: e.get(k) for k in (
+                "installed", "latest", "latestName", "status", "message", "checked", "changed", "reload", "linked", "error")}})
         self.hub.publish(addons={"list": rows, "running": running, "at": round(time.time())},
                          game={"folder": self.folder})
 
@@ -257,7 +258,7 @@ class AddonManager(AddonState):
         missing_part = e["installed"] and any(toc_version(os.path.join(addons, f)) is None for f in a["folders"][1:])
         running = game.running()
         if not running:
-            e["restart"] = False
+            e["reload"] = False
         if a.get("local"):
             return self.step_local(a, e, main, running)
         return self.site.step(self, a, e, running, missing_part)
@@ -272,10 +273,10 @@ class AddonManager(AddonState):
             os.makedirs(os.path.dirname(main), exist_ok=True)
             import _winapi
             _winapi.CreateJunction(source, main)
-            e.update(status="installed", message="Linked in", restart=running, changed=round(time.time()))
+            e.update(status="installed", message="Linked in", reload=running, changed=round(time.time()))
             return True
         if e.get("linked"):
-            e.update(status="ok", message=f"Linked to {e['linked']}, so your edits reach the game with a /reload", restart=False)
+            e.update(status="ok", message=f"Linked to {e['linked']}, so your edits reach the game with a /reload", reload=False)
             return False
         if tree_hash(main) == tree_hash(source):
             e.update(status="ok", message="The installed copy is the same as the source")
@@ -335,9 +336,9 @@ class AddonManager(AddonState):
         finally:
             if os.path.isdir(staged):
                 safe_rmtree(staged)
-        e.update(status=verb, installed=toc_version(os.path.join(addons, a["folders"][0])), restart=running,
+        e.update(status=verb, installed=toc_version(os.path.join(addons, a["folders"][0])), reload=running,
                  changed=round(time.time()),
-                 message=(f"{verb.capitalize()}. Restart the game to load the addon" if running else f"{verb.capitalize()}. The addon loads the next time you start the game"))
+                 message=(f"{verb.capitalize()}. Type /reload in game to load the addon" if running else f"{verb.capitalize()}. The addon loads the next time you start the game"))
         return True
 
 

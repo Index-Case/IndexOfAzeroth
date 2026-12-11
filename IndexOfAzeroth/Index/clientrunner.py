@@ -1,7 +1,6 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 import os
 import subprocess
-import sys
 import threading
 import time
 
@@ -27,7 +26,7 @@ def run_step(step, log):
     result = os.path.join(ROOT, "data", "clientstage.json")
     if os.path.exists(result):
         os.remove(result)
-    subprocess.run([sys.executable or "python", RUNNER, result, str(rebuild.STEP_LIMIT), os.path.join(TOOLS, command[0]),
+    subprocess.run([game.console_python(), RUNNER, result, str(rebuild.STEP_LIMIT), os.path.join(TOOLS, command[0]),
                     *command[1:]], cwd=ROOT, env={**os.environ, storedonly.STORED_ONLY: "1"}, stdout=log,
                    stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     ended = store.load_json(result, None) or {}

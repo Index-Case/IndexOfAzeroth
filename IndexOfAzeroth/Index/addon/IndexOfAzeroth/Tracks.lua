@@ -3835,7 +3835,7 @@ function ns.GuideParty()
     for _, id in ipairs(mine) do
       if ns.MemberOnQuest(unit, id) then on = on + 1 else missing[id] = true end
     end
-    members[#members + 1] = { name = m.name, class = m.class, on = on, of = #mine }
+    members[#members + 1] = { guid = Plain(Call(UnitGUID, unit)), name = m.name, class = m.class, on = on, of = #mine }
   end
   local share = {}
   for _, id in ipairs(mine) do

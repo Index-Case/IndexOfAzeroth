@@ -618,7 +618,8 @@ def get_characters(h, hub):
     here_key = _here_key(hub)
     near = counted(snap.get("chars") or {}, here_key)
     here = (snap.get("chars") or {}).get(here_key)
-    named = lambda c, same: {**c, **({"realmName": realm_label(c["realm"])} if c.get("realm") else {}),
+    shown_realm = lambda c: realm_label(c.get("realm")) if c.get("realm") else ""
+    named = lambda c, same: {**c, **({"realmName": shown_realm(c)} if shown_realm(c) else {}),
                              **({} if same else {"otherRules": True})}
     chars = {}
     for key, c in (snap.get("chars") or {}).items():

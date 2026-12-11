@@ -67,6 +67,7 @@ function A.NextAt(house)
   return asked and asked + A.COOLDOWN or nil
 end
 function A.Wait(house)
+  if (house == nil or house == A.House()) and A.SampleAnswer() then return 0 end
   local at = A.NextAt(house)
   return at and math.min(A.COOLDOWN, math.max(0, at - time())) or 0
 end
@@ -104,6 +105,7 @@ end
 function A.Start(theirs)
   if A.Running() then return end
   if not A.open then return ns.Print("Open the auction house first. Scan reads the auction house while its window is open.") end
+  local sampled = not theirs and A.SampleAnswer()
   local wait = A.Wait()
   if wait > 0 and not theirs then
     return ns.Print("Your next scan is in " .. Clock(wait) .. ". The auction house allows one full scan about every 15 minutes.")
@@ -111,7 +113,7 @@ function A.Start(theirs)
   local now, db = GetTime(), DB()
   local house = A.House()
   local known = db.asked[house] ~= nil
-  db.asked[house] = theirs or time()
+  db.asked[house] = theirs or sampled or time()
   local id = PlainNumber(Call(GetServerTime)) or time()
   if A.scan and A.scan.id >= id then id = A.scan.id + 1 end
   local record = { id = id, realm = Realm(), faction = Side(), who = Me(), state = "asking", complete = false, sent = 0,
@@ -129,9 +131,12 @@ function A.Start(theirs)
   A.session = A.session or {}
   table.insert(A.session, A.scan)
   while #A.session > A.KEEP do table.remove(A.session, 1) end
-  if theirs then
+  if theirs or sampled then
     local s = A.scan
-    s.state, s.readStart, s.recheck, s.atr = "reading", now, true, "theirs"
+    local here = (PlainNumber(Call((C_AuctionHouse or {}).GetNumReplicateItems)) or 0) > 0
+    s.state, s.readStart, s.recheck = here and "reading" or "asking", now, true
+    if theirs then s.atr = "theirs" end
+    if sampled then A.SampleTaken() end
   else
     local atr, asked = AuctionatorState()
     if atr then atr.TimeOfLastReplicateScan = math.max(asked or 0, record.started) end
@@ -951,12 +956,128 @@ function A.AskOwned()
 end
 
 
+A.SAMPLE_MOST = 400
+local SAMPLE_FRAME, SAMPLE_HEAD, SAMPLE_COPIES, SAMPLE_GAP = 56, 10, 2, 1
+local SAMPLE_SIDES = { Alliance = 1, Horde = 2, Neutral = 3 }
+local SAMPLE_ODD = 10000
+local sample = {}
+A.sampleState = sample
+
+local function RealmNumber() return ns.PlayerGuid():match("^Player%-(%d+)%-") end
+
+function A.HouseKnown()
+  local p = type(IndexOfAzerothShared) == "table" and IndexOfAzerothShared.prices
+  local number = RealmNumber()
+  return number ~= nil and type(p) == "table" and type(p.realms) == "table" and p.realms[number] ~= nil
+end
+
+function A.SampleWanted() return not sample.done and RealmNumber() ~= nil and not A.HouseKnown() end
+function A.SampleReading() return sample.reading ~= nil and not sample.done end
+
+function A.SampleAnswer()
+  local at = sample.asked
+  if at and A.open and not sample.used and time() - at < A.COOLDOWN then return at end
+end
+function A.SampleTaken() sample.used = true end
+
+function A.SampleOpen()
+  if not A.SampleWanted() or sample.reading then return end
+  local AH = C_AuctionHouse or {}
+  if not A.Running() and (PlainNumber(Call(AH.GetNumReplicateItems)) or 0) == 0 then
+    if A.Wait() > 0 then return end
+    local db, house = DB(), A.House()
+    db.asked[house], sample.used = time(), false
+    sample.asked = db.asked[house]
+    local atr, asked = AuctionatorState()
+    if atr then atr.TimeOfLastReplicateScan = math.max(asked or 0, sample.asked) end
+    Call(AH.ReplicateItems)
+  end
+  sample.reading, sample.total, sample.news, sample.at, sample.pass, sample.list = GetTime(), 0, GetTime(), 0, 0, {}
+  A.runner:Show()
+end
+
+local function SampleRow(i)
+  local AH = C_AuctionHouse or {}
+  local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID, hasAll = Call(AH.GetReplicateItemInfo, i)
+  itemID, buyout, count = PlainNumber(itemID), PlainNumber(buyout), PlainNumber(count)
+  if not (itemID and itemID > 0 and buyout and buyout > SAMPLE_ODD and buyout % 100 ~= 0 and Plain(hasAll)) then return end
+  local link = PlainText(Call(AH.GetReplicateItemLink, i))
+  if not link then return end
+  local bonuses = ns.ItemBonuses(link)
+  table.sort(bonuses)
+  return { item = math.floor(itemID), bonuses = bonuses, q = math.max(1, math.floor(count or 1)), buy = math.floor(buyout) }
+end
+
+function A.SampleStep()
+  if not A.SampleReading() then return end
+  local now = GetTime()
+  local n = PlainNumber(Call((C_AuctionHouse or {}).GetNumReplicateItems)) or 0
+  if n ~= sample.total then sample.total, sample.news = n, now; return end
+  if n == 0 then
+    if not A.open or now - sample.reading > A.ASK_WAIT then sample.reading = nil end
+    return
+  end
+  if A.open and now - sample.news < A.SETTLE then return end
+  local t0, list = debugprofilestop(), sample.list
+  local stride = math.max(1, math.ceil(n / A.SAMPLE_MOST))
+  while A.open and sample.at < n and #list < A.SAMPLE_MOST and debugprofilestop() - t0 < A.READ_MS do
+    local row = SampleRow(sample.at)
+    if row then list[#list + 1] = row end
+    sample.at = sample.at + stride
+    if sample.at >= n and (sample.pass or 0) + 1 < stride then
+      sample.pass = (sample.pass or 0) + 1
+      sample.at = sample.pass
+    end
+  end
+  if A.open and sample.at < n and #list < A.SAMPLE_MOST then return end
+  sample.done = true
+  if #list == 0 then return end
+  local kept = { at = time(), number = RealmNumber(), side = Side(),
+                 region = PlainNumber(Call(GetCurrentRegion)) or 0, list = list }
+  DB().sample = kept
+  local ok, err = pcall(A.SendSample, kept)
+  if not ok then ns.Report("sample", err) end
+end
+
+function A.SamplePages(kept)
+  local pages, page, room = {}, {}, ns.MAX_PAYLOAD - SAMPLE_HEAD
+  for _, o in ipairs(kept.list) do
+    local size = 3 + 1 + ns.VarSize(o.q) + ns.VarSize(o.buy)
+    for _, b in ipairs(o.bonuses) do size = size + ns.VarSize(b) end
+    if #page == 255 or size > room then pages[#pages + 1], page, room = page, {}, ns.MAX_PAYLOAD - SAMPLE_HEAD end
+    page[#page + 1], room = o, room - size
+  end
+  pages[#pages + 1] = page
+  local out = {}
+  for p, rows in ipairs(pages) do
+    local w = ns.NewWriter()
+    w:u8(SAMPLE_FRAME); ns.WriteU32(w, kept.at); w:u8(SAMPLE_SIDES[kept.side] or 0)
+    w:u8(math.max(0, math.min(255, kept.region or 0))); w:u8(p); w:u8(#pages); w:u8(#rows)
+    for _, o in ipairs(rows) do w:u24(o.item); ns.WriteBonuses(w, o.bonuses); w:var(o.q); w:var(o.buy) end
+    out[p] = w.bytes
+  end
+  return out
+end
+
+function A.SendSample(kept)
+  for _, bytes in ipairs(A.SamplePages(kept)) do ns.SendFrame(bytes, SAMPLE_COPIES, SAMPLE_GAP, true) end
+end
+
+function A.SampleAgain()
+  local kept = DB().sample
+  if type(kept) ~= "table" or type(kept.list) ~= "table" or kept.number ~= RealmNumber() or A.HouseKnown() then return end
+  A.SendSample(kept)
+end
+
+
 ns.On("ADDON_LOADED", function(_, name) if name == "Blizzard_AuctionHouseUI" then A.AddTab() end end)
 ns.On("PLAYER_LOGIN", function() if AuctionHouseFrame then A.AddTab() end end)
 ns.On("AUCTION_HOUSE_SHOW", function()
   A.open = true
   houseSide = Call(UnitExists, "npc") and (PlainText(Call(UnitFactionGroup, "npc")) or "Neutral") or nil
   A.AddTab()
+  local ok, err = pcall(A.SampleOpen)
+  if not ok then ns.Report("sample", err) end
   A.Refresh()
   A.AskOwned()
 end)
@@ -966,9 +1087,12 @@ ns.On("PLAYER_ENTERING_WORLD", function(_, login, reload)
   if not (login or reload) then return end
   local ok, err = pcall(SendOwned)
   if not ok then ns.Report("owned", err) end
+  ok, err = pcall(A.SampleAgain)
+  if not ok then ns.Report("sample", err) end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
   A.open = false
+  sample.used = true
   if A.Running() then A.scan.closed = true end
 end)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
@@ -986,13 +1110,15 @@ A.runner:Hide()
 ns.OnTick(A.runner, "the auction scan's frame", nil, function(self, dt)
   local ok, err = pcall(A.Step)
   if not ok then ns.Report("auction scan", err) end
+  ok, err = pcall(A.SampleStep)
+  if not ok then ns.Report("sample", err) end
   ok, err = pcall(A.Animate, dt)
   if not ok then ns.Report("auction scan's animation", err) end
   if A.panel and A.Running() and GetTime() - (A.refreshed or 0) > 0.25 then
     A.refreshed = GetTime()
     A.Refresh()
   end
-  if not A.Running() and not anim.flying[1] and not anim.waiting[1] then
+  if not A.Running() and not A.SampleReading() and not anim.flying[1] and not anim.waiting[1] then
     anim.last = {}
     self:Hide()
   end

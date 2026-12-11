@@ -15,7 +15,8 @@ import playerstores
 import store
 import storedonly
 from auction import SERVED, house_key, read_whole, row_key
-from characters import realm_cluster, realm_region, realm_type
+from characters import (REGION_WORDS, RULESET_TYPES, forget_realm_house, learn_realm_house, realm_cluster,
+                        realm_house, realm_region, realm_stand_in, realm_type)
 from serverlog import log_error
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -40,15 +41,15 @@ def house_id(region, ruleset, house):
 
 class Refused(Exception):
 
-    def __init__(self, what, wait=None, forget=False):
+    def __init__(self, what, wait=None, forget=False, status=None):
         super().__init__(what)
-        self.wait, self.forget = wait, forget
+        self.wait, self.forget, self.status = wait, forget, status
 
 
 class Prices:
 
-    def __init__(self, path=None, opener=None, now=time.time, base=BASE):
-        self.path, self.now, self.base = path or PATH, now, base.rstrip("/")
+    def __init__(self, path=None, opener=None, now=time.time, base=BASE, sleep=time.sleep):
+        self.path, self.now, self.base, self.sleep = path or PATH, now, base.rstrip("/"), sleep
         self.opener = opener
         self.lock = threading.Lock()
         self.data = store.load_json(playerstores.standing(self.path), {})
@@ -119,6 +120,39 @@ class Prices:
         _refused(status, got, raw)
         told = json.loads(raw).get("house")
         return None if told is None else int(told)
+
+    def number_house(self, number, kind, where=None, sample=None):
+        query = {"number": str(number), "kind": kind}
+        if where is not None:
+            query.update(region=where[0], ruleset=int(where[1]), house=int(where[2]))
+        path = "/v1/realm?" + urllib.parse.urlencode(query)
+        method = "GET" if where is None else "POST"
+        body = None
+        if where is not None:
+            body = json.dumps({"sample": [list(t) for t in sorted(sample)]}).encode() if sample else b""
+        heads = {**self._signed(path, method), **({"Content-Type": "application/json"} if body else {})}
+        status, got, raw = self._open(method, path, heads, body)
+        _refused(status, got, raw)
+        told = json.loads(raw)
+        if told.get("house") is None or told.get("region") is None or told.get("ruleset") is None:
+            return None
+        return str(told["region"]), int(told["ruleset"]), int(told["house"])
+
+
+    def keep_sample(self, number, kind, region, listings, at):
+        with self.lock:
+            self.data.setdefault("numbers", {}).setdefault(str(number), {})["sample"] = {
+                "kind": kind, "region": region, "at": at, "listings": sorted(list(t) for t in listings)}
+            self.save()
+
+    def number(self, number):
+        with self.lock:
+            return json.loads(json.dumps((self.data.get("numbers") or {}).get(str(number)) or {}))
+
+    def keep_number(self, number, **fields):
+        with self.lock:
+            self.data.setdefault("numbers", {}).setdefault(str(number), {}).update(fields)
+            self.save()
 
 
     def due(self, hid):
@@ -206,8 +240,10 @@ class Prices:
 
 HOUSES = {"Alliance": (110, 111, 112, 119, 123), "Horde": (113, 114, 115, 120, 124),
           "Neutral": (116, 117, 118, 121, 125)}
-REGIONS = {"EU": "eu", "NA": "us"}
-RULESETS = {"PvP": 1, "PvE": 2, "RP": 3, "RP PvP": 15}
+REGIONS = {word: region for region, word in REGION_WORDS.items()}
+RULESETS = {word: rs for rs, word in RULESET_TYPES.items()}
+GAME_REGIONS = {1: "us", 3: "eu"}
+MATCH_GAP = 2.1
 CLUSTER_HOUSE = {("EU", "PvP", "5"): 0}
 ODD_LEAST = 10000
 MATCH_LEAST = 100
@@ -224,6 +260,11 @@ def cluster_name(cluster):
 
 
 def house_of(realm, faction, learned=None):
+    number = realm_stand_in(realm)
+    if number is not None:
+        got = realm_house(number)
+        return None if got is None or faction not in HOUSES else (got["region"], got["ruleset"],
+                                                                  HOUSES[faction][got["place"]])
     c = side_ok(realm, faction)
     if c is None:
         return None
@@ -337,6 +378,112 @@ def report(client, faction):
 
 
 
+def match_candidates(region):
+    regions = [region] if region in REGIONS.values() else sorted(REGIONS.values())
+    return [(r, rs, place) for r in regions for rs in sorted(RULESETS.values()) for place in range(len(HOUSES["Horde"]))]
+
+
+def learn_number(client, realm, faction):
+    number = realm_stand_in(realm)
+    kept = client.number(number) if number else {}
+    sample = kept.get("sample")
+    if not sample or kept.get("tried") == sample["at"] or (realm_house(number) or {}).get("how") == "matched":
+        return None
+    kind = sample.get("kind") if sample.get("kind") in HOUSES else faction
+    if kind not in HOUSES or not client.due(f"match-#{number}"):
+        return None
+    mine, sets = {tuple(t) for t in sample["listings"]}, {}
+    for k, (region, ruleset, place) in enumerate(match_candidates(sample.get("region"))):
+        if k:
+            client.sleep(MATCH_GAP)
+        try:
+            sets[(region, ruleset, place)] = mine & answer_listings(
+                client.ask(region, ruleset, HOUSES[kind][place], fresh=True))
+        except Refused as e:
+            if e.status in (400, 404):
+                sets[(region, ruleset, place)] = set()
+                continue
+            client.note(f"match-#{number}", refused=e)
+            return None
+        except (ValueError, KeyError, TypeError, AttributeError, EOFError) as e:
+            client.note(f"match-#{number}", refused=Refused(f"an answer that can't be read: {e}"))
+            return None
+    client.note(f"match-#{number}")
+    best, alone = match(mine, sets)
+    client.keep_number(number, tried=sample["at"], alone={"|".join(map(str, p)): n for p, n in alone.items() if n})
+    if best is None:
+        return None
+    learn_realm_house(number, best[0], best[1], best[2], "matched")
+    client.keep_number(number, matched=list(best), kind=kind, reported=None)
+    return best
+
+
+def ask_number(client, realm, faction):
+    number = realm_stand_in(realm)
+    if number is None or faction not in HOUSES or (realm_house(number) or {}).get("how") == "matched":
+        return False
+    hid = f"told-#{number}"
+    if not client.due(hid):
+        return False
+    try:
+        told = client.number_house(number, faction)
+    except Refused as e:
+        client.note(hid, refused=e)
+        return True
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        client.note(hid, refused=Refused(f"an answer that can't be read: {e}"))
+        return True
+    client.note(hid)
+    if told is not None and told[1] in RULESET_TYPES and told[2] in HOUSES[faction]:
+        learn_realm_house(number, told[0], told[1], HOUSES[faction].index(told[2]), "told")
+    elif told is None:
+        forget_realm_house(number, "told")
+    return True
+
+
+def report_numbers(client, sides):
+    for number, kept in list((client.data.get("numbers") or {}).items()):
+        got = realm_house(number)
+        if not kept.get("matched") or kept.get("reported") == kept["matched"] or not got or got["how"] != "matched":
+            continue
+        kind = kept.get("kind") if kept.get("kind") in HOUSES else None
+        hid = f"report-#{number}"
+        if kind is None or not client.due(hid):
+            continue
+        where = (got["region"], got["ruleset"], HOUSES[kind][got["place"]])
+        sample = {tuple(t) for t in (kept.get("sample") or {}).get("listings") or ()}
+        try:
+            client.number_house(number, kind, where, sample)
+        except Refused as e:
+            client.note(hid, refused=e)
+            if e.status == 400:
+                client.keep_number(number, reported=kept["matched"], refused=str(e))
+            continue
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            client.note(hid, refused=Refused(f"an answer that can't be read: {e}"))
+            continue
+        client.note(hid)
+        client.keep_number(number, reported=kept["matched"], refused=None)
+    for realm, faction, number in sorted(sides or ()):
+        if realm_stand_in(realm) is not None or not number:
+            continue
+        where = house_of(realm, faction, client.learned())
+        hid = f"named-#{number}"
+        if where is None or client.number(number).get("named") == list(where) or not client.due(hid):
+            continue
+        try:
+            client.number_house(number, faction, where)
+        except Refused as e:
+            client.note(hid, refused=e)
+            continue
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            client.note(hid, refused=Refused(f"an answer that can't be read: {e}"))
+            continue
+        client.note(hid)
+        client.keep_number(number, named=list(where))
+
+
+
 def wanted(hub):
     c = hub.characters.last() or {}
     if not c.get("realm") or not c.get("faction"):
@@ -350,12 +497,16 @@ def look(hub, client, settings=None):
     if not got or not asks_on(settings):
         return None
     realm, faction = got[1], got[2]
-    if house_of(realm, faction, client.learned()) is None:
+    numbered = realm_stand_in(realm) is not None
+    if numbered:
+        learn_number(client, realm, faction)
+    elif house_of(realm, faction, client.learned()) is None:
         learn(hub, client, realm, faction)
     report(client, faction)
+    report_numbers(client, hub.characters.sides())
     where = house_of(realm, faction, client.learned())
     if where is None:
-        asked = ask_told(client, realm, faction)
+        asked = ask_number(client, realm, faction) if numbered else ask_told(client, realm, faction)
         where = house_of(realm, faction, client.places())
         if where is None and asked:
             hub.publish(auction=hub.auction.brief())
@@ -388,6 +539,12 @@ def brief(hub, client, settings=None):
     out = {"on": asks_on(settings), "house": got[0] if got else None, "known": where is not None}
     if where is not None:
         out.update(client.status(house_id(*where)))
+    elif got and realm_stand_in(got[1]) is not None:
+        number = realm_stand_in(got[1])
+        kept = client.number(number)
+        sample = kept.get("sample")
+        out["why"] = ("unsure" if sample and kept.get("tried") == sample.get("at") else "matching" if sample
+                      else "open" if client.status(f"told-#{number}").get("asked") else "asking")
     elif got:
         c = side_ok(got[1], got[2])
         name = cluster_name(c) if c else None
@@ -401,7 +558,7 @@ def _refused(status, got, raw):
     if status != 200:
         what = _error(raw)
         raise Refused(f"{status} {what}".strip(), _retry(got),
-                      forget=status == 403 or (status == 401 and what != "time out of range"))
+                      forget=status == 403 or (status == 401 and what != "time out of range"), status=status)
 
 
 def _error(raw):

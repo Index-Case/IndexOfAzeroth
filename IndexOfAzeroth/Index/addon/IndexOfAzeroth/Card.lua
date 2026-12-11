@@ -1841,7 +1841,7 @@ function ui.RenderParty(party, lay, s)
   end
   local chips = {}
   for _, m in ipairs(party.members) do
-    local c = ns.GroupChat and ns.GroupChat.CountsOf(m.name, s)
+    local c = ns.GroupChat and ns.GroupChat.CountsOf(m.guid, s)
     local have, need = m.on, m.of
     if c then have, need = c[1].have, c[1].need end
     chips[#chips + 1] = string.format("|cff%s%s|r %d/%d", CLASS_HEX[m.class] or "ffffff", m.name, have, need)

@@ -208,6 +208,10 @@ def legacy_line(ids):
     return f"  legacy = {lua_value(list(ids))}," if ids else ""
 
 
+def addon_line(version):
+    return f"  addon = {lua_string(version)}," if version else ""
+
+
 def rock_line(maps):
     return f"  rock = {lua_value(sorted(maps))}," if maps else ""
 
@@ -283,14 +287,13 @@ def next_line(nxt):
 
 def epic_lines(name, epic, indent="  "):
     sync = epic.get("group")
-    named = groupplan.names(sync) if sync else {}
     shown = {**epic, "group": groupplan.lua_record(sync)} if sync else epic
     meta = "".join(f"{k} = {lua_value(v)}, " for k, v in shown.items()
                    if k != "steps" and k not in PAGE_ONLY and v is not None)
     drawn = {k for k, _ in PAGE_DRAWN + WRITTEN_ONLY}
 
     def entry(st):
-        return {k: [named.get(m, m) for m in v] if k == "mb" else v for k, v in st.items() if k not in drawn}
+        return {k: v for k, v in st.items() if k not in drawn}
     return ([f"{indent}{name}{{ {meta}steps = {{"]
             + [f"{indent}  {lua_value(entry(st))}," for st in epic["steps"]]
             + [f"{indent}}} }},"])
@@ -298,7 +301,7 @@ def epic_lines(name, epic, indent="  "):
 
 def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None, rewards=None, nxt=None, towns=None,
            places=None, roles=None, profs=None, nodes=None, rock=None, prices=None, group=None, offer=None,
-           group_offer=None):
+           group_offer=None, addon=None):
     if not has_rewards(rewards):
         rewards = None
     if not has_next(nxt):
@@ -309,11 +312,13 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
         prices = None
     if not data and not quiet and not watch and not stars and not legacy and not services and not rewards and not nxt \
             and not towns and not places and not roles and not profs and not nodes and not rock and not prices \
-            and not group:
+            and not group and not addon:
         return HEADER + "IndexOfAzerothShared = nil\n"
     lines = [HEADER.rstrip("\n"), "IndexOfAzerothShared = {"]
     if data:
         lines.append(f"  version = {int(data['version'])},")
+    if addon:
+        lines.append(addon_line(addon))
     if quiet:
         lines.append(quiet_line(quiet))
     if watch:
@@ -1000,6 +1005,7 @@ class Shared:
         self.saved = {}
         self.saved_bodies = {}
         self.joint_bodies = {}
+        self.joints_ended = set()
         self.sync_record = None
         self.find_ground = None
         self.find_danger = None
@@ -1024,6 +1030,7 @@ class Shared:
         self.group = None
         self.offer = None
         self.group_offer = None
+        self.addon = None
         self.prices = None
         self.find_rewards = None
         self.find_ends = None
@@ -1124,7 +1131,7 @@ class Shared:
 
     def keep_joint(self, body):
         had = self.joint_body(body["id"])
-        if had and had["version"] > body["version"]:
+        if had and had["version"] > body["version"] or body["id"] in self.joints_ended:
             return False
         folder = self.state_path and os.path.join(os.path.dirname(self.state_path), JOINT_DIR)
         if folder:
@@ -1139,6 +1146,25 @@ class Shared:
             if got is not None:
                 self.joint_bodies[plan_id] = got
         return self.joint_bodies.get(plan_id)
+
+    def end_joint(self, plan_id):
+        with self.lock:
+            self.joints_ended.add(plan_id)
+            self.joint_bodies.pop(plan_id, None)
+            if self.state_path and groupplan.PLAN_ID.fullmatch(str(plan_id)):
+                try:
+                    os.remove(os.path.join(os.path.dirname(self.state_path), JOINT_DIR, f"{plan_id}.json"))
+                except FileNotFoundError:
+                    pass
+            epic = (self.data or {}).get("epic") or {}
+            if (epic.get("group") or {}).get("id") != plan_id:
+                return False
+            self.data = {**self.data, "epic": {**epic, "group": None}}
+            self.save_state()
+            path = self.path()
+            if path:
+                write_in_place(path, self.table_text(self.data))
+            return True
 
     def sync_path(self):
         return self.state_path and os.path.join(os.path.dirname(self.state_path), JOINT_DIR, SYNC_FILE)
@@ -1219,6 +1245,22 @@ class Shared:
     def set_roles(self, roles):
         return self.set_part("roles", roles or None, roles_line)
 
+    def set_addon(self, version):
+        return self.set_part("addon", version or None, addon_line)
+
+    def addon_written(self, version):
+        line = addon_line(version)
+        with self.lock:
+            path = self.path()
+            if not path or not line:
+                return None
+            try:
+                with open(path, encoding="utf-8") as f:
+                    head = f.read(PART_HEAD)
+                return os.path.getmtime(path) if line + "\n" in head else None
+            except OSError:
+                return None
+
     def set_rock(self, maps):
         return self.set_part("rock", sorted(maps) if maps else None, rock_line)
 
@@ -1272,7 +1314,7 @@ class Shared:
             dress_steps(epic["steps"], self.find_spawns, legs_start(epic))
         return render(data, self.quiet, self.watch, self.stars, self.legacy, self.services, self.rewards, self.next,
                       self.towns, self.places, self.roles, self.profs if profs is None else profs, self.nodes, self.rock,
-                      self.prices, self.group, self.offer, self.group_offer)
+                      self.prices, self.group, self.offer, self.group_offer, self.addon)
 
     def plan_report(self, key, stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None,
                     rounds=None, tried=None, walked=None, won=None):
@@ -1478,7 +1520,7 @@ class Shared:
                         "places": places,
                         "qt": quest_texts(steps),
                         "group": {**meta["group"], "steps": [e["sid"] for e in steps if e.get("sid")]}
-                        if meta.get("group") else None,
+                        if meta.get("group") and meta["group"]["id"] not in self.joints_ended else None,
                         "steps": steps}
                 if meta.get("side"):
                     return self.put_side(finished({**epic, **meta["side"],
@@ -1615,6 +1657,9 @@ class Shared:
             if key and side.get("key") == key and (char is None or same_char(side.get("char"), char)):
                 return side, at
         return None, None
+
+    def main_epic(self):
+        return (self.data or {}).get("epic") or {}
 
     def written(self, version):
         if not version:

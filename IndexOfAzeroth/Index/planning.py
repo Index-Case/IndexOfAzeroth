@@ -13,7 +13,6 @@ import re
 import statistics
 import struct
 import subprocess
-import sys
 import threading
 import time
 from concurrent.futures import CancelledError, ThreadPoolExecutor
@@ -979,7 +978,7 @@ def learn_trainer_spells(hub, cid, spells):
             with open(os.path.join(ROOT, "data", "rebuild.log"), "a", encoding="utf-8") as log:
                 log.write(f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} the class spells again, for a trainer's new spells\n")
                 log.flush()
-                subprocess.run([sys.executable or "python", os.path.join(ROOT, "tools", "build_class_spells.py")], cwd=ROOT,
+                subprocess.run([game.console_python(), os.path.join(ROOT, "tools", "build_class_spells.py")], cwd=ROOT,
                                check=True, stdout=log, stderr=subprocess.STDOUT,
                                env={**os.environ, storedonly.STORED_ONLY: "1"},
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

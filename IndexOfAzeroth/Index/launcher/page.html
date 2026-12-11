@@ -56,10 +56,15 @@
       return false;
     }
   }
+  let held = null;
+  function hold() {
+    if (!held || held.readyState === EventSource.CLOSED) held = new EventSource("/launcher/events");
+  }
   async function tick() {
     try {
       const r = await fetch("/launcher/state", { cache: "no-store" });
       if (r.ok) {
+        hold();
         show(await r.json());
         return setTimeout(tick, 500);
       }

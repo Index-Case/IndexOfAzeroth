@@ -6,6 +6,7 @@ import races
 FIELDS = ("name", "realm", "level", "xp", "rested", "cap", "side", "class_id", "race_name", "skills", "spells", "known",
           "bags", "bags_now", "done", "completed", "log", "objectives", "quest_levels", "log_most", "trivial", "auras",
           "taxi", "speed", "bind", "hearth", "skipped")
+MOVING = ("xp", "rested", "hearth", "auras")
 TEXT_MOST = 400
 SHAPES = {"name": "text", "realm": "text", "side": "text", "race_name": "text", "bind": "text",
           "level": "whole", "xp": "whole", "rested": "whole", "cap": "whole", "class_id": "whole", "log_most": "whole",
@@ -25,6 +26,13 @@ def state(member):
             return [plain(x) for x in v]
         return v
     return {f: plain(getattr(member, f, None)) for f in FIELDS}
+
+
+def planned(body):
+    out = {f: v for f, v in body.items() if f not in MOVING}
+    if isinstance(out.get("bags_now"), dict):
+        out["bags_now"] = {k: 1 for k, n in out["bags_now"].items() if n}
+    return out
 
 
 def of_state(body):

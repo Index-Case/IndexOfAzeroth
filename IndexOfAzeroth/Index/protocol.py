@@ -259,15 +259,29 @@ SHEET = 54
 SHEET_GEAR, SHEET_TALENT, SHEET_NUMBER, SHEET_WORDS = 1, 2, 3, 4
 GROUP_ANSWER = 55
 PLAN_ID_MOST = 24
+SAMPLE = 56
+SAMPLE_SIDES = {1: "Alliance", 2: "Horde", 3: "Neutral"}
+
+
+def parse_sample(data):
+    r = Reader(data)
+    at, side, region, page, pages = r.take("<I"), r.take("<B"), r.take("<B"), r.take("<B"), r.take("<B")
+    listings = []
+    for _ in range(r.take("<B")):
+        item = r.u24()
+        key = str(item_key(item, read_bonuses(r)))
+        listings.append([key, r.var(), r.var()])
+    return {"at": at, "side": SAMPLE_SIDES.get(side), "region": region, "page": page, "pages": pages,
+            "listings": listings}
 
 
 def parse_group_answer(data):
     r = Reader(data)
-    n, yes = r.take("<BB")
+    yes = r.take("<B")
     plan = r.str()
     if not plan or len(plan) > PLAN_ID_MOST or not plan.isascii() or not all(ch.isalnum() or ch == "-" for ch in plan):
         raise StripError("a plan id of other characters or length")
-    return {"n": n, "yes": yes == 1, "plan": plan}
+    return {"yes": yes == 1, "plan": plan}
 
 
 def parse_sheet(data):
@@ -554,6 +568,8 @@ def parse_frame(data):
         return "sheet", parse_sheet(data[1:])
     if kind == GROUP_ANSWER:
         return "groupanswer", parse_group_answer(data[1:])
+    if kind == SAMPLE:
+        return "sample", parse_sample(data[1:])
     if kind in ADDED_FRAMES:
         return added_frame(kind, data)
     raise StripError(f"unknown frame type {kind}")

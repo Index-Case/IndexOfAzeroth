@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: version, size
+# placeholders: version, size, game, index
 
 updated = The Index has been updated. This page reloads by itself once you've finished typing or closed the open window.
 offer = Version {version} of the Index is out. The update is {size} MB, so the Index asks before it downloads the update. Do you want to update?
@@ -10,5 +10,5 @@ restarting = The Index is restarting for an update
 restarting-text = This page reloads by itself when the Index is back, in a few seconds.
 addon-reload = The Index's addon has been updated
 addon-reload-how = Type /reload in game to load the new add-on
-addon-restart = The Index's addon has a new file, and a /reload can't load a new file
-addon-restart-how = Restart the game fully: exit World of Warcraft and start it again
+addon-not-loaded = The add-on in game did not load the update. The game runs version {game} and the Index holds version {index}
+addon-version-none = none

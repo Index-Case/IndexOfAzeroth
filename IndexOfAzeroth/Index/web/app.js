@@ -641,9 +641,12 @@ function newerReason(name, newer) {
   return { kind: "epic", needed: newer.rating === "needed", text: `${name} ${said}${why.text ? `. ${why.text}` : ""}`,
            ...(why.tip ? { tip: why.tip } : {}) };
 }
+function addonNotLoaded(v) {
+  return word("page.update.addon-not-loaded", { game: v?.game || word("page.update.addon-version-none"), index: v?.index || "?" });
+}
 function reloadReasons() {
   const u = app.updates || {}, out = [];
-  if (u.addon === "restart") out.push({ kind: "addon", restart: true, text: word("page.update.addon-restart"), how: word("page.update.addon-restart-how") });
+  if (u.addon === "not-loaded") out.push({ kind: "addon", needed: true, text: addonNotLoaded(u.addonVersions) });
   else if (u.addon === "reload") out.push({ kind: "addon", text: word("page.update.addon-reload"), how: word("page.update.addon-reload-how") });
   else if (lineTooNew()) out.push({ kind: "addon", text: "The addon in game is older than the page" });
   const newer = newerPlan(app.tracks?.epic);
@@ -690,11 +693,11 @@ function renderReload() {
   const rs = all.filter((r) => r.kind !== "epic" || directorAllows("reload", r.needed));
   box.hidden = !rs.length;
   if (!rs.length) { setHtml(box, ""); return; }
-  const restart = rs.some((r) => r.restart), needed = restart || rs.some((r) => r.needed);
+  const needed = rs.some((r) => r.needed);
   const flags = app.state?.flags || {};
   const when = flags.combat ? " once you're out of combat" : flags.taxi ? " now, while you fly" : "";
   const pasted = rs.filter((r) => r.paste), paste = pasted.length === rs.length;
-  const lead = restart ? word("page.update.addon-restart-how") : `Reload the interface (/reload)${paste ? ` or paste ${pasted.length > 1 ? "the lines" : "the line"}` : ""}${when}`;
+  const lead = `Reload the interface (/reload)${paste ? ` or paste ${pasted.length > 1 ? "the lines" : "the line"}` : ""}${when}`;
   const panels = pasted.filter((r) => r.kind !== "target").length, targets = pasted.length - panels;
   const panel = pasted.find((r) => r.kind !== "target")?.kind === "loop" ? "the loop's panel" : "the guide's panel";
   const copy = !targets ? (panels > 1 ? "Press Copy on each panel, paste each line" : `Press Copy on ${panel}, paste the line`)

@@ -1,18 +1,19 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import hashlib
 import os
 import threading
 import time
 
-import store
 import updatenews
 from serverlog import start_thread
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
-LOADED = os.path.join(ROOT, "data", "addon_loaded.json")
 LOOK_EVERY = 5.0
 SLACK = 2.0
-NOT_ADDON = {"pending.lua", "shared.lua"}
+ADDON = "IndexOfAzeroth"
+SERVER_WRITTEN = {"pending.lua", "shared.lua", "meterdetail.lua"}
+VERSION_LENGTH = 12
 
 
 def page_version(root=ROOT):
@@ -49,27 +50,60 @@ def newest(folder, pick):
         return 0.0
 
 
-def toc_files(folder):
-    toc = os.path.join(folder, os.path.basename(os.path.normpath(folder)) + ".toc")
+def addon_files(folder):
+    toc_name = os.path.basename(os.path.normpath(folder)) + ".toc"
+    toc = os.path.join(folder, toc_name)
     try:
         with open(toc, encoding="utf-8-sig") as f:
             lines = [line.strip() for line in f]
     except OSError:
-        return set()
-    return {name for name in (line.replace("\\", "/").lower() for line in lines if line and not line.startswith("#"))
-            if name not in NOT_ADDON}
+        return []
+    listed = [line.replace("\\", "/") for line in lines if line and not line.startswith("#")]
+    out = [(toc_name.lower(), toc), ("bindings.xml", os.path.join(folder, "Bindings.xml"))]
+    out += [(name.lower(), os.path.join(folder, *name.split("/"))) for name in listed
+            if name.lower() not in SERVER_WRITTEN]
+    return out
+
+
+def addon_stamps(files):
+    out = []
+    for name, path in files:
+        try:
+            st = os.stat(path)
+            out.append((name, st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append((name, None, None))
+    return tuple(out)
+
+
+def addon_version(folder):
+    files = addon_files(folder)
+    if not files:
+        return ""
+    digest = hashlib.sha256()
+    for name, path in files:
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            data = None
+        digest.update(name.encode("utf-8") + b"\0")
+        digest.update(b"-\0" if data is None else str(len(data)).encode() + b"\0" + data)
+    return digest.hexdigest()[:VERSION_LENGTH]
 
 
 class Updates:
-    def __init__(self, hub, addon_folder, log=None, version="", stop=None, root=ROOT, loaded=None):
+    def __init__(self, hub, addon_folder, log=None, version="", stop=None, root=ROOT):
         self.hub = hub
         self.addon_folder = addon_folder
         self.loaded_at = None
+        self.running = None
+        self.held = (None, "")
+        self.stamped = None
         self.wake = threading.Event()
         self.log = log
         self.version = version
         self.stop, self.root = stop, root
-        self.loaded = loaded or LOADED
 
     def note_status(self, nums):
         seconds = nums.get("sessionSeconds")
@@ -77,25 +111,42 @@ class Updates:
             at = time.time() - seconds
             if self.loaded_at is None or abs(at - self.loaded_at) > SLACK:
                 self.loaded_at = at
+                self.running = None
                 self.wake.set()
 
-    def loaded_files(self, folder):
-        kept = store.load_json(self.loaded, None)
-        if isinstance(kept, dict) and isinstance(kept.get("at"), (int, float)) and isinstance(kept.get("files"), list) \
-                and abs(kept["at"] - self.loaded_at) <= SLACK:
-            return set(kept["files"])
-        files = toc_files(folder)
-        store.save_json(self.loaded, {"at": self.loaded_at, "files": sorted(files)})
-        return files
+    def note_loaded(self, addons):
+        entry = (addons or {}).get(ADDON) or {}
+        running = (entry.get("version") or "") if entry.get("state") == "loaded" else ""
+        if running != self.running:
+            self.running = running
+            self.wake.set()
+
+    def held_version(self, folder):
+        files = addon_files(folder)
+        stamps = addon_stamps(files)
+        if stamps != self.held[0]:
+            self.held = (stamps, addon_version(folder) if files else "")
+        return self.held[1]
+
+    def addon_ask(self, folder):
+        held = self.held_version(folder)
+        shared = getattr(self.hub, "shared", None)
+        if shared and held and held != self.stamped:
+            shared.set_addon(held)
+            self.stamped = held
+        if self.running is None or not held or self.running == held:
+            return None, None
+        written = shared.addon_written(held) if shared else None
+        loaded_since = written is not None and self.loaded_at is not None and self.loaded_at > written + SLACK
+        return ("not-loaded" if loaded_since else "reload"), {"game": self.running, "index": held}
 
     def look(self):
         out = {"web": round(newest(WEB, lambda n: n.endswith((".js", ".css", ".html")))), "addon": None}
         folder = self.addon_folder()
-        if folder and self.loaded_at:
-            if toc_files(folder) - self.loaded_files(folder):
-                out["addon"] = "restart"
-            elif newest(folder, lambda n: n.endswith((".lua", ".xml", ".toc")) and n not in NOT_ADDON) > self.loaded_at + SLACK:
-                out["addon"] = "reload"
+        if folder:
+            ask, versions = self.addon_ask(folder)
+            if ask:
+                out["addon"], out["addonVersions"] = ask, versions
         if self.version:
             if self.stop and updatenews.stop_asked(self.root):
                 start_thread("update stop", self.stop)

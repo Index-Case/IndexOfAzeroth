@@ -25,6 +25,7 @@ SEND_WAIT = 10.0
 PING_EVERY = 10.0
 QUIET_MOST = 30.0
 BACKOFF_FIRST, BACKOFF_MOST = 2.0, 120.0
+AIM_EVERY = 1.0
 PUBLISH_EVERY = 1 / 8
 SEND_RATE, SEND_BURST = 16.0, 30.0
 SHEET_EVERY = 10.0
@@ -33,7 +34,7 @@ LINES_MOST = 30
 DUNGEON_KINDS = ("party", "raid")
 HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:.]{2,45}")
 DEFAULTS = {"host": "", "port": wire.DEFAULT_PORT, "password": "", "tls": False, "startup": False, "status": "online"}
-WHY_HERE = ("unreachable", "lost", "proof", "character", "address")
+WHY_HERE = ("unreachable", "lost", "proof", "character", "address", "server-older", "index-older")
 
 
 
@@ -63,6 +64,10 @@ def fits(key, value):
 
 def public(settings):
     return {**{k: v for k, v in settings.items() if k != "password"}, "hasPassword": bool(settings.get("password"))}
+
+
+def older(proto):
+    return "server-older" if proto < wire.PROTO else "index-older"
 
 
 class Refused(Exception):
@@ -220,22 +225,34 @@ def progress_of(hub):
         return None
     epic = hub.extra.get("epic") or {}
     out, first = {"t": "progress", "v": wire.V["progress"]}, set()
+    sh = getattr(hub, "shared", None)
+    plan = (getattr(sh, "data", None) or {}).get("epic") or {}
+    joint = plan.get("group") or {}
+    if wire.fits(wire.PLAN_ID, joint.get("id")):
+        kept = sh.joint_body(joint["id"]) if hasattr(sh, "joint_body") else None
+        out.update(plan=joint["id"], version=int((kept or joint).get("version") or 0),
+                   done=handed_in(hub, plan.get("steps") or ()))
     if epic.get("running") and epic.get("cur"):
-        plan = (getattr(getattr(hub, "shared", None), "data", None) or {}).get("epic") or {}
         steps, cur = plan.get("steps") or [], epic["cur"]
         if 0 < cur <= len(steps):
             s = steps[cur - 1]
             out["text"] = str(s.get("text") or "")[:200]
             first = {i for i in (s.get("ids") or ()) if isinstance(i, int)}
-            joint = plan.get("group") or {}
-            if isinstance(s.get("gk"), str) and wire.fits(wire.PLAN_ID, joint.get("id")):
-                out.update(plan=joint["id"], version=int(joint.get("version") or 0), gk=s["gk"][:96])
+            if isinstance(s.get("gk"), str) and "plan" in out:
+                out["gk"] = s["gk"][:96]
     quests = quests_of(hub)
-    if quests is None and "text" not in out:
+    if quests is None and "text" not in out and "plan" not in out:
         return None
     entries = sorted((quests or {}).get("entries", ()), key=lambda q: q["id"] not in first)
     out["quests"] = [[q["id"], [[o["have"], o["need"]] for o in q["objectives"]]] for q in entries][:35]
     return out
+
+
+def handed_in(hub, steps):
+    from planning import quest_state
+    named = {i for s in steps if s.get("gk") for i in (s.get("ids") or ()) if isinstance(i, int) and i > 0}
+    done = quest_state(hub)[0] or set()
+    return sorted(named & set(done))[:wire.DONE_MOST]
 
 
 def sheet_of(hub):
@@ -294,6 +311,7 @@ class Group:
         self.keys = {}
         self.sheet_came = threading.Condition(self.lock)
         self.line = None
+        self.backoff, self.reached = BACKOFF_FIRST, False
         self.forget()
         self.version, self.told = 0, 0
 
@@ -329,7 +347,7 @@ class Group:
 
     def connect(self):
         with self.lock:
-            self.wanted, self.why = True, None
+            self.wanted, self.why, self.backoff = True, None, BACKOFF_FIRST
         self.wake.set()
         return self.public()
 
@@ -382,12 +400,12 @@ class Group:
     def unpin(self, number):
         return self.send({"t": "unpin", "pin": number})
 
-    def carry(self, kind, plan, to, body):
+    def carry(self, kind, plan, to, body, **more):
         try:
             pieces = wire.split(body)
         except ValueError:
             return False
-        msgs = [{"t": kind, "v": wire.V[kind], "plan": plan, "to": list(to), **p} for p in pieces]
+        msgs = [{"t": kind, "v": wire.V[kind], "plan": plan, "to": list(to), **more, **p} for p in pieces]
         if not all(wire.check(m, wire.CLIENT) for m in msgs):
             return False
         for m in msgs:
@@ -441,21 +459,34 @@ class Group:
         self.hub.publish(groupServer=self.brief())
 
 
+    def aim(self):
+        with self.lock:
+            s = tuple(self.settings[k] for k in ("host", "port", "password", "tls"))
+        me = identity(self.hub)
+        return s + ((me or {}).get("guid"),)
+
     def run(self, stop=None):
         stop = stop or self.stopping
-        wait = BACKOFF_FIRST
+        tried = None
         self.share_status()
         while not stop.is_set():
             if not self.wanted:
                 self.wake.wait(1.0)
                 self.wake.clear()
                 continue
+            aim = self.aim()
+            if aim != tried:
+                with self.lock:
+                    self.backoff = BACKOFF_FIRST
+                tried = aim
+            self.reached, failed = False, True
             try:
                 self.session(stop)
-                wait = BACKOFF_FIRST
+                failed = False
             except Refused as e:
                 self.ended(e.why)
-                if e.why in ("password", "version", "replaced", "proof", "address"):
+                failed = e.why != "character"
+                if e.why in ("password", "version", "server-older", "index-older", "replaced", "proof", "address"):
                     with self.lock:
                         self.wanted = False
             except wire.Bad:
@@ -466,9 +497,21 @@ class Group:
                 log_error("talking to the group server")
                 self.ended("lost")
             if self.wanted and not stop.is_set():
-                self.wake.wait(wait)
-                self.wake.clear()
-                wait = min(BACKOFF_MOST, wait * 2)
+                with self.lock:
+                    if self.reached or not failed:
+                        self.backoff = BACKOFF_FIRST
+                    wait = self.backoff
+                    if failed and not self.reached:
+                        self.backoff = min(BACKOFF_MOST, wait * 2)
+                self.rest(wait, aim, stop)
+
+    def rest(self, seconds, aim, stop):
+        end = self.now() + seconds
+        while not stop.is_set() and self.wanted:
+            left = end - self.now()
+            if left <= 0 or self.wake.wait(min(AIM_EVERY, left)) or self.aim() != aim:
+                break
+        self.wake.clear()
 
     def ended(self, why):
         with self.lock:
@@ -516,7 +559,7 @@ class Group:
         if hello.get("t") != "hello" or not wire.check(hello, wire.SERVER):
             raise wire.Bad("no hello")
         if hello["proto"] != wire.PROTO:
-            raise Refused("version")
+            raise Refused(older(hello["proto"]))
         salt, nonce = wire.unhex(hello["salt"], wire.NONCE_SIZE), wire.unhex(hello["nonce"], wire.NONCE_SIZE)
         key = self.keys.get((s["password"], salt))
         if key is None:
@@ -532,7 +575,7 @@ class Group:
         if not wire.check(reply, wire.SERVER):
             raise wire.Bad("an answer of the wrong shape")
         if reply["t"] in ("refused", "bye"):
-            raise Refused(reply["why"])
+            raise Refused(older(reply["proto"]) if reply["why"] == "version" and "proto" in reply else reply["why"])
         if reply["t"] != "welcome":
             raise wire.Bad("no welcome")
         if not wire.same(wire.unhex(reply["proof"], 32), wire.proof(key, b"server", nonce, cnonce)):
@@ -541,6 +584,7 @@ class Group:
         with self.lock:
             self.forget()
             self.state, self.why = "connected", None
+            self.reached = True
             self.server_name, self.you, self.rate = hello["name"], reply["you"], reply["rate"]
             self.both = reply["bothFactions"]
             for m in reply["members"][:MEMBERS_MOST]:
@@ -671,7 +715,7 @@ class Group:
             if body is None:
                 return
             msg = {**{k: v for k, v in msg.items() if k not in wire.PART}, "body": body}
-        if kind in ("offered", "answered", "plan", "planstate", "planmember", "quests", "progress"):
+        if kind in ("offered", "answered", "plan", "planstate", "planheard", "planmember", "quests", "progress"):
             for hear in list(self.listeners):
                 try:
                     hear(msg)

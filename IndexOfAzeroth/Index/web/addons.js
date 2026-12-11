@@ -26,14 +26,14 @@ function addonAction(a) {
       return live.reason ? word("page.addons.act.not-loaded.why", { name, reason: live.reason.toLowerCase().replace(/_/g, " ") })
         : word("page.addons.act.not-loaded", { name });
     }
-    if (live.state === "loaded" && a.installed && !a.linked && bare(live.version) !== bare(a.installed)) {
+    if (live.state === "loaded" && !a.local && a.installed && !a.linked && bare(live.version) !== bare(a.installed)) {
       return word("page.addons.act.reload", { name, version: a.installed, running: live.version });
     }
     return null;
   }
-  if (a.restart) {
-    return a.status === "updated" ? word("page.addons.act.restart.updated", { name: a.label })
-      : word("page.addons.act.restart.installed", { name: a.label });
+  if (a.reload) {
+    return a.status === "updated" ? word("page.addons.act.reload.updated", { name: a.label })
+      : word("page.addons.act.reload.installed", { name: a.label });
   }
   return null;
 }

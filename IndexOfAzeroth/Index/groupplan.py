@@ -140,9 +140,8 @@ def names(sync):
 
 
 def lua_record(sync):
-    named = names(sync)
-    return {"id": sync["id"], "version": sync["version"], "owner": named.get(sync["owner"], sync["owner"]),
-            "members": [m["name"] for m in sync["members"]], "steps": list(sync.get("steps") or ())}
+    return {"id": sync["id"], "version": sync["version"], "owner": sync["owner"],
+            "members": [m["key"] for m in sync["members"]], "names": names(sync), "steps": list(sync.get("steps") or ())}
 
 
 def epic_of(got):

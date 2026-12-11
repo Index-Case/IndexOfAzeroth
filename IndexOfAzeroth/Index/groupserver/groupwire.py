@@ -10,7 +10,7 @@ import re
 import struct
 import zlib
 
-PROTO = 2
+PROTO = 3
 DEFAULT_PORT = 47610
 HEADER = 13
 FRAME_MOST = 64 * 1024
@@ -216,7 +216,7 @@ ME = OBJ({"guid": STR(40, GUID.pattern), "name": NAME, "realm": STR(64), "factio
          {"guild": STR(64)})
 STATUSES = ("online", "busy", "away", "offline")
 SHOWN = ENUM("online", "busy", "away")
-MEMBER = OBJ({"id": ID, "name": NAME, "realm": STR(64), "faction": ENUM(*FACTIONS), "class": INT(1, 20),
+MEMBER = OBJ({"id": ID, "guid": STR(40, GUID.pattern), "name": NAME, "realm": STR(64), "faction": ENUM(*FACTIONS), "class": INT(1, 20),
               "race": STR(24), "level": INT(1, 100), "planFormat": INT(0, 1000), "release": STR(32),
               "status": SHOWN},
              {"guild": STR(64)})
@@ -246,14 +246,16 @@ TRACK = OBJ({"id": ID, "m": MAP, "trail": LIST(TRAIL_MOST, TUPLE(U16, U16)),
              "blood": LIST(BLOOD_MOST, TUPLE(MAP, U16, U16, INT(-1, 1000), FLAGS))})
 GK = STR(96)
 
-V = {"quests": 2, "progress": 2, "offer": 2, "answer": 1, "plan": 2, "planstate": 1, "planmember": 1}
+V = {"quests": 2, "progress": 3, "offer": 2, "answer": 1, "plan": 2, "planstate": 2, "planheard": 1, "planmember": 1}
 OBJECTIVE = OBJ({"have": COUNT, "need": COUNT}, {"text": STR(200), "type": STR(24), "done": BOOL})
 QUEST = OBJ({"id": ID}, {"level": INT(0, 100), "done": BOOL, "failed": BOOL, "timer": INT(0, 10 ** 7),
                          "objectives": LIST(10, OBJECTIVE)})
 QUESTS = {"v": EXACT(V["quests"]), "entries": LIST(35, QUEST)}
+DONE_MOST = 2000
 PROGRESS = ({"v": EXACT(V["progress"])},
             {"plan": PLAN_ID, "version": BIG, "gk": GK, "text": STR(200),
-             "quests": LIST(35, TUPLE(ID, LIST(10, TUPLE(COUNT, COUNT))))})
+             "quests": LIST(35, TUPLE(ID, LIST(10, TUPLE(COUNT, COUNT)))),
+             "done": LIST(DONE_MOST, ID)})
 OFFER_BODY = BOX(6, 300, 400)
 PLAN_BODY = BOX(16, 400000, 2000)
 STATE_BODY = BOX(8, 40000, 400)
@@ -278,7 +280,8 @@ CLIENT = {
     "offer": OBJ({"v": EXACT(V["offer"]), "plan": PLAN_ID, "to": TO, "body": OFFER_BODY}),
     "answer": OBJ({"v": EXACT(V["answer"]), "plan": PLAN_ID, "to": ID, "yes": BOOL}),
     "plan": OBJ({"v": EXACT(V["plan"]), "plan": PLAN_ID, "to": TO}, {"body": PLAN_BODY, **PART}),
-    "planstate": OBJ({"v": EXACT(V["planstate"]), "plan": PLAN_ID, "to": TO}, {"body": STATE_BODY, **PART}),
+    "planstate": OBJ({"v": EXACT(V["planstate"]), "plan": PLAN_ID, "to": TO, "n": BIG}, {"body": STATE_BODY, **PART}),
+    "planheard": OBJ({"v": EXACT(V["planheard"]), "plan": PLAN_ID, "to": ID, "n": BIG}),
     "planmember": OBJ({"v": EXACT(V["planmember"]), "plan": PLAN_ID, "to": TO, "state": STANCE}),
     "ping": OBJ({}),
 }
@@ -305,7 +308,8 @@ SERVER = {
     "offered": OBJ({"v": EXACT(V["offer"]), "plan": PLAN_ID, "from": ID, "to": TO, "body": OFFER_BODY}),
     "answered": OBJ({"v": EXACT(V["answer"]), "plan": PLAN_ID, "from": ID, "yes": BOOL}, {"busy": BOOL}),
     "plan": OBJ({"v": EXACT(V["plan"]), "plan": PLAN_ID, "from": ID}, {"body": PLAN_BODY, **PART}),
-    "planstate": OBJ({"v": EXACT(V["planstate"]), "plan": PLAN_ID, "from": ID}, {"body": STATE_BODY, **PART}),
+    "planstate": OBJ({"v": EXACT(V["planstate"]), "plan": PLAN_ID, "from": ID, "n": BIG}, {"body": STATE_BODY, **PART}),
+    "planheard": OBJ({"v": EXACT(V["planheard"]), "plan": PLAN_ID, "from": ID, "n": BIG}),
     "planmember": OBJ({"v": EXACT(V["planmember"]), "plan": PLAN_ID, "from": ID, "state": STANCE}),
     "bye": OBJ({"why": WHY}),
     "ping": OBJ({}),

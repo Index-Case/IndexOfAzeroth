@@ -26,8 +26,7 @@ PORT = 8766
 ADDON = "IndexOfAzeroth"
 RETRY = 30.0
 POLL = 5.0
-GONE = 20.0
-FIRST_ASK = 120.0
+KEEP = 5.0
 SHOW = 3.0
 MB = 1 << 20
 AUTO = 200 * MB
@@ -110,11 +109,18 @@ class Launch:
         self.news = None
         self.news_seen = False
         self.clock = time.monotonic
-        self.began, self.seen_at = self.clock(), None
+        self.closed = threading.Event()
+
+    def watch_window(self, grace=None, first=None):
+        closed = self.closed = threading.Event()
+        return appwindow.Pages(stop=closed.set, grace=appwindow.GRACE if grace is None else grace,
+                               first=appwindow.FIRST_PAGE if first is None else first)
 
     def window_gone(self):
-        now = self.clock()
-        return now - self.seen_at > GONE if self.seen_at is not None else now - self.began > FIRST_ASK
+        return self.closed.is_set()
+
+    def server_gone(self):
+        return self.server is None or self.server.poll() is not None
 
     def still_open(self):
         if self.window_gone():
@@ -127,7 +133,6 @@ class Launch:
 
     def state(self):
         with self.lock:
-            self.seen_at = self.clock()
             line = (self.downloading() if self.phase == "page.launcher.installing"
                     else words.say(self.phase, self.values)) or ""
             out = {"phase": self.phase.rsplit(".", 1)[-1], "line": line, "done": self.done, "total": self.total,
@@ -321,8 +326,6 @@ class Launch:
             if page:
                 again = page_server(self, page.server_address[1])
                 threading.Thread(target=again.serve_forever, daemon=True, name="launcher page").start()
-                self.seen_at = None
-                self.began = self.clock()
                 while not self.window_gone():
                     self.sleep(1)
             return False
@@ -330,21 +333,15 @@ class Launch:
         return True
 
 
-    def serving(self, last):
-        if self.answer():
-            last[0] = self.clock()
-        return self.clock() - last[0] < GONE
-
     def watch(self):
-        due, last = self.clock(), [self.clock()]
-        while self.serving(last):
+        due = self.clock()
+        while not self.server_gone():
             if updatenews.closed(self.install):
                 self.ended()
                 return
             if self.ready:
                 if self.put_in_running(self.ready):
                     return
-                last[0] = self.clock()
             elif self.offered:
                 self.answered()
             elif self.clock() >= due:
@@ -406,7 +403,7 @@ class Launch:
     def put_in_running(self, manifest):
         updatenews.tell(self.install, {"step": "installing", "version": manifest.version})
         updatenews.ask_stop(self.install)
-        while self.answer():
+        while not self.server_gone():
             self.sleep(1)
         for _ in range(int(appwindow.START)):
             if self.port_free():
@@ -463,6 +460,13 @@ def page_files(page=PAGE):
 
 def page_server(launch, port=PORT, page=PAGE, web=WEB):
     files = set(page_files(page))
+    window = launch.watch_window()
+    ending = threading.Event()
+
+    class Server(http.server.ThreadingHTTPServer):
+        def server_close(self):
+            ending.set()
+            super().server_close()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -482,6 +486,8 @@ def page_server(launch, port=PORT, page=PAGE, web=WEB):
                     self.send(200, f.read(), "text/html; charset=utf-8")
             elif self.path == "/launcher/state":
                 self.send(200, json.dumps(launch.state()).encode("utf-8"), "application/json")
+            elif self.path == "/launcher/events":
+                self.stream()
             elif self.path[1:] in files and os.path.isfile(os.path.join(web, self.path[1:])):
                 with open(os.path.join(web, self.path[1:]), "rb") as f:
                     self.send(200, f.read(), KINDS.get(os.path.splitext(self.path)[1], "application/octet-stream"))
@@ -498,7 +504,24 @@ def page_server(launch, port=PORT, page=PAGE, web=WEB):
             launch.choose(body.get("choice") if isinstance(body, dict) else None)
             self.send(204, b"", "text/plain")
 
-    return http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        def stream(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            window.opened()
+            try:
+                while True:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    if ending.wait(KEEP):
+                        return
+            except OSError:
+                return
+            finally:
+                window.closed()
+
+    return Server(("127.0.0.1", port), Handler)
 
 
 def say_alone(text):

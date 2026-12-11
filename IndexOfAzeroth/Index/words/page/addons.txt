@@ -1,13 +1,13 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 # placeholders: name, version, running, reason, folder
 
-act.installed = {name} is installed. Restart the game to load it
+act.installed = {name} is installed. Type /reload in game to load it
 act.off = {name} is turned off. Turn it on in the AddOns list at character select
 act.not-loaded = {name} didn't load. Check the AddOns list at character select
 act.not-loaded.why = {name} didn't load ({reason}). Check the AddOns list at character select
 act.reload = {name} {version} is on disk, but the game is running {running}. Type /reload to load the new version
-act.restart.installed = {name} was installed. Restart the game to load it
-act.restart.updated = {name} was updated. Restart the game to load it
+act.reload.installed = {name} was installed. Type /reload in game to load it
+act.reload.updated = {name} was updated. Type /reload in game to load it
 hide = Hide
 
 state.waiting = Waiting

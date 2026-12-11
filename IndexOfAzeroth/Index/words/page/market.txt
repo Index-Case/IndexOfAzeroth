@@ -10,3 +10,6 @@ served.why.asking = The Index is asking its server which of Blizzard's auction h
 served.why.scan = Nobody has shown the Index yet which of Blizzard's auction houses your realm trades in. One full scan of your auction house settles it, and it helps every player on your realm after you.
 served.why.unclear = Your last scan didn't show clearly which of Blizzard's auction houses your realm trades in. Your next full scan tries again.
 served.why.name = The Index can't tell from your realm's name which of Blizzard's auction houses it trades in, so the prices come from your scans.
+served.why.open = Prices come the first time anyone on your realm opens the auction house with the Index. Nobody has to do anything there.
+served.why.matching = The Index is working out which of Blizzard's auction houses your realm trades in from what the game read there. Prices follow in a minute or two.
+served.why.unsure = What the game read in your auction house didn't show clearly which of Blizzard's auction houses your realm trades in. The Index tries again the next time anyone opens it.

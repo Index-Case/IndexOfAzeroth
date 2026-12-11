@@ -14,7 +14,7 @@ import jsontext
 import playerstores
 import savedvars
 import store
-from characters import realm_label, realm_readable, realm_region, realm_type
+from characters import realm_label, realm_readable, realm_region, realm_stand_in, realm_type
 from protocol import (AUCTION_BAND, AUCTION_KEYS, AUCTION_MIN_BID, AUCTION_NOKEY, AUCTION_SILENT, AUCTION_SOLD,
                       AUCTION_STATES, AUCTION_WHOLE, MAX_WIDE_PAYLOAD, item_key, parse_key, split_key)
 from serverlog import log_error, start_thread
@@ -102,7 +102,8 @@ def slug(realm, faction):
 
 
 def house_key(realm, faction):
-    return f"{realm_label(realm)}|{faction or ''}"
+    market = realm.strip() if realm_stand_in(realm) else realm_label(realm)
+    return f"{market}|{faction or ''}"
 
 
 def house_of_key(key):
@@ -116,6 +117,7 @@ def in_house(realm, faction, key):
 
 def house_name(key):
     market, _, faction = house_of_key(key).partition("|")
+    market = realm_label(market) if realm_stand_in(market) else market
     return ", ".join(x for x in (market, faction) if x)
 
 
@@ -730,12 +732,12 @@ class Auctions:
     def rehome(self):
         with self.lock:
             for key, h in list(self.houses.items()):
-                if h.realm or not h.keep:
+                if realm_readable(h.realm) or not h.keep:
                     continue
                 with h.lock:
                     scans = list(h.scans)
                 home = self._home_of("", h.faction, scans)
-                if not home:
+                if not home or home == key:
                     continue
                 del self.houses[key]
                 self.stored.pop(key, None)

@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import json
 import threading
 import time
 
@@ -11,11 +12,12 @@ from serverlog import log_error, log_note
 ASK_SECONDS = 60.0
 STATE_EVERY = 1.0
 HELD_SECONDS = 60.0
+RESEND_EVERY = 10.0
 KINDS = ("quest",)
 
 
 def whom(m):
-    return f"{m.get('name') or ''}-{m.get('realm') or ''}"
+    return m.get("guid") or ""
 
 
 def gone_from(roster, key):
@@ -31,7 +33,8 @@ class Sync:
         self.asked = {}
         self.joined = {}
         self.held = {}
-        self.answers_seen = None
+        self.kept = None
+        self.state_n = int(wall() * 1000) % wire.BIG[2]
         self.ready_id, self.shown_ready = groupplan.new_id(), None
         client.listeners.append(self.heard)
         client.ticks += [self.send_state, self.share_ready, self.settle, self.share_offer, self.catch_up]
@@ -62,7 +65,11 @@ class Sync:
         if not self.client.send({"t": "offer", "v": wire.V["offer"], "plan": plan, "to": sorted(asked), "body": body}):
             return None
         with self.lock:
-            self.made = {plan: {"key": key, "name": name, "char": char, "at": self.now(), "wall": self.wall(),
+            before = list(self.made)
+        if before:
+            self.end(made=before)
+        with self.lock:
+            self.made = {plan:{"key": key, "name": name, "char": char, "at": self.now(), "wall": self.wall(),
                                 "asked": {whom(m): m.get("name") or "" for m in asked.values()}, "yes": set(),
                                 "no": set(), "states": {}, "handed": {}}}
             self.keep()
@@ -78,11 +85,11 @@ class Sync:
 
     def ready(self):
         with self.client.lock:
-            names = sorted(m.get("name") or "" for mid, m in self.client.members.items()
-                           if mid in self.client.group and m.get("planFormat") == groupplan.FORMAT)
+            them = sorted(whom(m) for mid, m in self.client.members.items()
+                          if mid in self.client.group and m.get("planFormat") == groupplan.FORMAT)
         with self.lock:
             running = bool(self.joined) or any(m["states"] for m in self.made.values())
-            return {"id": self.ready_id, "waiting": names} if names and not running else None
+            return {"id": self.ready_id, "waiting": them} if them and not running else None
 
     def busy(self):
         self.settle()
@@ -150,7 +157,7 @@ class Sync:
         with self.lock:
             m = self.made.get(body["id"])
             if m is not None:
-                m["handed"].update(to)
+                m["handed"].update({w: (body["version"], self.now()) for w in to})
 
     def catch_up(self):
         sh = getattr(self.hub, "shared", None)
@@ -159,17 +166,28 @@ class Sync:
         if not plans or sh is None:
             return
         ids, _ = self.members_now()
+        with self.client.lock:
+            said = {mid: (p.get("plan"), p.get("version") or 0) for mid, p in self.client.progress.items()}
+        now = self.now()
         for plan, (yes, handed) in plans.items():
-            due = {w: ids[w] for w in yes if w in ids and handed.get(w) != ids[w]}
-            body = sh.joint_body(plan) if due else None
-            if body is not None:
-                self.carry_plan(body, due)
+            body = sh.joint_body(plan)
+            if body is None:
+                continue
+            latest = body["version"]
+
+            def due(w):
+                has = said.get(ids[w], (None, 0))
+                sent, at = handed.get(w, (0, None))
+                return (has[1] if has[0] == plan else 0) < latest and (sent < latest or now - at >= RESEND_EVERY)
+            to = {w: ids[w] for w in yes if w in ids and due(w)}
+            if to:
+                self.carry_plan(body, to)
 
     def waiting(self):
         _, group = self.members_now()
         with self.lock:
             for plan, m in self.made.items():
-                left = [name for w, name in sorted(m["asked"].items())
+                left = [w for w in sorted(m["asked"])
                         if w not in m["yes"] | m["no"] and (group is None or w in group)]
                 if left:
                     return {"key": m["key"], "char": m["char"], "id": plan, "kind": "quest", "name": m["name"],
@@ -209,15 +227,13 @@ class Sync:
         return True
 
     def game_answer(self, got):
-        if got["n"] == self.answers_seen:
-            return False
-        self.answers_seen = got["n"]
         return self.answer(got["plan"], got["yes"])
 
     def send_state(self):
         from planning import Playing
+        now = self.now()
         with self.lock:
-            due = [(p, j) for p, j in self.joined.items() if self.now() - j["at"] >= STATE_EVERY]
+            due = [(p, j) for p, j in self.joined.items() if now - j["at"] >= STATE_EVERY]
         if not due:
             return
         ids, body = self.members_now()[0], None
@@ -226,9 +242,16 @@ class Sync:
             if to is None:
                 continue
             body = members.state(Playing(self.hub)) if body is None else body
-            if (body, to) != j["sent"] and self.client.carry("planstate", plan, [to], body):
+            sent = j["sent"] or {}
+            unheard = sent.get("n") != j.get("heard") and now - j["at"] >= RESEND_EVERY
+            if (body, to) == (sent.get("body"), sent.get("to")) and not unheard:
+                continue
+            with self.lock:
+                self.state_n = self.state_n % wire.BIG[2] + 1
+                n = self.state_n
+            if self.client.carry("planstate", plan, [to], body, n=n):
                 with self.lock:
-                    j["sent"], j["at"] = (body, to), self.now()
+                    j["sent"], j["at"] = {"body": body, "to": to, "n": n}, now
 
     def asks(self):
         with self.lock:
@@ -241,15 +264,16 @@ class Sync:
             plans = list(self.joined)
         sh = getattr(self.hub, "shared", None)
         with self.client.lock:
-            group = {(m.get("name") or ""): mid for mid, m in self.client.members.items() if mid in self.client.group}
+            group = {whom(m): mid for mid, m in self.client.members.items() if mid in self.client.group}
             logs = {mid: {e["id"]: bool(e.get("done")) for e in q.get("entries") or ()}
                     for mid, q in self.client.quests.items()}
+            done = {mid: set(p["done"]) for mid, p in self.client.progress.items() if "done" in p}
         for plan in plans:
             body = sh.joint_body(plan) if sh is not None else None
             for m in (body or {}).get("members") or ():
-                mid = group.get(m["name"])
+                mid = group.get(m["key"])
                 if mid in logs and m["key"] not in out:
-                    out[m["key"]] = (None, logs[mid])
+                    out[m["key"]] = (done.get(mid), logs[mid])
         return out
 
 
@@ -262,6 +286,8 @@ class Sync:
                 self.answered(msg)
             elif kind == "planstate":
                 self.state_came(msg)
+            elif kind == "planheard":
+                self.heard_came(msg)
             elif kind == "plan":
                 self.plan_came(msg)
         except ValueError:
@@ -308,20 +334,38 @@ class Sync:
 
     def state_came(self, msg):
         state, who = members.of_state(msg["body"]), self.who_of(msg["from"])
+        planned = members.planned(msg["body"])
         with self.lock:
             m = self.made.get(msg["plan"])
             if m is None or who not in m["yes"]:
                 return
-            m["states"][who] = (state, m["asked"][who], msg["body"])
-            self.keep()
-        self.poke()
+            before = m["states"].get(who)
+            m["states"][who] = (state, m["asked"][who], planned)
+            changed = before is None or before[2] != planned
+            if changed:
+                self.keep()
+        self.client.send({"t": "planheard", "v": wire.V["planheard"], "plan": msg["plan"], "to": msg["from"],
+                          "n": msg["n"]})
+        if changed:
+            self.poke()
+
+    def heard_came(self, msg):
+        with self.lock:
+            j = self.joined.get(msg["plan"])
+            if j is not None and j["owner"] == self.who_of(msg["from"]):
+                j["heard"] = msg["n"]
 
     def plan_came(self, msg):
         from planning import take_joint
         with self.lock:
             j = self.joined.get(msg["plan"])
-        if j is None or j["owner"] != self.who_of(msg["from"]):
+        version = msg["body"].get("version")
+        if j is None or j["owner"] != self.who_of(msg["from"]) or not isinstance(version, int):
             return
+        with self.lock:
+            if version <= j.get("took", 0):
+                return
+            j["took"] = version
         take_joint(self.hub, msg["body"])
 
 
@@ -339,8 +383,13 @@ class Sync:
         keep = getattr(getattr(self.hub, "shared", None), "keep_sync", None)
         if keep is None:
             return
+        record = self.record()
+        text = json.dumps(record, sort_keys=True, default=repr)
+        if text == self.kept:
+            return
         try:
-            keep(self.record())
+            keep(record)
+            self.kept = text
         except OSError:
             log_error("keeping the joint plans' sync")
 
@@ -399,7 +448,7 @@ class Sync:
 
     def settle(self):
         sh = getattr(self.hub, "shared", None)
-        epic = ((getattr(sh, "data", None) or {}).get("epic")) or {}
+        epic = sh.main_epic() if sh is not None else {}
         working = getattr(sh, "working", None)
         me, roster = self.playing(), self.roster()
         _, group = self.members_now()
@@ -434,6 +483,13 @@ class Sync:
         return len(made) + len(joined) + len(asked)
 
     def end(self, made=(), joined=(), asked=(), left=None):
+        sh = getattr(self.hub, "shared", None)
+        for p in [*made, *joined]:
+            if sh is not None and hasattr(sh, "end_joint"):
+                try:
+                    sh.end_joint(p)
+                except OSError:
+                    log_error("ending a joint plan's record")
         with self.lock:
             for p in made:
                 self.made.pop(p, None)

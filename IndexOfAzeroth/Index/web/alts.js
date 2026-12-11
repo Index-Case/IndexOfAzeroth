@@ -91,7 +91,7 @@ function otherRealm(c, here) {
 }
 
 function realmTag(c, away, hereName) {
-  if (!c.realm) return `<small class="muted alt-realm">realm not known yet</small>`;
+  if (!c.realmName) return `<small class="muted alt-realm">realm not known yet</small>`;
   const tip = away ? ` title="${esc(`This character is on another realm. You're playing on ${hereName}`)}"` : "";
   return `<small class="muted alt-realm"${tip}>${esc(c.realmName)}</small>`;
 }

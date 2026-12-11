@@ -1,6 +1,26 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.25-alpha
+
+This release needs the new group server. Whoever runs your group server updates it from this release's group server download.
+
+### Auction House
+- New: Prices with nothing to do. The first time anyone on your realm opens the auction house with the Index, the Index learns which auction house the realm uses, and every player on that realm gets prices from then on.
+- Fixed: A character whose realm the game doesn't name got no prices and shared one auction house with every other such realm.
+
+### Playing together
+- Fixed: Two characters with the same first name counted as one member.
+- Fixed: A second Yes or No given in game after a /reload was lost.
+- Fixed: A step another member handed in showed as still to do.
+- Fixed: A plan's new version that didn't reach a member is sent again.
+- Fixed: A synced plan stayed frozen after its sync ended. It is your plan again.
+- The page says which side is older when the Index and the group server are on different versions.
+
+### Updates
+- The Index never asks you to restart the game after an update. A /reload loads the new add-on, and the Index checks that it did.
+- Fixed: The Index could close by itself when it was slow to answer for 20 seconds.
+
 ## 0.1.24-alpha
 
 ### Planning

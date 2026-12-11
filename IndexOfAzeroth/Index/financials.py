@@ -10,7 +10,7 @@ import time
 import gamelogs
 import store
 import storewriter
-from characters import counted
+from characters import counted, realm_shown
 from auction import house_key
 from trades import resold
 
@@ -476,7 +476,7 @@ class Financials:
                         spent -= amount
                 if x["unseen"]:
                     unseen["in" if x["d"] > 0 else "out"] += abs(x["d"])
-            people.append({"key": k, "name": rec.get("name"), "realm": rec.get("realm"),
+            people.append({"key": k, "name": rec.get("name"), "realm": realm_shown(rec.get("realm")),
                            "faction": rec.get("faction"), "money": rec.get("money"),
                            "start": held_at(book, since), "end": held_at(book, until), "income": inc, "spending": spent,
                            "played": round(played_in(book.get("spans") or [], since, until)),
@@ -526,7 +526,7 @@ class Financials:
                                             lambda k, x: booked(x, chars.get(k) or {}, own, scope)),
             "trend": self.trend(people, books, now),
             "characters": people,
-            "houses": [{"realm": r, "faction": f, **h} for (r, f), h in sorted(houses.items())],
+            "houses": [{"realm": realm_shown(r), "faction": f, **h} for (r, f), h in sorted(houses.items())],
             "record": record, "before": before,
             "parts": {side: {c: {s: {"total": v[0], "n": v[1]} for s, v in got.items()} for c, got in subs[side].items()}
                       for side in subs},

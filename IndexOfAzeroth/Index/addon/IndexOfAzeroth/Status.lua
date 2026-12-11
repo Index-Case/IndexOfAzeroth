@@ -2087,10 +2087,18 @@ end)
 local MANAGED = { "IndexOfAzeroth", "AtlasLoot" }
 local ADDON_LOADED, ADDON_MISSING, ADDON_DISABLED, ADDON_NOT_LOADED = 1, 2, 3, 4
 
+local function AddonVersion(name)
+  if name == ADDON then
+    local shared = IndexOfAzerothShared
+    return type(shared) == "table" and PlainText(shared.addon) or ""
+  end
+  local getMeta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+  return Call(getMeta, name, "Version") or ""
+end
+
 local function AddonState(name)
   local loaded = C_AddOns and C_AddOns.IsAddOnLoaded and Call(C_AddOns.IsAddOnLoaded, name)
-  local getMeta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
-  if loaded then return ADDON_LOADED, Call(getMeta, name, "Version") or "" end
+  if loaded then return ADDON_LOADED, AddonVersion(name) end
   local getInfo = C_AddOns and C_AddOns.GetAddOnInfo or GetAddOnInfo
   local _, _, _, _, reason = Call(getInfo, name)
   reason = Plain(reason)
