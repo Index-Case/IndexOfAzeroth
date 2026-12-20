@@ -41,7 +41,7 @@ function lineKind(a, b) {
 }
 const QUEST_LINE = { P: 0, O: 1, D: 1, T: 2 };
 const freshPlanMap = (key) => ({ key, quests: new Map(), dots: [], marks: new Map(), icons: new Set(), lines: new Map(),
-  order: [], popsEnd: 0, ticksEnd: 0, ring: null, into: 0, flying: false, fade: 0, over: false, closing: false });
+  trial: null, order: [], popsEnd: 0, ticksEnd: 0, ring: null, into: 0, flying: false, fade: 0, over: false, closing: false });
 const planMap = freshPlanMap(null);
 const stepSeen = (s) => `${s.k}|${s.ic || ""}|${s.what || ""}|${s.q ?? ""}|${s.i}|${s.at?.[0]}|${s.at?.[1]}`;
 
@@ -51,7 +51,7 @@ const easeOutBack = (u) => 1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2;
 const planAlong = (now, t, ms) => (lessMotion() ? (now >= t ? 1 : 0) : clamp01((now - t) / ms));
 
 function planMapFor(key) {
-  if (planMap.key === key) return;
+  if (planMap.key === key && !planMap.closing) return;
   Object.assign(planMap, freshPlanMap(key));
   syncPlanLegend();
 }
@@ -59,7 +59,8 @@ function planMapFor(key) {
 function planMapPop(fresh, now) {
   if (!fresh.length) return;
   const waiting = [...planMap.dots, ...planMap.marks.values()].filter((x) => x.t > now && x.t !== Infinity).sort((a, b) => a.t - b.t);
-  const all = [...waiting, ...fresh], gap = lessMotion() ? 0 : spreadGap(all.length);
+  const all = [...waiting, ...fresh];
+  const gap = lessMotion() ? 0 : planMap.trial ? Math.min(35, 650 / all.length) : spreadGap(all.length);
   all.forEach((x, k) => { x.t = now + k * gap; });
   planMap.popsEnd = Math.max(planMap.popsEnd, now + (all.length - 1) * gap + (lessMotion() ? 0 : STEP_POP));
   redraw();
@@ -74,7 +75,7 @@ function planMapQuests(quests, now) {
       rec = {};
       planMap.quests.set(q.id, rec);
       const w = q.at ? fracToWorld(q.at[0], q.at[1] / 100, q.at[2] / 100) : null;
-      if (w) lit.push({ w, t: Infinity, q: q.id });
+      if (w && !planMap.trial) lit.push({ w, t: Infinity, q: q.id });
     }
     Object.assign(rec, { name: q.name || rec.name || "", pre: q.pre || [], crumb: !!q.crumb });
   }
@@ -86,7 +87,40 @@ function planMapQuests(quests, now) {
   planMapPop(lit, now);
 }
 
+function planMapTrial(steps, path, now) {
+  if (planMap.closing || planMap.over || planMap.into || planMap.order.length) return;
+  const keys = new Map(steps.map((s) => [stepSeen(s), s]));
+  for (const [k, m] of planMap.marks) if (!keys.has(k)) {
+    planMap.marks.delete(k);
+    const line = planMap.lines.get(m.s.q);
+    if (line) line.splice(line.indexOf(m), 1);
+  }
+  planMap.trial = { path: path || [], since: now };
+  planMapAdd([...keys], now);
+  syncPlanLegend();
+  redraw();
+}
+
+function planMapTrialPath(path, now) {
+  const trial = planMap.trial;
+  if (!trial || planMap.closing || JSON.stringify(path) === JSON.stringify(trial.path)) return;
+  planMap.trial = { path, since: now };
+  redraw();
+}
+
+function clearPlanTrial() {
+  if (!planMap.trial) return;
+  planMap.trial = null;
+  planMap.marks.clear();
+  planMap.lines.clear();
+  planMap.icons.clear();
+  planMap.popsEnd = 0;
+  syncPlanLegend();
+  redraw();
+}
+
 function planMapPlaced(steps, now) {
+  clearPlanTrial();
   planMapAdd(steps.map((s) => [stepSeen(s), s]), now);
 }
 
@@ -113,6 +147,7 @@ const shownNumber = (m, now) => (now >= m.nt ? m.n : m.was);
 
 function planMapOrder(steps, now) {
   if (planMap.over || planMap.closing) return;
+  clearPlanTrial();
   const times = new Map(), keys = steps.map((s) => {
     const key = stepSeen(s), n = (times.get(key) || 0) + 1;
     times.set(key, n);
@@ -143,6 +178,7 @@ function planMapOrder(steps, now) {
 
 function planMapInto(now) {
   if (planMap.into || planMap.over || planMap.closing) return;
+  clearPlanTrial();
   planMap.into = lessMotion() ? now : Math.max(now, planMap.popsEnd, planMap.ticksEnd) + STAGE_PAUSE;
   redraw();
 }
@@ -208,6 +244,7 @@ function animatePlanMap(now) {
   const going = [...planMap.marks.values(), ...planMap.dots].some((x) => x.gone);
   const glowing = [...planMap.marks.values()].some((m) => m.moved && now < m.nt + PLAN_MOVED_GLOW);
   return (shown && now < Math.max(planMap.popsEnd, planMap.ticksEnd) + Math.max(PLAN_GLINT, PLAN_DOT_PULSE)) || going || glowing
+    || (planMap.trial && now < planMap.trial.since + PLAN_LINK_GROW)
     || (!!planMap.ring && !planMap.flying) || !!planMap.into || !!planMap.fade;
 }
 on("animate", animatePlanMap);
@@ -222,7 +259,8 @@ function drawPlanMap(size, scale) {
     const at = planMapSpots(now, size, scale);
     if (left > 0) {
       drawPlanDots(now, size, scale, left);
-      drawPlanThread(now, at, left);
+      if (planMap.trial) drawPlanTrial(now, size, scale, left);
+      else drawPlanThread(now, at, left);
       drawPlanLines(now, at, left);
     }
     drawPlanWaysNow(size, scale);
@@ -294,6 +332,19 @@ function planLine(a, b, u, colour, width, alpha, { dash = null, edge = "black" }
   return [from, to];
 }
 
+function drawPlanTrial(now, size, scale, left) {
+  const { path, since } = planMap.trial;
+  const progress = planAlong(now, since, PLAN_LINK_GROW) * (path.length - 1);
+  ctx.save();
+  for (let k = 1; k < path.length; k++) {
+    const a = path[k - 1], b = path[k];
+    if (!a || !b || a[0] !== b[0]) continue;
+    const from = worldOnScreen(...a, size, scale), to = worldOnScreen(...b, size, scale);
+    if (from && to) planLine(from, to, clamp01(progress - k + 1), PLAN_THREAD_TINT, PLAN_LINK, left, { dash: PLAN_CHAIN_DASH });
+  }
+  ctx.restore();
+}
+
 function drawPlanThread(now, at, left) {
   const marks = orderedMarks();
   ctx.save(); ctx.lineCap = "round";
@@ -356,7 +407,8 @@ function planLegendHtml(icons) {
   const line = (colour, words, dashed = false) =>
     html`<span class="pl-item"><i class="pl-line${dashed ? " dashed" : ""}" style="--c:var(--${colour})"></i>${words}</span>`;
   const lines = [...Object.entries(LINE_TINT).map(([kind, colour]) => line(colour, PLAN_WORDS.line[kind])),
-    line(PLAN_CHAIN_TINT, PLAN_WORDS.line.chain, true), line(PLAN_THREAD_TINT, PLAN_WORDS.line.order)];
+    line(PLAN_CHAIN_TINT, PLAN_WORDS.line.chain, true),
+    planMap.trial ? line(PLAN_THREAD_TINT, PLAN_WORDS.line.trial, true) : line(PLAN_THREAD_TINT, PLAN_WORDS.line.order)];
   const marks = planMarkOrder().filter((name) => icons.has(name))
     .map((name) => html`<span class="pl-item"><img src="/ui/${name}.png" alt="">${PLAN_WORDS.mark[name]}</span>`);
   const row = (head, items) => html`<div class="pl-row"><span class="pl-head">${head}</span><span class="pl-items">${items}</span></div>`;
@@ -365,7 +417,7 @@ function planLegendHtml(icons) {
 let planLegendSaid = null;
 function syncPlanLegend() {
   const box = $("plan-legend"), shown = !!planMap.key && !planMap.fade && !planMap.over && options.get("planmap");
-  const said = shown ? [...planMap.icons].join() : null;
+  const said = shown ? [!!planMap.trial, ...planMap.icons].join() : null;
   if (said === planLegendSaid) return;
   planLegendSaid = said;
   box.hidden = !shown;
@@ -389,6 +441,8 @@ on("column", placePlanLegend);
 function drawPlanMarks(now, at, left) {
   for (const [m, spot] of at) {
     if (m.s.lifted && now >= m.s.lifted) continue;
+    if (planMap.trial && (spot[0] < -MARK_SIZE || spot[0] > innerWidth + MARK_SIZE ||
+        spot[1] < -MARK_SIZE || spot[1] > innerHeight + MARK_SIZE)) continue;
     const alpha = ((m.n && !planMap.closing) || !planMap.fade ? 1 : left) * goneLeft(m, now);
     if (alpha <= 0) continue;
     const u = planAlong(now, m.t, STEP_POP), size = MARK_SIZE * Math.max(0, easeOutBack(u));
@@ -478,7 +532,7 @@ if (typeof module === "object") {
     ORDER_TICK, BADGE_POP, PLAN_BLOOM, PLAN_GLINT, STAGE_PAUSE, PLAN_MAP_FADE, PLAN_DOT_PULSE, PLAN_RING, PLAN_RING_W, PLAN_RING_GLIDE,
     PLAN_RING_BEAT, PLAN_MOVED_GLOW, PLAN_DROP, LINE_TINT, PLAN_CHAIN_TINT, PLAN_THREAD_TINT, OBJECTIVE_LINE, lineKind, QUEST_LINE,
     freshPlanMap, planMap, stepSeen, clamp01, easeOutCubic, easeOutBack, planAlong, planMapFor, planMapPop, planMapQuests,
-    planMapPlaced, planMapAdd, shownNumber, planMapOrder, planMapInto, planMapHoldsLegs, planMapDone, orderedMarks, goneLeft,
+    planMapTrial, planMapTrialPath, planMapPlaced, planMapAdd, shownNumber, planMapOrder, planMapInto, planMapHoldsLegs, planMapDone, orderedMarks, goneLeft,
     planMapRing, planMapForget, animatePlanMap, drawPlanMap, planMapSpots, drawPlanDots, planLine, drawPlanThread, planLinesDrawn,
     drawPlanLines, PLAN_HOVER, PLAN_WORDS, planLineTipAt, planMarkOrder, planLegendHtml, syncPlanLegend, placePlanLegend,
     planLegendWatch, drawPlanMarks, drawPlanRing, drawPlanGlint, drawPlanBadge };

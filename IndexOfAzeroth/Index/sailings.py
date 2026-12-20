@@ -12,8 +12,16 @@ _observations = 0
 
 def _periods(ride):
     if ride.get("stops"):
-        return [round(s["next"] * 60) for s in ride["stops"]]
-    return [round(ride["minutes"] * 60)] * len(ride["crossings"])
+        return [round(s["next"] * 60, 4) for s in ride["stops"]]
+    return [leg.get("period", round(ride["minutes"] * 60, 4)) for leg in ride["crossings"]]
+
+
+def corrected(clock, periods):
+    if len(periods) == 2:
+        legacy = round(round(sum(periods) / 120, 1) * 60) * 2
+        if clock["cycle"] == legacy and legacy != round(sum(periods), 4):
+            return {**clock, "cycle": round(sum(periods), 4)}
+    return clock
 
 
 class Exchange:
@@ -38,7 +46,7 @@ class Exchange:
             self.version = _observations
         rows = [dict(clock, line=name) for name, clock in table.items() if self.sent.get(name) != clock]
         self.sent = table
-        rows = [row for row in rows if self.valid(row)]
+        rows = [corrected(row, self.periods[row["line"]]) for row in rows if self.valid(row)]
         return {"t": "sailings", "lines": rows} if first or rows else None
 
     def receive(self, rows):
@@ -53,6 +61,7 @@ class Exchange:
                 if not self.valid(row) or table.get(name, {}).get("time", 0) > row["time"]:
                     continue
                 clock = {k: row[k] for k in ("time", "stop", "cycle")}
+                clock = corrected(clock, self.periods[name])
                 self.sent[name] = clock
                 if table.get(name) != clock:
                     table[name] = clock
@@ -62,11 +71,23 @@ class Exchange:
             return changed
 
 
-def clocks(realm):
+def clocks(realm, rides=()):
     if not realm:
         return {}
     with _lock:
-        return {k: v for k, v in store.load_json(FILE, {}).get(realm, {}).items() if v["cycle"]}
+        saved = store.load_json(FILE, {})
+        table = saved.get(realm, {})
+        updates = {}
+        for ride in rides:
+            name = ride["name"]
+            if name in table:
+                fixed = corrected(table[name], _periods(ride))
+                if fixed != table[name]:
+                    updates[name] = fixed
+        if updates:
+            table.update(updates)
+            store.save_json(FILE, saved)
+        return {k: v for k, v in table.items() if v["cycle"]}
 
 
 def observe(realm, ride, stop, departed, missed=False):
@@ -75,12 +96,14 @@ def observe(realm, ride, stop, departed, missed=False):
     if not realm or not 0 <= stop < count or not time.time() - 180 <= departed <= time.time() + 2:
         return None
     periods = _periods(ride)
-    nominal = sum(periods)
+    nominal = round(sum(periods), 4)
     with _lock:
         saved = store.load_json(FILE, {})
         table = saved.setdefault(realm, {})
         name = ride["name"]
         old = table.get(name)
+        if old:
+            old = corrected(old, periods)
         if old and old["time"] >= departed:
             return old if old["cycle"] else None
         if missed:
@@ -111,7 +134,7 @@ def adjust(plan, speed, clocks, now, walks):
         clock = clocks.get(leg.get("line"))
         if clock and "ports" in leg and clock["time"] <= now:
             periods = leg["ports"]
-            cycle = clock["cycle"]
+            cycle = corrected(clock, periods)["cycle"]
             if clock["stop"] >= len(periods) or abs(cycle - sum(periods)) > 5:
                 elapsed += leg["minutes"] * 60 + sum(periods) / 2
                 continue

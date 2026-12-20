@@ -1632,7 +1632,7 @@ def get_travel(h, hub):
 @serves("GET", "/api/sailings")
 def get_sailings(h, hub):
     realm = me_record(hub).get("realm")
-    return h.send_json({"realm": realm, "lines": sailings.clocks(realm)})
+    return h.send_json({"realm": realm, "lines": sailings.clocks(realm, hub.routes.data["rides"])})
 
 
 @serves("POST", "/api/sailings")

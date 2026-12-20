@@ -15,6 +15,8 @@ function planStageOf(said) {
 
 function planStageCount(stage, said) {
   if (stage === "ways") return said.of ? word("page.planning.count.way", { k: Math.min((said.done || 0) + 1, said.of), n: said.of }) : "";
+  if (stage === "choose" && said.at && said.preview) return word("page.planning.count.quest", said.at);
+  if (stage === "choose" && said.comparing) return word("page.planning.count.candidates", { n: said.comparing });
   if (said.rounds && stage === "tours") return word("page.planning.count.tour", { n: said.rounds.n });
   if (said.rounds) return word("page.planning.count.step", { n: said.rounds.n, of: said.rounds.of });
   if (said.at) return word("page.planning.count.stop", { k: said.at.k, n: said.at.n });

@@ -2951,8 +2951,11 @@ class QuestPlan(Epic):
     def speed_screen(self, plan):
         planreport.report("choose")
         sp, spots, owners, zone_spots, seen, paths = self.speed, [], [], {}, {}, {}
-        for qid, q in plan.items():
+        showing = planreport.reporting_now()
+        for kq, (qid, q) in enumerate(plan.items(), 1):
             nodes = self.speed_nodes(q)
+            if showing and (kq == 1 or kq % 8 == 0 or kq == len(plan)):
+                planreport.report(at=({**nodes[0], "quest": qid}, kq, len(plan)))
             path = [n.get("map") or sp.zone_of.get(qid) for n in nodes]
             areas, work = [], []
             for k, (n, a) in enumerate(zip(nodes, path)):
@@ -2970,6 +2973,8 @@ class QuestPlan(Epic):
                     zone_spots.setdefault(a, []).append(n["spot"])
             seen[qid] = (q, nodes, areas[0], next((p for p in self.pre_of(q) if p in plan), None))
             paths[qid] = (areas, work)
+        if showing:
+            planreport.report(preview=({i: row[1] for i, row in seen.items()}, ()))
         centres = {}
         for z, ss in zone_spots.items():
             inst = max({s[0] for s in ss}, key=lambda i: sum(s[0] == i for s in ss))
@@ -3025,7 +3030,21 @@ class QuestPlan(Epic):
         opening = {qid: ([], [], None) if qid in self.log else n for qid, n in needed.items()}
 
         def tour_of(weighed, kept, price, tour=None):
-            return speedplan.Areas(weighed, centres, self.anchor, self.speed_leg, self.level, self.xp_now,
+            leg = self.speed_leg
+            if showing and tour is None:
+                groups = {i: seen[i][1] for i in kept if i in seen and i in weighed}
+                planreport.report("tours", rounds=(next(tours), 0), preview=(groups, ()))
+                last = -math.inf
+
+                def leg(a, b):
+                    nonlocal last
+                    now = time.monotonic()
+                    if now - last >= 0.25:
+                        last = now
+                        planreport.report(preview=(None, [a[:3], b[:3]]))
+                    return self.speed_leg(a, b)
+
+            return speedplan.Areas(weighed, centres, self.anchor, leg, self.level, self.xp_now,
                                    self.xp_to_next, self.cap, sp.ground, sp.rate_at, price, need, needed, self.log,
                                    kept, sp.closing, tour=tour)
         rounds, at = speedplan.Rounds(), {}
@@ -3036,7 +3055,9 @@ class QuestPlan(Epic):
         tours = itertools.count(1)
 
         def walk_of(tour):
-            planreport.report("tours", rounds=(next(tours), 0))
+            if showing:
+                path = [self.anchor] + [centres.get(z) for z, _ in tour.tour]
+                planreport.report(preview=(None, [p[:3] if p else None for p in path]))
             return tour.replay()
         kept, bars, out, priced = speedplan.choose(weighed, steps, sp.floor, keep, None, speedplan.SCREEN_MARGIN,
                                                    needs=opening)

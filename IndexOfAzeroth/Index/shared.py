@@ -1362,13 +1362,13 @@ class Shared:
                       self.notices)
 
     def plan_report(self, key, stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None,
-                    rounds=None, tried=None, walked=None, won=None):
+                    rounds=None, tried=None, walked=None, won=None, preview=None):
         if (stage is None and not finds and picked is None and not placed and ordered is None and at is None
-                and rounds is None):
+                and rounds is None and preview is None):
             return
         with self.lock:
             p = self.planning
-            if not p or p["key"] != key or (p.get("till") and time.time() > p["till"]):
+            if not p or p["key"] != key or (p.get("till") and (stage == "log" or time.time() > p["till"])):
                 p = {"key": key, "stage": None, "finds": []}
             now = {"key": key, "stage": stage or p["stage"], "finds": planreport.first(p["finds"] + list(finds)) if finds else p["finds"]}
             begun = bool(stage) and stage != p["stage"]
@@ -1383,6 +1383,13 @@ class Shared:
             if ordered is not None or "ordered" in p:
                 now["ordered"] = p["ordered"] if ordered is None else ordered
                 now["orders"] = p.get("orders", 0) + (ordered is not None)
+            if "placed" not in now and "ordered" not in now and (preview is not None or "preview" in p):
+                previous = p["preview"][0] if "preview" in p else {}
+                if preview is None and picked is not None:
+                    preview = ({i: previous[i] for i in picked if i in previous}, ())
+                groups, path = p["preview"] if preview is None else preview
+                now["preview"] = (previous if groups is None else groups, path)
+                now["revision"] = p.get("revision", 0) + (preview is not None and groups is not None)
             self.planning = now
 
     def plan_done(self, key, now=None):
@@ -1416,6 +1423,15 @@ class Shared:
             out["picked"] = len(picked)
             if quests:
                 out["quests"] = [picked_quest(q, picked, p.get("crumbs")) for q in list(picked.values())]
+        if "preview" in p:
+            groups, path = p["preview"]
+            out["preview"] = p["revision"]
+            out["comparing"] = len(groups)
+            if quests:
+                out["candidates"] = [dict(step, q=qid) for qid, nodes in groups.items()
+                                     for node in nodes if (step := placed_step(node))]
+            if path:
+                out["tour"] = path
         if placed:
             out["placed"] = n = len(placed)
             if steps_from is not None:

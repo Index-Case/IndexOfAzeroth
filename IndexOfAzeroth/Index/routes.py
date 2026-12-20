@@ -81,7 +81,12 @@ def ride_stops(ride):
         return [(s["name"], (s["at"][0], *s["board"]) if s.get("board") else tuple(s["at"]), s["next"]) for s in ride["stops"]]
     a_name, b_name = ride_names(ride["name"])
     board = lambda end, key: (end[0], *ride[key]) if ride.get(key) else tuple(end)
-    return [(a_name, board(ride["a"], "aBoard"), ride["minutes"]), (b_name, board(ride["b"], "bBoard"), ride["minutes"])]
+    def minutes(index):
+        legs = ride.get("crossings", ())
+        if len(legs) == 2 and "period" in legs[index]:
+            return legs[index]["period"] / 60
+        return ride["minutes"]
+    return [(a_name, board(ride["a"], "aBoard"), minutes(0)), (b_name, board(ride["b"], "bBoard"), minutes(1))]
 
 
 def yours(item, side=None, race=0, spells=None, bags=None, done=None, skills=None, level=None):
@@ -237,7 +242,7 @@ class Routes:
             for k, crossing in enumerate(ride.get("crossings", ())):
                 net.setdefault("crossings", []).append({**crossing, "from": at[k], "to": at[(k + 1) % len(at)],
                                                         "line": ride["name"], "port": k,
-                                                        "period": round(ride_stops(ride)[k][2] * 60)})
+                                                        "period": round(ride_stops(ride)[k][2] * 60, 4)})
         net, index = out["flight"], {}
         nodes = {n["id"]: n for n in self.data.get("flights", {}).get("nodes", ())}
         for n in nodes.values():
@@ -415,7 +420,7 @@ class Routes:
             places.update((first + k, name) for k, (name, _, _) in enumerate(stops))
             points += [(name, at) for name, at, _ in stops]
             wait = sum(s[2] for s in stops) / 2
-            periods = [round(s[2] * 60) for s in stops]
+            periods = [round(s[2] * 60, 4) for s in stops]
             kind = RIDE_WORDS.get(ride["kind"], "Boat")
             for i in range(len(stops)):
                 crossing = 0.0
@@ -427,7 +432,7 @@ class Routes:
                     links.append((first + i, first + j, (crossing + wait) * 60 * speed,
                                   {"kind": "ride", "name": f"{kind} to {stops[j][0]}", "minutes": round(crossing, 1), "vehicle": ride["kind"],
                                    "line": ride["name"], "port": i, "ports": periods, "dwell": dwell,
-                                   "sail": round(crossing * 60) - dwell}))
+                                   "sail": round(crossing * 60, 4) - dwell}))
         if inn:
             hearth, remaining, worth = hearth if isinstance(hearth, tuple) else (hearth, 0, HEARTH_WORTH)
             points.append((hearth, (inn["map"], *inn["at"])))

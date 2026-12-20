@@ -1850,7 +1850,7 @@ function drawVehicle(mark, pxPerYard, ride = null) {
   const img = travelSprite(mark.kind);
   if (!img) return false;
   const length = mark.kind === "boat" ? 103.07 : 77.73;
-  const side = 72 * Math.max(1, length * pxPerYard / 66);
+  const side = Math.max(33, length * pxPerYard) * 72 / 66;
   const c = Math.cos(mark.angle), s = Math.sin(mark.angle);
   const forward = (ride?.forward || 0) * pxPerYard;
   const across = Math.max(-8, Math.min(8, ride?.last?.side || 0)) * pxPerYard;

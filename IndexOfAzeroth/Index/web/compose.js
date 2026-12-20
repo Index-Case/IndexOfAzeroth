@@ -149,16 +149,23 @@ function followPlanWork() {
   if (planWork.ways) planMapInto(now);
   const from = planWays.list.length, placed = planWork.placed, asks = [];
   if (said.found > from && !planMapHoldsLegs()) asks.push(`from=${from}`);
-  if (said.picked && said.picked !== planWork.picked) asks.push("quests=1");
+  if (said.preview ? said.preview > planWork.preview : said.picked && said.picked !== planWork.picked) asks.push("quests=1");
+  if (said.tour && said.preview === planWork.preview) planMapTrialPath(said.tour, now);
   if (said.placed > placed) asks.push(`steps=${Math.max(placed, said.placed - STEP_KEEP)}`);
   if (said.ordered && said.ordered !== planWork.ordered) asks.push("order=1");
   if (!asks.length) return;
+  const current = planWork.names;
   getJson(`/api/shared/progress?${asks.join("&")}`, { key: "/api/shared/progress" })?.then((p) => {
-    if (!p || p.key !== planWork.key) return;
+    if (!p || p.key !== planWork.key || (p.preview && (current !== planWork.names || p.preview <= planWork.preview ||
+        planWork.placed || planWork.ordered || planWork.ways))) return;
     const at = performance.now();
     if (p.ways && p.key === planWays.key && planWays.list.length === from && !planWays.gone) addPlanWays(planWays, p.ways, at);
     if (p.quests) {
       Object.assign(planWork, { picked: p.picked, names: p.quests.filter((q) => q.name).map((q) => q.name) });
+      if (p.candidates) {
+        planWork.preview = p.preview;
+        planMapTrial(p.candidates, p.tour, at);
+      }
       planMapQuests(p.quests, at);
       showQuestNames();
     }
@@ -217,7 +224,7 @@ const STEP_LIFT = 0.16;
 const STEP_CORNER = 24;
 const STEP_FLY_SIZE = 26;
 const QUEST_NAME_MS = 900;
-const freshPlanWork = (key) => ({ key, picked: 0, names: [], placed: 0, ordered: 0, ways: false });
+const freshPlanWork = (key) => ({ key, picked: 0, preview: 0, names: [], placed: 0, ordered: 0, ways: false });
 const spreadGap = (n) => Math.min(STEP_GAP[1], Math.max(STEP_GAP[0], STEP_SPREAD / n));
 const planWork = freshPlanWork(null);
 const stepFlights = { waiting: [], gap: STEP_GAP[1], timer: 0, layer: null };

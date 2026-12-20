@@ -55,7 +55,7 @@ def ordering(phase):
 
 
 def report(stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None, rounds=None, tried=None,
-           walked=None, won=None):
+           walked=None, won=None, preview=None):
     give_way()
     to = _REPORT.get()
     if to is None:
@@ -63,7 +63,8 @@ def report(stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=No
     if stage == "order":
         stage = _ORDERING.get()
     try:
-        to(stage,list(finds), picked, placed, ordered, crumbs, at, rounds, tried, walked, won)
+        extra = (preview,) if preview is not None else ()
+        to(stage, list(finds), picked, placed, ordered, crumbs, at, rounds, tried, walked, won, *extra)
     except Exception:
         pass
 

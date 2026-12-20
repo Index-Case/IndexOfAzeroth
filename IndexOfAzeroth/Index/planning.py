@@ -2136,6 +2136,25 @@ def speed_offer(hub, at=None):
     return {"key": key, "to": to, "gains": [{**g, "icon": icons.get(g["id"])} for g in gains]}
 
 
+def speed_preview(quests, log):
+    def giver(q, key):
+        return next((giver_spot(g["map"], g["x"], g["y"]) for g in q.get(key) or ()
+                     if all(g.get(k) is not None for k in ("map", "x", "y"))), None)
+
+    groups = {}
+    for qid, q in quests.items():
+        nodes = groups[qid] = []
+        if qid not in log:
+            nodes.append({"kind": "pickup", "spot": giver(q, "start")})
+        if not log.get(qid):
+            for target in q.get("targets") or ():
+                spot = next((s for s in target.get("spots") or () if len(s) >= 3 and None not in s[:3]), None)
+                if spot:
+                    nodes.append({"kind": "objective", "objective": target.get("kind"), "spot": giver_spot(*spot[:3])})
+        nodes.append({"kind": "turnin", "spot": giver(q, "end")})
+    return groups, ()
+
+
 def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, kept=None):
     to, back = speedplan.parse(key)
     me = Playing(hub)
@@ -2145,6 +2164,9 @@ def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, k
     wanted, zone_of = speedplan.quest_set(book, hub.zone_levels or {}, level, to, log, questplan.colour, closed,
                                           questplan.in_band)
     share = speedplan.share_of(key)
+    if share is None and planreport.reporting_now():
+        candidates = {i: book.quests[i] for i in wanted}
+        planreport.report("choose", picked=candidates, preview=speed_preview(candidates, log))
     near, rounds = (), 0
     if share is not None:
         wanted = [q for q in share if q in book.quests and not closed(book.quests[q])]
@@ -3821,6 +3843,9 @@ def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=No
     me = Playing(hub)
     level, xp, rested, trivial, class_id = me.level, me.xp, me.rested, me.trivial, me.class_id
     done, log = me.done, me.log
+    if kind == speedplan.KIND and log and planreport.reporting_now() and speedplan.share_of(key) is None:
+        held = {int(i): b.quests[int(i)] for i in log if int(i) in b.quests}
+        planreport.report(picked=held, preview=speed_preview(held, log))
     skills, spells = me.skills, me.spells
     objectives = me.objectives
     bags = me.bags
