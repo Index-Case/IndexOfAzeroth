@@ -357,7 +357,7 @@ function cpxFrame(pic, host) {
     ${label("listed", L.listed)}${label("scales", L.scales)}${label(buy ? "aside" : "none", L.aside)}
     ${label("left", L.left, buy ? "cpx-gain" : "")}${label("right", L.right, buy ? "cpx-loss" : "")}
     ${label("budget", L.budget)}${buy ? `<div class="cpx-bar" style="left:${pic.lay.bar.x}px;top:${pic.lay.bar.y}px;width:${pic.lay.bar.w}px"><i></i></div>${label("rest", L.rest)}` : ""}
-    <div class="cpx-rows"></div><div class="cpx-actors"></div></div>`;
+    <div class="cpx-rows"></div><div class="cpx-actors"></div><div class="cpx-scans" hidden></div></div>`;
   pic.host = host;
   pic.els = new Map();
 }
@@ -378,12 +378,65 @@ function cpxMoney(copper) {
 
 const cpxIcon = (pic, key) => pic.items[key]?.icon || "inv_misc_questionmark";
 
-function cpxDraw(pic, now) {
+function cpxScans(pic, box, now, data) {
+  const scans = data?.scans;
+  const heading = pic.counts.of ? cpxW("market", { n: num(pic.counts.weighed), of: num(pic.counts.of) })
+    : cpxW(data?.summarising && !pic.started && scans?.length > 1 ? "market.wait" : "market.check");
+  if (!pic.chart || pic.chart.scans !== scans) {
+    const recent = scans?.slice(-12) || [], w = Math.min(600, pic.w - 48);
+    const dx = Math.min(68, w / Math.max(1, recent.length)), x = (w - dx * recent.length) / 2;
+    const most = Math.max(1, ...recent.map((s) => s.auctions));
+    const bars = recent.map((s, i) => {
+      const h = Math.round(112 * s.auctions / most);
+      return `<rect x="${x + (i + 0.18) * dx}" y="${132 - h}" width="${0.64 * dx}" height="${h}" fill="var(--cyan-deep)" opacity="${s.whole ? 1 : 0.55}"/>`;
+    });
+    box.innerHTML = `<div class="cpx-caption">${cthIcon(CTH_TABS[0][1])}<span data-cpx="stage"></span></div>
+      <div>${recent.length ? esc(cpxW("market.scans")) : ""}</div>
+      <svg width="${w}" height="146" aria-hidden="true">
+        <path d="M0 20H${w}M0 76H${w}M0 132H${w}" stroke="var(--bronze-dark)" fill="none"/>
+        ${bars.join("")}
+        <g fill="var(--gold)"><rect width="${dx}" height="140" opacity="0.13"/>
+          <rect y="132" width="${dx}" height="3"/><path d="M${dx / 2 - 5} 5h10l-5 7z"/></g>
+      </svg><div class="cpx-reading" data-cpx="reading"></div>`;
+    pic.chart = { scans, recent, dx, x, w, focus: box.querySelector("g"), index: -1 };
+  }
+  cpxText(pic, "stage", esc(heading));
+  const chart = pic.chart, { recent, dx, x, w, focus } = chart;
+  pic.scanStart ??= now;
+  const end = recent.length - 1, elapsed = pic.still ? 0 : now - pic.scanStart;
+  const t = elapsed / 1300, f = t % 1;
+  const at = pic.still || end <= 0 ? Math.max(0, end)
+    : Math.abs(end - (Math.floor(t) + cpxEase(Math.min(1, f * 2))) % (2 * end));
+  const shift = end < 0 ? (w - dx) * (1 + Math.sin(elapsed / 600)) / 2
+    : x + at * dx;
+  const position = shift.toFixed(1);
+  if (chart.position !== position) {
+    chart.position = position;
+    focus.setAttribute("transform", `translate(${position} 0)`);
+  }
+  if (end === 0 && !pic.still) focus.setAttribute("opacity", (0.7 + 0.3 * Math.cos(elapsed / 350)).toFixed(2));
+  const index = Math.round(at);
+  if (chart.index === index || end < 0) return;
+  chart.index = index;
+  const s = recent[index];
+  const kind = s.served ? ctsW("served") : ctsW(s.whole ? "tick.whole" : "tick.partial");
+  const items = s.items == null ? "" : wordCount("page.counting.picture.market.items", s.items, { n: num(s.items) });
+  cpxText(pic, "reading", `${esc(kind)} &nbsp; ${esc(pvWhen(s.t))}<div><b>${esc(ctsW("tick.auctions", { auctions: num(s.auctions) }))}</b> &nbsp; ${esc(items)}</div>`);
+}
+
+function cpxDraw(pic, now, data) {
   cpxStep(pic, now);
   const c = pic.counts, n = (v) => (pic.started ? `<b>${esc(num(Math.max(0, v)))}</b>` : "");
   const settled = pic.phase === "settled";
   const piles = settled ? Math.max(0, 1 - (now - pic.settledAt) / 400) : 1;
   const frame = pic.host.querySelector(".cpx");
+  const checking = pic.phase === "weigh" && (pic.side === "sell" || (!c.weigh && !c.weighed && !pic.done));
+  if (pic.checking !== checking) {
+    pic.checking = checking;
+    frame.classList.toggle("checking", checking);
+    frame.querySelector(".cpx-scans").hidden = !checking;
+  }
+  if (checking) return cpxScans(pic, frame.querySelector(".cpx-scans"), now, data);
   frame.style.setProperty("--cpx-piles", piles.toFixed(2));
   if (pic.side === "buy") {
     cpxText(pic, "listed", `${esc(cpxW("listed"))} ${n(c.of - c.left)}`);
@@ -391,20 +444,20 @@ function cpxDraw(pic, now) {
     cpxText(pic, "aside", `${esc(cpxW("aside"))} ${n(c.aside)}`);
     cpxText(pic, "left", `${esc(cpxW("good"))} ${n(c.good)}`);
     cpxText(pic, "right", `${esc(cpxW("bad"))} ${n(c.bad)}`);
-    cpxText(pic, "budget", !pic.started ? esc(cpxW("market.wait")) : pic.phase === "weigh" ? esc(cpxW("budget.wait"))
+    const weighing = pic.phase === "weigh";
+    cpxText(pic, "budget", weighing ? esc(cpxW("budget.wait", { n: num(c.weighed), of: num(c.of) }))
       : fillWords(esc(CPX_W.budget), { spent: ckGold(pic.spent), spend: ckGold(pic.spend) }));
     const rest = pic.host.querySelector('[data-cpx="rest"]');
     rest.style.left = `${cpxListSlot(pic, 0, true).x - 15}px`;
     cpxText(pic, "rest", pic.rest.length ? esc(cpxW("rest")) : "");
-    frame.querySelector(".cpx-bar i").style.width = `${pic.spend ? Math.min(100, (100 * pic.spent) / pic.spend) : 0}%`;
+    const total = weighing ? c.of : pic.spend, used = weighing ? c.weighed : pic.spent;
+    frame.querySelector(".cpx-bar i").style.width = `${total ? Math.min(100, 100 * used / total) : 0}%`;
   } else {
-    const weigh = pic.phase === "weigh";
-    cpxText(pic, "listed", `${esc(cpxW("held"))} ${weigh ? "" : n(c.held)}`);
-    cpxText(pic, "scales", weigh ? "" : esc(cpxW(c.held > 0 || c.weigh ? "weighing" : "weighed")));
+    cpxText(pic, "listed", `${esc(cpxW("held"))} ${n(c.held)}`);
+    cpxText(pic, "scales", esc(cpxW(c.held > 0 || c.weigh ? "weighing" : "weighed")));
     cpxText(pic, "none", `${esc(cpxW("none"))} ${n(c.none)}`);
     cpxText(pic, "left", `${esc(cpxW("house"))} ${n(c.house)}`);
     cpxText(pic, "right", `${esc(cpxW("vendor"))} ${n(c.vendor)}`);
-    cpxText(pic, "budget", !pic.started ? esc(cpxW("market.wait")) : weigh ? esc(cpxW("market", { n: num(c.weighed), of: num(c.of) })) : "");
   }
   cpxDrawHeap(pic);
   cpxDrawRows(pic, now);

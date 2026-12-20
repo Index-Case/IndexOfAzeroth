@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import hashlib
 import os
 import sys
 
@@ -72,7 +73,7 @@ OUTPUTS = {"maps": ["maps.json"], "tiles": ["tiles.json"], "icons": ["icons_fall
            "heights": ["heights/"], "trees": ["trees/"], "render": ["rendertiles/", "rendertiles/hidden.json"], "dungeonrender": ["dungeonrender/"],
            "detailview": ["detailview/", "placenames/"],
            "clouds": ["clouds/"], "sea": ["seafield/"], "inland": ["inlandfield/"], "seamask": ["seamask/"], "underground": [], "seagiants": [], "lighttint": ["lighttint.json"], "torches": ["torches.json"], "pictures": ["pictures/"], "uipictures": ["uicache/"], "paperup": ["paperup/"], "professionfill": ["professionfill.json"], "professions": ["professions.json"],
-           "books": ["books.json"], "cities": ["cities.json"], "tables": ["tables.json"],
+           "books": ["books.json"], "cities": ["cities.json", "zones.json"], "tables": ["tables.json"],
            "areasources": ["area_sources.json"],
            "shieldblock": ["shield_block.json", "buildcache/shield_block_filled.json"],
            "tooltips": ["tooltips.json", "tooltips/", "tooltips_fallback.json"],
@@ -88,23 +89,24 @@ MAIN_ONLY = {"prompts"}
 INPUTS = {"tiles": ["maps.json"], "cities": ["maps.json"],
           "tables": [LISTED["db2"]],
           "icons": ["classspells.json"], "objectives": ["maps.json", "items.json"],
-          "quests": ["maps.json", "items.json", "objectives.json"],
+          "quests": ["maps.json", "items.json", "objectives.json", "escorts.json"],
           "clouds": ["tiles.json", "maps.json"],
           "giverwalks": ["maps.json"],
           "questtext": ["quests.json"],
           "blurbs": ["quests.json", "questtext.json", "objectives.json", "items.json", "escorts.json", "maps.json",
                      "dungeons.json"],
           "questplaces": ["quests.json", "questtext.json", "objectives.json", "maps.json", "tables.json"],
-          "world": ["maps.json", "patrols.npz", "quests.json", "items.json"],
+          "world": ["maps.json", "patrols.npz", "quests.json", "items.json", "cities.json", "zones.json"],
           "classfill": ["world.json", "professions.json"], "classspells": ["world.json", "classfill.json"],
           "addonchores": ["classspells.json", "world.json", "professions.json", "maps.json", "patrols.npz", "items.json"],
           "conditions": ["classspells.json"],
           "classquests": ["quests.json", "classspells.json"],
           "talentbuilds": ["classspells.json", "stat_weights.json"],
           "statweights": ["classspells.json", "tooltips.json"],
-          "rares": ["maps.json", "items.json", "world.json"],
+          "rares": ["maps.json", "items.json", "world.json", "cities.json", "zones.json"],
           "drops": ["world.json", "items.json"],
-          "dungeons": ["maps.json", "tiles.json", "world.json", "quests.json", "tooltips.json", "items.json"],
+          "dungeons": ["maps.json", "tiles.json", "world.json", "quests.json", "tooltips.json", "items.json",
+                       "dungeon_says.json", "escorts.json"],
           "portraits": ["dungeons.json", "maps.json", "quests.json"],
           "gear": ["dungeons.json", "tooltips.json"],
           "routes": ["maps.json", "world.json", "dungeons.json", LISTED["wmo"], LISTED["m2"], LISTED["terrain"], LISTED["ui"]],
@@ -114,13 +116,13 @@ INPUTS = {"tiles": ["maps.json"], "cities": ["maps.json"],
           "uipictures": [LISTED["ui"]],
           "paperup": ["maps.json", "dungeons.json", "pictures/"],
           "heights": ["maps.json", "tiles.json", LISTED["wmo"], LISTED["m2"], LISTED["treetextures"]],
-          "trees": ["maps.json", "tiles.json", "rendertiles/"],
+          "trees": ["maps.json", "tiles.json", "rendertiles/", "cities.json", "zones.json"],
           "render": ["maps.json", "tiles.json", "heights/", "world.json", "area_sources.json", LISTED["wmo"], LISTED["m2"],
                      LISTED["treetextures"]],
           "dungeonrender": ["dungeons.json", "maps.json", "rendertiles/", "heights/", LISTED["wmo"], LISTED["m2"],
                             LISTED["treetextures"]],
           "lighttint": ["maps.json"],
-          "torches": ["maps.json", "tiles.json", LISTED["m2"]],
+          "torches": ["maps.json", "tiles.json", LISTED["m2"], "cities.json", "zones.json"],
           "detailview": ["maps.json", "tiles.json", "pictures/", "rendertiles/", "dungeons.json", LISTED["crests"]],
           "sea": ["rendertiles/"],
           "inland": ["rendertiles/", "heights/"],
@@ -208,3 +210,47 @@ def addon_written(step):
 def running_step():
     step = step_of(store.running_builder())
     return step if step and sys.argv[1:] == COMMANDS[step][1:] else None
+
+
+PART_ENDS = (".part", ".part.npz")
+
+
+def file_hash(path):
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for piece in iter(lambda: f.read(1 << 20), b""):
+            h.update(piece)
+    return h.hexdigest()
+
+
+def outputs_print(step, names=None, data=None):
+    out = {}
+    for name in OUTPUTS.get(step, ()) if names is None else names:
+        path = os.path.join(DATA if data is None else data, name)
+        try:
+            if os.path.isdir(path):
+                h = hashlib.sha1()
+                for top, folders, files in os.walk(path):
+                    folders.sort()
+                    for file in sorted(f for f in files if not f.endswith(PART_ENDS)):
+                        full = os.path.join(top, file)
+                        h.update(f"{os.path.relpath(full, path).replace(os.sep, '/')}\0{file_hash(full)}\n".encode())
+                out[name] = h.hexdigest()[:12]
+            else:
+                out[name] = file_hash(path)[:12]
+        except OSError:
+            out[name] = None
+    return out
+
+
+def prints_ask(step, before=False):
+    return {"step": step, "names": list(OUTPUTS.get(step, ())), "data": DATA, "before": bool(before)}
+
+
+def printed(word, ask, before=None):
+    if ask:
+        if ask.get("before"):
+            word["before"] = before
+        if word.get("code") == 0:
+            word["made"] = outputs_print(ask["step"], ask["names"], ask["data"])
+    return word

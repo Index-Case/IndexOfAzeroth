@@ -43,6 +43,19 @@ def judged(abilities, creature, row):
     return UNKNOWN if caster is None or ranged is None else CLEAN
 
 
+def stays_at_range(abilities, creature, row):
+    if creature in abilities:
+        verdict = judged(abilities, creature, row)
+        return True if verdict == FAILS else False if verdict == CLEAN else None
+    if row is None or len(row) <= layers.MOB_CASTER or row[layers.MOB_CASTER] is None:
+        return None
+    return layers.aoe_poor(row)
+
+
+def abilities():
+    return datafiles.load(SPOTS, {}).get("abilities") or {}
+
+
 def pack_verdicts(abilities, mobs, near, at):
     found = {c for c, n, w in near if math.hypot(n - at[0], w - at[1]) <= PACK_YARDS}
     return {judged(abilities, c, mobs.get(c)) for c in found}

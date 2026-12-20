@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import functools
 import itertools
 import math
 import os
@@ -11,6 +12,7 @@ import director_rules
 import hearth
 import holdings
 import legcost
+import native
 import planreport
 import planunits
 import store
@@ -22,6 +24,7 @@ from layers import level_tier, trivial_range
 import mapzones
 import plansteps
 import questitems
+import speedweights
 import speedplan
 import stepwords
 from facts import MAX_LEVEL, RUN_SPEED as RUN, xp_table
@@ -78,13 +81,13 @@ def flight_travel(nodes, hops, known, speed=RUN, flying=FLY, doors=(), crossings
         return nearest[key]
 
     def plus(*ways):
-        return tuple(sum(w[k] for w in ways) for k in range(3))
+        return tuple(sum(w[k] for w in ways) for k in range(3)) + (tuple(s for w in ways if len(w) > 3 for s in w[3]),)
 
     def walked(a, b, straight=None):
         straight = math.hypot(a[1] - b[1], a[2] - b[2]) if straight is None else straight
         clock = straight * WALK_MARGIN
         x = exposed(a, b) if exposed and straight > trusted and a[0] == b[0] else 0.0
-        return legcost.walk(clock, x, straight), clock, clock
+        return legcost.walk(clock, x, straight), clock, clock, ((a, b),)
 
     def fly(a, b):
         fa, fb = near(a), near(b)
@@ -143,7 +146,7 @@ def flight_travel(nodes, hops, known, speed=RUN, flying=FLY, doors=(), crossings
         i, j = np.unravel_index(int(np.argmin(weighed)), weighed.shape)
         if not math.isfinite(weighed[i, j]):
             return None
-        return tuple(float(to[i][k] + m[k][out[i], into[j]] + on[j][k]) for k in range(3))
+        return tuple(float(to[i][k] + m[k][out[i], into[j]] + on[j][k]) for k in range(3)) + (to[i][3] + on[j][3],)
     kept = {}
 
     def priced(a, b):
@@ -162,6 +165,7 @@ def flight_travel(nodes, hops, known, speed=RUN, flying=FLY, doors=(), crossings
         return got[1] if got else None
     travel.clock = lambda a, b: (priced(a, b) or (None, None, None))[2]
     travel.weigh = lambda a, b: (priced(a, b) or (None, None, None))[0]
+    travel.walks = lambda a, b: (priced(a, b) or (None, None, None, ()))[3]
     return travel
 
 
@@ -177,6 +181,42 @@ def travel_gap(travel, walks, a, b, held=None):
 
 
 _books = {}
+
+
+def start_place(book, anchor, side, to_world):
+    if not anchor:
+        return None, "field"
+    zone = mapzones.zone_holding(*anchor[:3])
+    if str(zone) in mapzones.AREAS:
+        return zone, "city"
+    rows = (getattr(book, "zones", {}).get(zone) or {}).get("quests") or ()
+    givers, offered = set(), set()
+    for qid in rows:
+        row = book.quests.get(qid) or {}
+        if row.get("side") not in (side, "Both"):
+            continue
+        for p in row.get("start") or ():
+            if p.get("map") != zone or not p.get("npc") or p.get("x") is None or p.get("y") is None:
+                continue
+            if plansteps.gap(anchor, to_world(zone, p["x"], p["y"])) <= speedplan.CLUSTER:
+                givers.add(p["npc"])
+                offered.add(qid)
+    if len(givers) < 2:
+        return zone, "field"
+    return zone, "major" if len(offered) >= 10 else "minor"
+
+
+def nearby_work(place, ready, pickups, started, untouched):
+    if place == "city":
+        return set()
+    work = ready | started
+    if place == "field":
+        return work
+    if not work and not pickups and len(untouched) <= 2:
+        return set()
+    if work or len(pickups | untouched) >= (3 if place == "major" else 2):
+        return work | pickups | untouched
+    return set()
 
 
 class QuestBook:
@@ -228,9 +268,8 @@ class QuestBook:
 
 
 def book(path=DATA):
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
+    mtime = store.paced(path, lambda: store.stamp(path))
+    if mtime is None:
         return QuestBook({})
     have = _books.get(path)
     if not have or have[0] != mtime:
@@ -365,6 +404,8 @@ def trips_out(items, inside, spot, quests, book_, line=None):
 
 def early_at(steps, k):
     s, n = steps[k], 0
+    if plansteps.starts_work(s):
+        return False
     for o in steps[k + 1:]:
         if o.get("kind") == "errand":
             continue
@@ -415,6 +456,23 @@ def visit_reasons(steps, zone, towns=None, early=None, book_=None):
             stepwords.give(quest[k], "far", quest=why, place=place)
         k = j + 1
     return steps
+
+
+@functools.lru_cache(maxsize=UNIT_MOST)
+def _objective_tours(size):
+    orders = tuple(itertools.permutations(range(size)))
+    edges = {}
+    paths = bytes(edges.setdefault(pair, len(edges)) for order in orders for pair in itertools.pairwise(order))
+    return orders, tuple(edges), paths
+
+
+def _shortest_tour(unit, gap):
+    orders, edges, paths = _objective_tours(len(unit))
+    costs = [gap(unit[a]["spot"], unit[b]["spot"]) for a, b in edges]
+    if not all(type(c) is float or (type(c) is int and abs(c) * (len(unit) - 1) <= 2 ** 53) for c in costs):
+        return None
+    best = native.call("shortest_tour", costs, paths, len(unit) - 1)
+    return [unit[i] for i in orders[best]] if best is not None else None
 
 
 class QuestPlan(Epic):
@@ -487,6 +545,8 @@ class QuestPlan(Epic):
         self.zones_of = {}
         self.ways_of = {}
         self.speed = speed
+        if speed:
+            speed.spots = self.stand_spots
         self.skipped = {}
         self.verdicts = {}
         self.screened = self.judged = False
@@ -545,13 +605,18 @@ class QuestPlan(Epic):
     def allowed(self, q, needed=False, have=()):
         return open_to(q, self.side, self.race, self.class_id, self.skills, in_log=q["id"] in self.log, cap=self.cap,
                        raids=self.raids, needed=needed, spells=self.spells) or \
-            unavailable(q, self.done, self.log, self.level, self.by_id, have) or self.shut(q) or self.solo_out(q) or \
-            (self.outgrown.get(q["id"]) or (None,))[0] or self.skipped.get(q["id"])
+            unavailable(q, self.done, self.log, self.level, self.by_id, have) or self.shut(q) or self.parked_out(q) or \
+            self.solo_out(q) or (self.outgrown.get(q["id"]) or (None,))[0] or self.skipped.get(q["id"])
+
+    def parked_out(self, q):
+        if not self.speed or q["id"] not in self.parked or q["id"] in self.speed.back:
+            return None
+        return self.speed.line("parked", {})
 
     def solo_out(self, q):
         if not self.speed or q["id"] in self.speed.back or self.hand_in_left(q):
             return None
-        return self.speed.alone(q) or self.speed.too_rare(q)
+        return self.speed.alone(q, self.level) or self.speed.too_rare(q)
 
     def spare(self, q):
         f = self.by_id.get(breadcrumb_to(q))
@@ -682,12 +747,34 @@ class QuestPlan(Epic):
         names = self.who.get(q["id"]) or {self.member}
         return [m for m in self.group() if m.member in names]
 
+    def speed_versions(self, todo):
+        groups = {}
+        for i, qid in enumerate(todo):
+            q = self.by_id.get(qid)
+            if q and q.get("exclusive"):
+                key = q["name"], frozenset([qid, *q["exclusive"]])
+                groups.setdefault(key, []).append(i)
+        leads = {self.by_id.get(qid, {}).get("breadcrumbFor") for qid in self.log}
+
+        def rank(qid):
+            places = (self.place([g])[0] for g in self.by_id[qid].get("start") or () if g.get("map") is not None)
+            distance = min((plansteps.gap(self.anchor, p) for p in places if p), default=math.inf)
+            return qid not in self.log, qid not in leads, distance
+
+        for slots in groups.values():
+            if len(slots) > 1:
+                ordered = sorted((todo[i] for i in slots), key=rank)
+                for i, qid in zip(slots, ordered):
+                    todo[i] = qid
+
     def taken(self):
         plan, later, seen, wanted = {}, [], set(), set(self.wanted)
         self.leads = {}
         ties = {}
         self.spares = spares = []
         todo = list(self.wanted)
+        if self.speed and self.anchor:
+            self.speed_versions(todo)
         while todo:
             qid = todo.pop(0)
             if qid in seen:
@@ -1274,7 +1361,12 @@ class QuestPlan(Epic):
             s = self.objective_at(q, t, near, self.level_now(), loop=False)
             if not s:
                 return None
-            kills = self.kills_of(t, s, len(ms))
+            work_left = t
+            if self.speed and len(ms) == 1:
+                work_left = ms[0].outstanding(q["id"], t)
+                if work_left is not t:
+                    s["remaining"] = work_left["count"]
+            kills = self.kills_of(work_left, s, len(ms))
             if kills and len(ms) > 1 and t["kind"] == "loot":
                 s["planKills"] = kills[0]
             nodes.append(self.for_members({"kind": "objective", "step": s, "kills": kills, "min": self.suits(q, t)}, ms))
@@ -1332,7 +1424,8 @@ class QuestPlan(Epic):
                 (summoned(n) if n["kind"] == "objective" else [])
             if first:
                 n["gets"] = first
-        return nodes
+        kinds = self.speed.kinds(q["id"]) if self.speed else None
+        return nodes if kinds is None else [n for n in nodes if n["kind"] in kinds]
 
     def start_place(self, q, got):
         name = next(g["name"] for g in q.get("start") or () if g.get("item"))
@@ -1386,15 +1479,20 @@ class QuestPlan(Epic):
         return level if level > 1 else 0
 
     def hold_work(self, n):
-        hold = self.work_hold(self.by_id[n["step"]["quest"]]) if n["kind"] == "objective" else 0
+        hold = self.work_hold(self.by_id[n["step"]["quest"]], n["step"]) if n["kind"] == "objective" else 0
         n["step"].pop("hold", None)
         if hold > 1:
             n["step"]["hold"] = hold
 
-    def work_hold(self, q):
+    def stand_spots(self, q):
+        out = [n["spot"] for n in self.speed_nodes(q) if n["kind"] == "objective" and not n.get("kills") and n.get("spot")]
+        givers = ([] if q["id"] in self.log else [q.get("start")]) + [q.get("end")]
+        return out + [at for at in ((self.place(g) or (None,))[0] for g in givers) if at]
+
+    def work_hold(self, q, step=None):
         if not self.speed or self.hand_in_left(q):
             return 0
-        return self.speed.takes_at(q)
+        return self.speed.takes_at(q, speedplan.stands_at(step))
 
     def game_areas(self, q, t):
         areas = (self.pois.get(q["id"]) or {}).get("areas") or []
@@ -1424,6 +1522,23 @@ class QuestPlan(Epic):
             if fit and not any(said_fit(said, u) > fit for u in others):
                 return bool(finished) or "(optional)" in (words or "").casefold()
         return False
+
+    def outstanding(self, qid, target):
+        if qid not in self.log or target.get("get"):
+            return target
+        others = (self.book.quests.get(qid) or {}).get("targets") or ()
+        for words, finished, *_ in self.game_objectives.get(qid, ()):
+            match = re.search(r"(\d+)\s*/\s*(\d+)", words or "")
+            if finished or not match:
+                continue
+            done, need = map(int, match.groups())
+            if not 0 < done < need:
+                continue
+            said = norm_words(words)
+            fit = said_fit(said, target)
+            if fit and not any(said_fit(said, t) > fit for t in others if not t.get("get")):
+                return dict(target, count=need - done)
+        return target
 
     def begun(self, n):
         step, qid = n.get("step") or {}, n.get("quest")
@@ -1612,17 +1727,34 @@ class QuestPlan(Epic):
     def timed(self, qid):
         return bool((self.by_id.get(qid) or {}).get("limit"))
 
+    def starts_work(self, qid):
+        return bool((self.by_id.get(qid) or {}).get("acceptStarts"))
+
+    def together(self, qid):
+        if not self.starts_work(qid):
+            return ()
+        if self.timed(qid):
+            return ("pickup", "objective", "turnin")
+        kinds = {n["kind"] for n in self.nodes.get(qid) or ()}
+        if "pickup" not in kinds or "dungeon" in kinds:
+            return ()
+        return ("pickup", "objective") if "objective" in kinds else ("pickup", "turnin")
+
+    def bound(self, n):
+        return n.get("quest") is not None and n["kind"] in self.together(n["quest"])
+
     def timed_inside(self, route, node=None):
-        out, first = set(), {}
+        out, first, last = set(), {}, {}
         met = not (node is not None and (node.get("inside") or node.get("kind") == "dungeon"))
         for k, m in enumerate(route):
             q = m.get("quest")
-            if q is not None and m["kind"] in ("pickup", "objective", "turnin") and self.timed(q):
+            if q is not None and m["kind"] in ("pickup", "objective", "turnin") and self.bound(m):
                 first.setdefault(q, k)
-                if m["kind"] == "turnin":
-                    out.update(range(first[q] + 1, k + 1))
+                last[q] = k
             if met and k + 1 < len(route) and m.get("inside") and m["kind"] in ("pickup", "turnin"):
                 out.add(k + 1)
+        for q, k in last.items():
+            out.update(range(first[q] + 1, k + 1))
         return out
 
     def best_place(self, route, spot, lo, hi, ok=None, node=None, placing=None):
@@ -1679,7 +1811,15 @@ class QuestPlan(Epic):
             pts = [m["spot"] for m in order if m.get("spot")]
             return sum(self.gap(a, b) for a, b in zip(pts, pts[1:]))
         if len(unit) <= UNIT_MOST:
-            best = min((list(p) for p in itertools.permutations(unit) if fits(p)), key=walk)
+            best = None
+            if len(unit) >= 4 and not any(needs.values()) and all(m.get("spot") for m in unit) \
+                    and native.available("shortest_tour"):
+                best = _shortest_tour(unit, self.gap)
+            if best is None or native.MODE == "check":
+                ref = min((list(p) for p in itertools.permutations(unit) if fits(p)), key=walk)
+                if best is not None and any(a is not b for a, b in zip(best, ref, strict=True)):
+                    raise AssertionError("Objective tours differ")
+                best = ref
         else:
             best, left = [unit[0]], list(unit[1:])
             while left:
@@ -1732,8 +1872,10 @@ class QuestPlan(Epic):
         short = self.skill_short(q)
         if short:
             return self.misfit(q, ("skill", *short))
-        if self.timed(q["id"]) and not any(n["kind"] == "dungeon" for n in nodes):
-            return self.fit_timed(route, q, nodes, lo)
+        unit = self.together(q["id"])
+        if unit and not any(n["kind"] == "dungeon" for n in nodes):
+            last = self.fit_timed(route, q, nodes, lo)
+            return last is not None and ("turnin" in unit or self.fit_turnin(route, q, nodes, last))
         run = self.shared_run(route, nodes)
         levels = self.levels(route)
         at = lo
@@ -1742,8 +1884,8 @@ class QuestPlan(Epic):
             if not self.put_off(route, q, pick):
                 return False
             pick = None
-        end = lambda: self.far_tail(route) if self.far_held else len(route)
-        stop = lambda frm: next((k for k in range(frm, end()) if route[k]["kind"] == "grind"), end())
+        end = lambda: self.order_end(route)
+        stop = lambda frm: self.grind_after(route, frm)
         top = q.get("maxLevel") or self.cap
         if pick:
             need = game_level(pick)
@@ -1828,12 +1970,24 @@ class QuestPlan(Epic):
                     route.insert(i, n)
                     n.setdefault("quests", []).append(q["id"])
                     last = max(last, i + 1)
-        turn = next(n for n in nodes if n["kind"] == "turnin")
+        return self.fit_turnin(route, q, nodes, last)
+
+    def order_end(self, route):
+        return self.far_tail(route) if self.far_held else len(route)
+
+    def grind_after(self, route, frm):
+        end = self.order_end(route)
+        return next((k for k in range(frm, end) if route[k]["kind"] == "grind"), end)
+
+    def fit_turnin(self, route, q, nodes, last):
+        turn = next((n for n in nodes if n["kind"] == "turnin"), None)
+        if turn is None:
+            return True
         if turn.get("far"):
             return self.put_off(route, q, turn)
         tlo, thi = self.bounds(route, (q["id"], "T"))
-        ready = self.suited(route, turn, last, min(end(), thi))
-        i = self.best_place(route, turn["spot"], max(ready, tlo), min(stop(ready), thi), node=turn)
+        ready = self.suited(route, turn, last, min(self.order_end(route), thi))
+        i = self.best_place(route, turn["spot"], max(ready, tlo), min(self.grind_after(route, ready), thi), node=turn)
         if i is None:
             self.unfit(route, q["id"])
             return self.misfit(q, ("order",))
@@ -1916,7 +2070,7 @@ class QuestPlan(Epic):
             t = turned(route, p)
             if p in moving or t is None or t < held:
                 continue
-            if p in run["quests"] or p in self.late or self.timed(p) or \
+            if p in run["quests"] or p in self.late or self.together(p) or \
                     any(m["kind"] == "dungeon" and p in (m.get("quests") or ()) for m in route):
                 return False
             moving.add(p)
@@ -1971,7 +2125,8 @@ class QuestPlan(Epic):
             rest.remove(n)
             run.append(n)
             near = n["spot"] or near
-        run.append(next(n for n in nodes if n["kind"] == "turnin"))
+        if "turnin" in self.together(q["id"]):
+            run.append(next(n for n in nodes if n["kind"] == "turnin"))
         levels, top = self.levels(route), q.get("maxLevel") or self.cap
         need = max(game_level(pick) if pick else 0, min(prefers_for(run), levels[-1]) if self.soft else prefers_for(run))
         for n in run:
@@ -1981,9 +2136,10 @@ class QuestPlan(Epic):
         if not pick:
             i = next((i for i in range(self.reach(route, need, 0), len(route) + 1) if together(i)), len(route) + 1)
             if i > len(route):
-                return self.misfit(q, ("late", need))
+                self.misfit(q, ("late", need))
+                return None
             route[i:i] = run
-            return True
+            return i + len(run)
         load, room = self.log_load(route), self.log_room()
         inside = self.timed_inside(route, pick)
         prev, nxt = self.sides(route)
@@ -2000,23 +2156,24 @@ class QuestPlan(Epic):
                 h = self.after_node(h, n)
             places.append((walk + (plansteps.leg(self.gap, at, nxt[i], h) - plansteps.leg(self.gap, prev[i], nxt[i], h0)
                                    if nxt[i] else 0.0), i))
-        tail = (self.far_tail(route) if self.far_held else len(route)) if any(n.get("far") for n in steps) else None
+        tail = self.order_end(route) if any(n.get("far") for n in steps) else None
         if tail is not None:
             gives = [p for p in places if not self.greyed(q, levels[p[1]]) and not self.amid_far(route, p[1])]
             places = sorted(p for p in gives if p[1] >= tail) or sorted((p for p in gives if p[1] < tail), key=lambda p: -p[1])
-        over = []
+        over, clock = [], q["limit"] if self.timed(q["id"]) else None
         for _, i in places if tail is not None else sorted(places):
-            took = self.clock_s(steps, levels[i])
-            if took <= q["limit"]:
+            took = self.clock_s(steps, levels[i]) if clock else None
+            if took is None or took <= clock:
                 route[i:i] = steps
                 for n in steps if tail is not None else ():
                     if i >= tail:
                         n["away"] = self.far_held = True
                     elif self.greyed(q, levels[tail]):
                         n["early"] = q["name"]
-                return True
+                return i + len(steps)
             over.append(took)
-        return self.misfit(q, ("clock", q["limit"], min(over)) if over else self.level_stop(levels, lo, len(route), need, top))
+        self.misfit(q, ("clock", clock, min(over)) if over else self.level_stop(levels, lo, len(route), need, top))
+        return None
 
     def sides(self, route):
         prev, nxt = [self.anchor], [None] * (len(route) + 1)
@@ -2041,7 +2198,7 @@ class QuestPlan(Epic):
     def put(self, n):
         if n["kind"] == "stop":
             return False
-        return n["kind"] not in ("pickup", "objective", "turnin") or self.timed(n["quest"]) or bool(n.get("inside")) \
+        return n["kind"] not in ("pickup", "objective", "turnin") or self.bound(n) or bool(n.get("inside")) \
             or bool(n.get("hand"))
 
     def window_of(self, rest, n, hold_late=False, passing=False, prefer=True):
@@ -2187,7 +2344,7 @@ class QuestPlan(Epic):
 
     def led(self, route, k, tried, feel=False):
         n = route[k]
-        if n.get("kind") != "objective" or n.get("late") or n.get("inside") or self.timed(n["quest"]):
+        if n.get("kind") != "objective" or n.get("late") or n.get("inside") or self.bound(n):
             return None
         unit = self.unit(route, n)
         if n is not unit[0]:
@@ -2216,7 +2373,7 @@ class QuestPlan(Epic):
             if id(m) in moving:
                 continue
             if m["kind"] not in ("pickup", "objective", "turnin") or m.get("late") or m.get("inside") or m.get("maybe") \
-                    or self.timed(m["quest"]):
+                    or self.bound(m):
                 return None
             moving.add(id(m))
             todo += self.needed(rest, m, p)
@@ -2495,7 +2652,7 @@ class QuestPlan(Epic):
         out = []
         for n in route:
             if n["kind"] not in ("pickup", "turnin") or n.get("maybe") or not n.get("spot") \
-                    or (n.get("step") or {}).get("group") or self.timed(n["quest"]):
+                    or (n.get("step") or {}).get("group") or self.bound(n):
                 out.append(None)
             else:
                 out.append([n["spot"]] + [sp for sp, _ in n.get("givers") or () if sp != n["spot"]])
@@ -2526,7 +2683,7 @@ class QuestPlan(Epic):
             if kind == "stop":
                 out.append([])
                 continue
-            if kind not in ("pickup", "objective", "turnin") or self.timed(q):
+            if kind not in ("pickup", "objective", "turnin") or self.bound(n):
                 out.append([k - 1] if k else [])
                 continue
             if kind == "pickup":
@@ -2756,55 +2913,234 @@ class QuestPlan(Epic):
         return bool(sp.near)
 
     def speed_level(self, q):
-        return max(self.level, min(max(opens_at(q), self.work_hold(q)), self.speed.to - 1))
+        return self.speed.work_at(q, self.level, self.work_hold(q))
+
+    def speed_ground(self, nodes, walks, level):
+        ground = self.speed.ground
+        if ground is None or not walks:
+            return 0.0
+        own = {m for n in nodes if n["kind"] == "objective" and n.get("kills") for m in n["kills"][2] or ()}
+        return sum(2 * share * ground(a, b, level, own) for a, b, share in walks)
+
+    def local_start(self, seen, weighed, opening, underway):
+        if not self.anchor or not getattr(self.speed, "guided", True):
+            return set()
+        zone, place = start_place(self.book, self.anchor, self.side, self.to_world)
+        if place == "city":
+            return set()
+        ready, pickups, started, untouched = set(), set(), set(), set()
+        for q, it in speedplan.priced(weighed).items():
+            if it.level > self.level or q not in seen:
+                continue
+            nodes = seen[q][1]
+            close = plansteps.gap(self.anchor, nodes[0].get("spot")) <= speedplan.CLUSTER
+            if self.log.get(q) and close:
+                ready.add(q)
+            elif q in underway:
+                started.add(q)
+            elif place != "field" and zone in it.areas and speedplan.at_hand(it.xp / it.sec, self.speed.floor(self.level)):
+                if q in self.log:
+                    if any(n.get("partial") for n in nodes):
+                        started.add(q)
+                    elif not self.log[q]:
+                        untouched.add(q)
+                elif close and speedplan.met(opening[q], self.done.__contains__, self.log.__contains__):
+                    pickups.add(q)
+        return nearby_work(place, ready, pickups, started, untouched)
 
     def speed_screen(self, plan):
         planreport.report("choose")
-        sp, items, spots, owners, zone_spots, fights = self.speed, {}, [], [], {}, []
+        sp, spots, owners, zone_spots, seen, paths = self.speed, [], [], {}, {}, {}
         for qid, q in plan.items():
             nodes = self.speed_nodes(q)
-            lv = self.speed_level(q)
-            zone = (self.giver(q.get("start")) or {}).get("map") or sp.zone_of.get(qid)
-            for n in nodes:
+            path = [n.get("map") or sp.zone_of.get(qid) for n in nodes]
+            areas, work = [], []
+            for k, (n, a) in enumerate(zip(nodes, path)):
+                if a is None:
+                    continue
+                if not k or a != path[k - 1]:
+                    areas.append(a)
+                    work.append(False)
+                work[-1] = work[-1] or n["kind"] == "objective"
+            areas = areas or [sp.zone_of.get(qid)]
+            for n, a in zip(nodes, path):
                 if n.get("spot"):
                     spots.append(n["spot"])
                     owners.append(qid)
-                    zone_spots.setdefault(zone, []).append(n["spot"])
-                if n["kind"] == "objective" and n.get("kills"):
-                    fights.append((qid, n["kills"], lv))
-            parent = next((p for p in self.pre_of(q) if p in plan), None)
-            items[qid] = (quest_xp(q, lv, self.cap), sp.busy(nodes, lv), lv, parent, zone)
-        kills = {}
-        for (qid, got, lv), camp in zip(fights, speedplan.camps([(qid, got[2]) for qid, got, _ in fights])):
-            kills.setdefault(qid, []).append(sp.kills(camp, got, lv, self.kill_xp))
-        trips = speedplan.place_trips(spots, owners)
+                    zone_spots.setdefault(a, []).append(n["spot"])
+            seen[qid] = (q, nodes, areas[0], next((p for p in self.pre_of(q) if p in plan), None))
+            paths[qid] = (areas, work)
         centres = {}
         for z, ss in zone_spots.items():
             inst = max({s[0] for s in ss}, key=lambda i: sum(s[0] == i for s in ss))
             mine = [s for s in ss if s[0] == inst]
             centres[z] = (inst, sum(s[1] for s in mine) / len(mine), sum(s[2] for s in mine) / len(mine))
-        levels = {}
-        for qid, (_, _, lv, _, zone) in items.items():
-            levels[zone] = min(levels.get(zone, lv), lv)
-        weighed = {q: speedplan.Item(xp, busy + trips.get(q, 0.0) / sp.run, lv, parent, zone, kills.get(q, ()))
-                   for q, (xp, busy, lv, parent, zone) in items.items()}
+
+        opens = {qid: self.speed_level(q) for qid, (q, _, _, _) in seen.items()}
+        last = sp.last()
+
+        fights = [(qid, n["kills"], n.get("place")) for qid, (_, nodes, _, _) in seen.items() for n in nodes
+                  if n["kind"] == "objective" and n.get("kills")]
+        camp_of, got_of, place_of = {}, {}, {}
+        for (qid, got, place), camp in zip(fights, speedplan.camps([(qid, got[2]) for qid, got, _ in fights])):
+            camp_of.setdefault(qid, []).append(camp)
+            got_of.setdefault(qid, []).append(got)
+            place_of.setdefault(qid, []).append(place)
+
+        ready = [nodes[-1]["spot"] for q, nodes, _, _ in seen.values() if self.log.get(q["id"])]
+        underway = {qid for qid, (_, nodes, _, _) in seen.items()
+                    if any(n.get("underway") for n in nodes) and getattr(sp, "guided", True)}
+        shared = {qid for qid in underway if all(n.get("underway") for n in seen[qid][1][:-1])
+                  and any(plansteps.gap(p, seen[qid][1][-1]["spot"]) <= speedplan.CLUSTER for p in ready)}
+
+        def pricing(kept):
+            walks = speedplan.place_walks(spots, owners, kept)
+            for qid in shared:
+                walks.pop(qid, None)
+            trips = speedplan.place_trips(spots, owners, walks)
+
+            def price(qid, lv, bill=None):
+                q, nodes, _, _ = seen[qid]
+                xp, sec = quest_xp(q, lv, self.cap), sp.busy(nodes, lv) + trips.get(qid, 0.0) / sp.run \
+                    + self.speed_ground(nodes, walks.get(qid, ()), lv)
+                for got, place, n in zip(got_of.get(qid, ()), place_of.get(qid, ()), bill or ()):
+                    k = sp.kills(None, got, lv, self.kill_xp, place)
+                    xp, sec = xp + n * k.xp, sec + n * k.sec
+                return xp, sec
+            return price
+
+        def weigh(price, at, trips):
+            out = {}
+            for qid, (_, _, zone, parent) in seen.items():
+                xp, sec = price(qid, at.get(qid, opens[qid]))
+                out[qid] = speedplan.Item(xp, sec + trips.get(qid, 0.0), opens[qid], parent, zone,
+                                          [sp.kills(c, got, at.get(qid, opens[qid]), self.kill_xp, place)
+                                           for c, got, place in zip(camp_of.get(qid, ()), got_of.get(qid, ()),
+                                                                    place_of.get(qid, ()))],
+                                          areas=paths[qid][0], work=paths[qid][1])
+            return out
         steps = sp.steps(self.level, self.xp_now, self.xp_to_next, self.cap)
-        keep = sp.back
-        away = speedplan.home_first(weighed, centres, self.anchor, steps, sp.floor,keep)
-        gone, rounds = set(away), 0
-        while True:
-            secs = speedplan.zone_trips({z: c for z, c in centres.items() if z not in gone}, self.anchor, self.speed_leg)
-            trips_of = {z: (math.inf if z in gone else secs[z], levels.get(z, self.level)) for z in centres}
-            _, bars, out, priced = speedplan.choose(weighed, steps, sp.floor,keep, trips_of, speedplan.SCREEN_MARGIN)
-            far, rounds = {weighed[q].zone for q, why in out.items() if why[0] == "far"} - gone, rounds + 1
-            if not far or rounds >= speedplan.ZONE_ROUNDS:
+        need, keep = sp.need(self.level, self.xp_now, self.xp_to_next, self.cap), sp.back
+        needed = {qid: needs(q) for qid, (q, _, _, _) in seen.items()}
+        opening = {qid: ([], [], None) if qid in self.log else n for qid, n in needed.items()}
+
+        def tour_of(weighed, kept, price, tour=None):
+            return speedplan.Areas(weighed, centres, self.anchor, self.speed_leg, self.level, self.xp_now,
+                                   self.xp_to_next, self.cap, sp.ground, sp.rate_at, price, need, needed, self.log,
+                                   kept, sp.closing, tour=tour)
+        rounds, at = speedplan.Rounds(), {}
+        weighed = weigh(pricing(None), at, {})
+        sp.local = tour_of(weighed, set(), None, tour=[]).local(speedplan.Walked((), 0.0, (), {}, (), None))
+        local_work = self.local_start(seen, weighed, opening, underway)
+        keep = keep | local_work
+        tours = itertools.count(1)
+
+        def walk_of(tour):
+            planreport.report("tours", rounds=(next(tours), 0))
+            return tour.replay()
+        kept, bars, out, priced = speedplan.choose(weighed, steps, sp.floor, keep, None, speedplan.SCREEN_MARGIN,
+                                                   needs=opening)
+        price = pricing(kept | keep)
+        areas = tour_of(weighed, kept | keep, price)
+        walked = walk_of(areas)
+        initial = weighed
+        weights = speedweights.priorities(self, initial, areas=areas) if getattr(sp, "guided", True) else {}
+        here, before, filled, more, done = areas.here(walked), walked, None, None, None
+
+        def left_out(got):
+            return {q: got[3][q] for q in got[2] if q in got[3]}
+        for _ in range(speedplan.ZONE_ROUNDS):
+            got = speedplan.choose(weighed, steps, sp.floor, keep, None, speedplan.SCREEN_MARGIN, here, opening)
+            trial = tour_of(weighed, got[0] | keep, pricing(got[0] | keep))
+            walk = walk_of(trial)
+            if speedplan.new_visits(before, walk):
                 break
-            gone |= far
+            filled, more, done, before = got, trial, walk, walk
+            if not more.left_at_hand(done, left_out(filled)):
+                break
+            here = speedplan.joined(here, more.here(done))
+        def failing(a, w):
+            return sum(p[1] for p in a.before_next(a.poor_trips(w)))
+        drop = set()
+        for _ in range(speedplan.ZONE_ROUNDS if filled is not None else 0):
+            near = more.before_next(more.poor_trips(done))
+            zone = speedplan.failing_zone(near, more.home)
+            if not zone:
+                break
+            drop |= zone
+            got = speedplan.choose(weighed, steps, sp.floor, keep, None, speedplan.SCREEN_MARGIN, here, opening,
+                                   None, drop)
+            trial = tour_of(weighed, got[0] | keep, pricing(got[0] | keep))
+            walk = walk_of(trial)
+            if speedplan.new_visits(done, walk) or failing(trial, walk) >= sum(p[1] for p in near):
+                break
+            filled, more, done = got, trial, walk
+        fills = filled is not None and filled[0] != kept
+        rounds = speedplan.Rounds(speedplan.ZONE_ROUNDS + 1 + fills)
+        if fills:
+            rounds.add(done.clock, speedplan.signature(done, filled[0]), (*filled[1:], done, more.local(done)),
+                       not more.left_at_hand(done, left_out(filled)), failing(more, done), done.next_level,
+                       bool(done.visits), done.dull)
+        home = areas.home
+        stay = speedplan.choose(weighed, steps, sp.floor, keep, None, speedplan.SCREEN_MARGIN, lambda lv: {home},
+                                opening, None, set(centres) - {home})
+        put = tour_of(weighed, stay[0] | keep, pricing(stay[0] | keep))
+        stood = walk_of(put)
+        rounds.add(stood.clock, speedplan.signature(stood, stay[0]), (*stay[1:], stood, put.local(stood)),
+                   not put.left_at_hand(stood, left_out(stay)), failing(put, stood), stood.next_level,
+                   bool(stood.visits), stood.dull)
+        while True:
+            local = areas.local(walked)
+            if not rounds.add(walked.clock, speedplan.signature(walked, kept), (bars, out, priced, walked, local),
+                              not areas.left_at_hand(walked, left_out((kept, bars, out, priced))),
+                              failing(areas, walked), walked.next_level, bool(walked.visits), walked.dull):
+                break
+            drop = speedplan.failing_zone(areas.before_next(areas.poor_trips(walked)), areas.home)
+            at = {}
+            for v in walked.visits:
+                for q in v.took:
+                    at.setdefault(q, min(v.at, last))
+            at.update({q: min(max(lv, opens[q]), last) for q, lv in walked.seen.items()})
+            weighed = weigh(price, at, areas.trips(walked))
+            kept, bars, out, priced = speedplan.choose(weighed, steps, local, keep, areas.clock,
+                                                       speedplan.SCREEN_MARGIN, areas.here(walked), opening,
+                                                       areas.pays(walked), drop)
+            price = pricing(kept | keep)
+            areas = tour_of(weighed, kept | keep, price)
+            walked = walk_of(areas)
+        original = rounds.settle() if weights else None
+        if weights:
+            region = speedweights.region(areas, weights, self.level, sp.floor(self.level))
+            omit = set(centres) - region if region and len(steps) == 1 else set()
+            extra = speedplan.choose(initial, steps, sp.floor, keep, None, speedplan.SCREEN_MARGIN,
+                                     here=lambda lv: region if lv == self.level else set(), needs=opening,
+                                     drop=omit, priority=weights)
+            selected = extra[0] | keep
+            if not any(set(k[4][1]) == selected for k, _ in rounds.keys):
+                trial = tour_of(initial, selected, pricing(selected))
+                candidate = walk_of(trial)
+                poor = failing(trial, candidate)
+                if speedweights.worth_trying(rounds.best, candidate, poor):
+                    rounds.add(candidate.clock, speedplan.signature(candidate, selected),
+                               (*extra[1:], candidate, trial.local(candidate)),
+                               not trial.left_at_hand(candidate, left_out(extra)), poor,
+                               candidate.next_level, bool(candidate.visits), candidate.dull)
+        winner = speedweights.prefer(rounds, weights)
+        bars, out, priced, walked, sp.local = winner[2]
+        passing = [(k[2], e[2][3]) for k, e in rounds.keys if k[0] == 0 and k[2]]
+        grind = min((s for s, w in passing if not w.visits), default=None)
+        quest = min(((s, w) for s, w in passing if w.visits), key=lambda p: p[0], default=None)
+        sp.ways = {"compare": bool(local_work or (original and original[1] != winner[1]
+                                              and original[4][0] <= winner[4][0])),
+                   "grind": grind and round(grind), "quests": quest and round(quest[0]),
+                   "ids": sorted({q for v in quest[1].visits for q in v.took}) if quest else [],
+                   "kept": "quests" if walked.visits else "grind",
+                   "dull": bool(grind and grind > director_rules.PLAN["grind_most"].value)}
         sp.bars = bars
         for q, why in out.items():
-            self.verdicts[q] = (("away",) + why[1:] if weighed[q].zone in away else why, priced[q], False)
+            self.verdicts[q] = (why, priced[q], False)
         self.speed_reasons()
-        self.weighed, self.centres = priced, centres
+        self.weighed, self.centres, self.speed_walk = priced, centres, walked
         return bool(out)
 
     def speed_choice(self):
@@ -2817,23 +3153,49 @@ class QuestPlan(Epic):
         out = [q for q, v in self.verdicts.items() if v[0][0] in ("slow", "chain", "full") and q in self.weighed]
         near = speedplan.near_line(self.weighed, sp.bars, sp.floor,out)
         return {q: self.weighed[q] for q in plan if q in self.weighed}, dict(self.centres), \
-            {q["id"]: why for q, why in later}, {q: self.weighed[q] for q in near}
+            {q["id"]: why for q, why in later}, {q: self.weighed[q] for q in near}, dict(sp.bars), self.speed_walk, \
+            {q: it for q, it in self.weighed.items() if q not in plan}, getattr(sp, "ways", None)
 
     def speed_nodes(self, q):
-        out = []
+        out, near = [], None
         if q["id"] not in self.log:
             at = self.place(q.get("start"))[0]
-            out.append({"kind": "pickup", "spot": tuple(at[:3]) if at else None})
+            near = at
+            out.append({"kind": "pickup", "spot": tuple(at[:3]) if at else None,
+                        "map": (self.giver(q.get("start")) or {}).get("map")})
         if not self.log.get(q["id"]):
+            near = near or self.place(q.get("end"))[0]
             for t in q.get("targets") or ():
-                pts = [p for p in (self.to_world(*s[:3]) for s in t.get("spots") or () if len(s) >= 3) if p]
+                if self.left_out(q["id"], t):
+                    continue
+                full = t
+                t = self.outstanding(q["id"], t)
+                spots = [s for s in t.get("spots") or () if len(s) >= 3]
+                pts = [p for p in (self.to_world(*s[:3]) for s in spots) if p]
                 inst = max({p[0] for p in pts}, key=lambda i: sum(p[0] == i for p in pts)) if pts else None
                 mine = [p for p in pts if p[0] == inst]
                 spot = (inst, sum(p[1] for p in mine) / len(mine), sum(p[2] for p in mine) / len(mine)) if mine else None
-                out.append({"kind": "objective", "spot": spot, "kills": self.kills_of(t), "quest": q["id"],
-                            "objective": t.get("kind"), "get": t.get("get")})
+                maps = [s[0] for s in spots]
+                kills = self.kills_of(t)
+                named = t.get("place")
+                camp = self.objective_at(q, t, near, self.level_now(), loop=False) if kills or full is not t or named else None
+                if named and (located := speedplan.stands_at(camp)):
+                    spot = located
+                    mine = speedplan.place_of(camp) or (located,)
+                    maps = [camp.get("map") or named[0]]
+                kills = self.kills_of(t, camp) if camp else kills
+                underway = full is not t and bool(camp) and plansteps.here(camp, self.anchor)
+                if full is not t and camp:
+                    spot = self.anchor if underway else speedplan.stands_at(camp) or spot
+                out.append({"kind": "objective", "spot": spot, "kills": kills, "quest": q["id"],
+                            "partial": full is not t,
+                            "underway": underway,
+                            "objective": t.get("kind"), "get": t.get("get"), "count": t.get("count"),
+                            "place": speedplan.place_of(camp), "spots": tuple(mine) if not kills else None,
+                            "map": max(set(maps), key=maps.count) if maps else None})
         at = self.place(q.get("end"))[0]
-        out.append({"kind": "turnin", "spot": tuple(at[:3]) if at else None})
+        out.append({"kind": "turnin", "spot": tuple(at[:3]) if at else None,
+                    "map": (self.giver(q.get("end")) or {}).get("map")})
         return out
 
     def speed_items(self, route, adds=()):
@@ -2853,9 +3215,11 @@ class QuestPlan(Epic):
             lv = min(levels[ks[-1]], sp.last())
             xp = sum(quest_xp(qd, levels[k], self.cap) for k in ks if route[k]["kind"] == "turnin")
             busy = sum(sp.busy([route[k]], levels[k]) for k in ks)
-            kills = [sp.kills(camps[k], route[k]["kills"], levels[k], self.kill_xp) for k in ks if camps[k] is not None]
+            kills = [sp.kills(camps[k], route[k]["kills"], levels[k], self.kill_xp, speedplan.place_of(route[k].get("step")))
+                     for k in ks if camps[k] is not None]
             parent = next((p for p in self.pre_of(qd) if p in mine), None)
-            out[q] = speedplan.Item(xp, busy + self.walked[q], lv, parent, None, kills)
+            out[q] = speedplan.Item(xp, busy + self.walked[q], lv, parent, None, kills,
+                                    areas=speed_zones(route[k] for k in ks))
         joined = iter(camps[len(route):])
         pos = {id(n): k for k, n in enumerate(route) if n.get("spot")}
         for q, ns in extra.items():
@@ -2863,7 +3227,7 @@ class QuestPlan(Epic):
             put = list(route)
             walk, at = self.speed_put(put, q)
             lv = levels[min(at, len(route))]
-            kills = [sp.kills(next(joined), n["kills"], lv, self.kill_xp) for n in ns
+            kills = [sp.kills(next(joined), n["kills"], lv, self.kill_xp, n.get("place")) for n in ns
                      if n["kind"] == "objective" and n.get("kills")]
             legs, prev, inside = set(), -1, False
             for n in put:
@@ -2878,7 +3242,7 @@ class QuestPlan(Epic):
             self.put_at[q] = (frozenset(legs), frozenset(c.camp for c in kills))
             parent = next((p for p in self.pre_of(qd) if p in mine or p in extra), None)
             out[q] = speedplan.Item(quest_xp(qd, lv, self.cap), sp.busy(ns, lv) + walk, min(lv, sp.last()), parent, None,
-                                    kills)
+                                    kills, areas=speed_zones(ns))
         return out
 
     def speed_put(self, route, q):
@@ -2933,7 +3297,7 @@ class QuestPlan(Epic):
             if n["kind"] == "turnin" and n.get("quest") is not None:
                 xp += quest_xp(self.by_id[n["quest"]], levels[k], self.cap)
             elif n["kind"] == "objective" and kills[k]:
-                bill = sp.kills(None, kills[k], levels[k], self.kill_xp)
+                bill = sp.kills(None, kills[k], levels[k], self.kill_xp, speedplan.place_of(n.get("step")))
                 xp, sec = xp + bill.kills * bill.xp, sec + bill.kills * bill.sec
             sec += sp.busy([n], levels[k])
         walk = planunits.walk_of([n.get("spot") for n in route], self.speed_leg, self.anchor)
@@ -2945,11 +3309,13 @@ class QuestPlan(Epic):
         gap = sp.need(self.level, self.xp_now, self.xp_to_next, self.cap) - xp
         level = min(self.levels(route)[-1], sp.to - 1)
         last = next((n["spot"] for n in reversed(route) if n.get("spot")), None) or self.anchor
-        maps = [(n.get("step") or {}).get("map") for n in reversed(route)]
-        camp = sp.closing(last, maps, level, gap) if sp.closing and last else None
+        maps = grind_maps([(n.get("step") or {}).get("map") for n in reversed(route)], self.anchor)
+        if sp.closing is None:
+            return speedplan.Grind(sp.rate_at(level), 0.0, gap)
+        camp = sp.closing(last, maps, level, gap) if last else None
         if camp and camp.get("perHour"):
-            return speedplan.Grind(camp["perHour"] / 3600.0, camp["walk"], gap)
-        return speedplan.Grind(sp.rate_at(level), 0.0, gap)
+            return speedplan.Grind(camp["perHour"] / 3600.0, camp["walk"], gap, camp.get("map"))
+        return speedplan.Grind(0.0, 0.0, gap)
 
     def speed_time(self, route):
         xp, sec = self.speed_tally(route)
@@ -3005,7 +3371,7 @@ class QuestPlan(Epic):
         here = {n["quest"] for n in route if n.get("quest") is not None}
         adds = [q for q in dict.fromkeys(list(sp.near) + sorted(self.dropped)) if q not in here and q in self.by_id]
         moves, weighed, out = self.speed_moves(route, adds)
-        drops, put, legs, used, camps = {}, set(), set(), set(), set()
+        drops, put, legs, used, camps, out_all = {}, set(), set(), set(), set(), set()
         for value, kind, qs, touched, gone, held, said in moves:
             if touched & legs or gone & used or held & camps:
                 continue
@@ -3014,9 +3380,12 @@ class QuestPlan(Epic):
                 put |= qs
                 continue
             drops.update(said)
+            out_all |= gone
             if len(qs) > 1:
                 for q in qs:
                     self.mates[q] = len(qs) - 1
+        if self.speed_empties(here, out_all, put):
+            drops = {}
         for q in adds:
             if q in put:
                 continue
@@ -3043,7 +3412,7 @@ class QuestPlan(Epic):
         tried, waiting = self.order(new)
         self.round_took, sp.trials = time.monotonic() - began, sp.trials + 1
         t1, grind = self.speed_time(tried)
-        if t1 < t0:
+        if (grind.excess(), t1) < (sp.grind.excess(), t0):
             sp.grind = grind
             self.dropped = (self.dropped | set(drops)) - put
             self.speed_reasons()
@@ -3056,12 +3425,19 @@ class QuestPlan(Epic):
         self.speed_reasons()
         return True
 
+    @staticmethod
+    def speed_empties(here, drops, put):
+        return bool(here) and not put and not (set(here) - set(drops))
+
     def speed_moves(self, route, adds):
         sp = self.speed
         items = self.speed_items(route, adds)
         top = max([self.level] + [it.level for it in items.values()])
+        zones = {sp.grind.zone} - {None} if sp.grind else set()
+        stays = sp.stays() | {n["quest"] for n in route if n.get("quest") and n.get("kind") == "objective"
+                              and n["step"].get("remaining") and plansteps.here(n["step"], self.anchor)}
         kept, _, out, weighed = speedplan.choose(items, [(lv, math.inf) for lv in range(self.level, top + 1)], sp.floor,
-                                                 sp.back)
+                                                 stays, here=lambda level: zones)
         out = {q: (why, weighed[q]) for q, why in out.items()}
         here = {n["quest"] for n in route if n.get("quest") is not None}
         spotted = [k for k, n in enumerate(route) if n.get("spot")]
@@ -3076,7 +3452,9 @@ class QuestPlan(Epic):
             return value, "drop", frozenset(qs), legs, frozenset(gone), held, said
         moves = [drop(-sp.saved(why[1], why[2], why[4], True), [q], {q: (why, it)})
                  for q, (why, it) in out.items() if q in here]
-        for qs, (xp, sec, lv) in self.speed_sets(route, weighed, set(out) | sp.back).items():
+        for qs, (xp, sec, lv) in self.speed_sets(route, weighed, set(out) | stays).items():
+            if all(set(weighed[q].areas) <= zones for q in qs) and speedplan.at_hand(xp / max(sec, 1e-9), sp.floor(lv)):
+                continue
             why = ("set", xp, sec, sp.floor(lv), lv)
             moves.append(drop(-sp.saved(xp, sec, lv, True), qs,
                               {q: (why, speedplan.Item(xp, sec, lv, paid=weighed[q].paid)) for q in qs}))
@@ -3086,7 +3464,9 @@ class QuestPlan(Epic):
                 moves.append((sp.saved(weighed[q].xp, weighed[q].sec, weighed[q].level), "add", frozenset([q]), legs,
                               frozenset([q]), held, {}))
         gain = director_rules.PLAN["search_gain"].value
-        moves = sorted((m for m in moves if m[0] > gain), key=lambda m: (-m[0], m[1] != "drop", min(m[2])))
+        over = sp.grind and sp.grind.excess() > 0
+        moves = sorted((m for m in moves if m[0] > gain or (over and m[1] == "add" and weighed[min(m[2])].xp > 0)),
+                       key=lambda m: (-m[0], m[1] != "drop", min(m[2])))
         return moves, weighed, out
 
     def speed_sets(self, route, weighed, out):
@@ -3121,8 +3501,6 @@ class QuestPlan(Epic):
         zone = (self.book.zones.get(item.zone) or {}).get("name")
         if kind == "far" and zone:
             return sp.line("far", {"zone": zone, "slower": slower})
-        if kind == "away" and zone:
-            return sp.line("away", {"zone": zone})
         bar = speedplan.per_hour(sp.bar_shown(level))
         rate = speedplan.per_hour(xp / sec if sec > 0 else 0.0)
         if kind == "set":
@@ -3162,7 +3540,7 @@ class QuestPlan(Epic):
         return self.outgrew
 
     def after_timed(self, plan):
-        out = {i for i in plan if self.timed(i) and i not in self.log}
+        out = {i for i in plan if self.together(i) and i not in self.log}
         tied = {}
         for a, b in self.links:
             if a[0] != b[0]:
@@ -3184,6 +3562,8 @@ class QuestPlan(Epic):
                 t = self.target_of(q, n["step"])
                 s = t and self.objective_at(q, t, near, reckoned[k])
                 if s:
+                    if n["step"].get("remaining"):
+                        s["remaining"] = n["step"]["remaining"]
                     n["step"], n["spot"] = s, spot_of(s)
             near = n.get("spot") or near
         self.shortest_ways(route)
@@ -3451,6 +3831,8 @@ class QuestPlan(Epic):
             n["step"]["lv"] = reckoned[k]
             if kills and n["kind"] == "objective" and kills[k]:
                 n["step"]["planKills"] = kills[k][0]
+            if kills is not None and n["kind"] in ("pickup", "turnin", "objective"):
+                n["step"]["planBusy"] = round(self.speed.at_spot(n, reckoned[k], kills[k]), 1)
             n["step"].pop("suits", None)
             if n["kind"] == "objective" and n.get("min"):
                 n["step"]["suits"] = n["min"]
@@ -3613,6 +3995,14 @@ spot_of = plansteps.spot
 def said_fit(said, t):
     want = [norm_words(w) for w in (t.get("text"), t.get("name")) if w]
     return max([len(w) for w in want if w and w in said] + [len(said) for w in want if w and said in w] + [0])
+
+
+def grind_maps(maps, at):
+    return list(maps) + ([mapzones.zone_holding(*at[:3])] if at and len(at) >= 3 else [])
+
+
+def speed_zones(nodes):
+    return tuple(dict.fromkeys((n.get("step") or {}).get("map") or n.get("map") for n in nodes))
 
 
 def node_spot(n):

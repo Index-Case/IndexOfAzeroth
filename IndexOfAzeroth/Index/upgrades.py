@@ -1,4 +1,6 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import re
+
 import words
 
 
@@ -18,6 +20,7 @@ WEAPON_SKILL = {0: "Axes", 1: "Two-Handed Axes", 2: "Bows", 3: "Guns", 4: "Maces
 ARMOR_SKILL = {1: "Cloth", 2: "Leather", 3: "Mail", 4: "Plate Mail", 6: "Shield"}
 ARMOR_TOP = {1: [3, 4], 2: [3, 4], 3: [2, 3], 7: [2, 3], 4: [2], 11: [2], 5: [1], 8: [1], 9: [1]}
 BODY_ARMOR = {1, 3, 5, 20, 6, 7, 8, 9, 10}
+ONE_HANDERS = {13, 21, 22}
 SLOTS_FOR = {1: [1], 2: [2], 3: [3], 5: [5], 20: [5], 6: [6], 7: [7], 8: [8], 9: [9], 10: [10], 11: [11, 12], 12: [13, 14],
              16: [15], 13: [16, 17], 17: [16], 21: [16], 22: [17], 14: [17], 23: [17], 15: [18], 26: [18], 25: [18], 28: [18]}
 
@@ -78,6 +81,7 @@ def tag(it, u, up, cmp, small=False):
 
 
 MIN_GAIN = 0.5
+STAT_MIN = 0.001
 SLIGHT = 0.05
 CLEAR_MIN = 2
 CLEAR_OF = 0.1
@@ -98,6 +102,17 @@ PER_BUDGET = {"ap": 2, "rap": 2.5, "fap": 2.5, "sp": 1.17, "heal": 2.2, "spfire"
               "haste": 0.1, "spellhaste": 0.1, "expertise": 0.1, "dodge": 0.083, "parry": 0.05, "block": 0.2, "def": 0.83, "blockvalue": 1.5, "mp5": 0.4, "hp5": 0.33, "armor": 10,
               "resist": 0.25, "dps": 0.2, "ohdps": 0.2, "rdps": 0.2, "wdps": 0.2}
 WEAPON_DAMAGE = ("dps", "ohdps", "rdps", "wdps")
+HANDS = {"dps": "", "ohdps": "oh", "rdps": "r"}
+WEAPON_TRAITS = re.compile(r"(oh|r)?(dmg\d*|swing)")
+
+
+def weapon_stat(k):
+    return k in WEAPON_DAMAGE or bool(WEAPON_TRAITS.fullmatch(k))
+
+
+def trait_hand(k):
+    m = WEAPON_TRAITS.fullmatch(k)
+    return (m[1] or "") + "dps" if m else None
 
 
 def spec_tree(nums):
@@ -124,12 +139,12 @@ def spec_set(spec, level):
 
 
 def stat_order(w):
-    return sorted((k for k in w if k not in WEAPON_DAMAGE), key=lambda k: (-per_budget(w, k), k))
+    return sorted((k for k in w if not weapon_stat(k)), key=lambda k: (-per_budget(w, k), k))
 
 
 def placed(w, order):
     default = stat_order(w)
-    named = [k for k in dict.fromkeys(order or ()) if k in w and k not in WEAPON_DAMAGE]
+    named = [k for k in dict.fromkeys(order or ()) if k in w and not weapon_stat(k)]
     row = named + [k for k in default if k not in named]
     if row == default:
         return w, default
@@ -198,19 +213,24 @@ def per_budget(w, k):
 
 
 def best_per_budget(w):
-    return max([0] + [per_budget(w, k) for k in w if k not in WEAPON_DAMAGE])
+    return max([0] + [per_budget(w, k) for k in w if not weapon_stat(k)])
+
+
+def fought_with(w):
+    return {k for k in w if weapon_stat(k) and (w.get(k) or 0) > 0
+            and (w.get(trait_hand(k) or k) or 0) >= WEAPON_OWN}
 
 
 def chase_stats(w):
     best = best_per_budget(w)
-    chase = {k for k in w if k not in WEAPON_DAMAGE and per_budget(w, k) >= best * CHASE_OF}
-    return chase | {k for k in WEAPON_DAMAGE if (w.get(k) or 0) >= WEAPON_OWN}
+    chase = {k for k in w if not weapon_stat(k) and per_budget(w, k) >= best * CHASE_OF}
+    return chase | fought_with(w)
 
 
 def own_stats(w):
     best = best_per_budget(w)
-    own = {k for k in w if k not in WEAPON_DAMAGE and per_budget(w, k) >= best * OURS_OF}
-    return own | {k for k in WEAPON_DAMAGE if (w.get(k) or 0) >= WEAPON_OWN}
+    own = {k for k in w if not weapon_stat(k) and per_budget(w, k) >= best * OURS_OF}
+    return own | fought_with(w)
 
 
 def kin_of(weights, cls):
@@ -218,29 +238,45 @@ def kin_of(weights, cls):
     return list(classes.values()), classes.get(str(cls)) if cls else None
 
 
-def others_stats(st, w, weights, cls=None):
+class Priorities:
+
+    def __init__(self, w):
+        self.best = best_per_budget(w)
+        self.own = own_stats(w)
+        self.chased = {}
+
+    def chase(self, w):
+        key = id(w)
+        if key not in self.chased:
+            self.chased[key] = chase_stats(w)
+        return self.chased[key]
+
+
+def others_stats(st, w, weights, cls=None, priorities=None):
     classes, kin = kin_of(weights, cls)
     specs = [s for c in classes if c is not kin for s in c["specs"]]
-    best = best_per_budget(w)
+    best = priorities.best if priorities else best_per_budget(w)
+    chase = priorities.chase if priorities else chase_stats
 
     def own(k):
         return per_budget(w, k) >= best * OURS_OF or bool(PAIR.get(k) and st.get(PAIR[k]) == st[k]
                                                           and per_budget(w, PAIR[k]) >= best * OURS_OF) \
-            or (per_budget(w, k) >= best * KIN_OF and any(k in chase_stats(s["w"]) for s in (kin or {}).get("specs", ())))
-    return [k for k in st if st[k] > 0 and k not in EVERYONE and k not in WEAPON_DAMAGE and not own(k)
-            and any(k in chase_stats(s["w"]) for s in specs)]
+            or (per_budget(w, k) >= best * KIN_OF and any(k in chase(s["w"]) for s in (kin or {}).get("specs", ())))
+    return [k for k in st if st[k] > 0 and k not in EVERYONE and not weapon_stat(k) and not own(k)
+            and any(k in chase(s["w"]) for s in specs)]
 
 
-def class_weapon_budget(st, w, weights, cls=None):
+def class_weapon_budget(st, w, weights, cls=None, priorities=None):
     classes, kin = kin_of(weights, cls)
-    k = next((d for d in WEAPON_DAMAGE if (st.get(d) or 0) > 0 and d in chase_stats(w)
-              and not any(c is not kin and any(d in chase_stats(s["w"]) for s in c["specs"]) for c in classes)), None)
+    chase = priorities.chase if priorities else chase_stats
+    k = next((d for d in WEAPON_DAMAGE if (st.get(d) or 0) > 0 and d in chase(w)
+              and not any(c is not kin and any(d in chase(s["w"]) for s in c["specs"]) for c in classes)), None)
     return st[k] / PER_BUDGET[k] if k else 0
 
 
 def budget_of(st, keys):
     return add_up(st[k] / PER_BUDGET.get(k, 1) for k in keys
-                  if st[k] > 0 and k != "armor" and k not in WEAPON_DAMAGE and not (k.startswith("spell") and PAIR.get(k) and st.get(PAIR[k]) == st[k]))
+                  if st[k] > 0 and k != "armor" and not weapon_stat(k) and not (k.startswith("spell") and PAIR.get(k) and st.get(PAIR[k]) == st[k]))
 
 
 def compare_gear(item, worn, w, weights, cls=None):
@@ -248,27 +284,31 @@ def compare_gear(item, worn, w, weights, cls=None):
     for k in dict.fromkeys([*a, *b]):
         d = (a.get(k) or 0) - (b.get(k) or 0)
         v = (w.get(k) or 0) * d
-        if v > 0.001:
+        if v > STAT_MIN:
             gains.append((k, d, v))
-        elif v < -0.001:
+        elif v < -STAT_MIN:
             losses.append((k, d, -v))
     gain, loss = add_up(g[2] for g in gains), add_up(x[2] for x in losses)
-    net = gain - loss
     chase, own = chase_stats(w), own_stats(w)
     chased = add_up(g[2] for g in gains if g[0] in chase)
     owned = add_up(g[2] for g in gains if g[0] in own) - add_up(x[2] for x in losses if x[0] in own)
-    others = others_stats(a, w, weights, cls)
-    others_share = budget_of(a, others) / ((budget_of(a, list(a)) + class_weapon_budget(a, w, weights, cls)) or 1)
+    holder = max((g for g in gains if g[0] not in own), key=lambda g: g[2], default=(None,))[0]
+    return grade(a, b, w, weights, cls, gain, loss, chased, owned, holder)
+
+
+def grade(a, b, w, weights, cls, gain, loss, chased, owned, holder, priorities=None):
+    net = gain - loss
+    others = others_stats(a, w, weights, cls, priorities)
+    weapon = class_weapon_budget(a, w, weights, cls, priorities)
+    others_share = budget_of(a, others) / ((budget_of(a, list(a)) + weapon) or 1)
     base = max(0, gear_score(b, w))
     real = max(MIN_GAIN, base * SLIGHT)
     kind = why = None
     if net >= real and owned >= 0:
-        rest = sorted((g for g in gains if g[0] not in own), key=lambda g: -g[2])
-        holder = rest[0][0] if rest else None
         if others_share >= OTHERS_SHARE:
             kind, why = "debatable", "others"
         elif owned < real:
-            kind, why = "debatable", "holder" if holder in WEAPON_DAMAGE else "barely"
+            kind, why = "debatable", "holder" if holder and weapon_stat(holder) else "barely"
         elif owned >= max(CLEAR_MIN, base * CLEAR_OF) and chased >= gain * CHASE_SHARE and loss <= gain * CLEAR_LOSS:
             kind = "clear"
         else:
@@ -279,7 +319,8 @@ def compare_gear(item, worn, w, weights, cls=None):
 def damage_as(st, key):
     if not (st or {}).get("dps") or st.get(key):
         return st
-    return {**{k: v for k, v in st.items() if k != "dps"}, key: st["dps"]}
+    hand = HANDS[key]
+    return {(hand + k if k == "dps" or WEAPON_TRAITS.fullmatch(k) else k): v for k, v in st.items()}
 
 
 def as_ranged(st):
@@ -300,14 +341,52 @@ def worn_in(worn, slot):
     return {**it, "st": in_slot(it.get("st"), slot)} if isinstance(it, dict) else it
 
 
-def replaced(inv, worn, w):
+def hands_given_up(main, off):
+    moved = in_slot(main, 17)
+    out = {}
+    for k in dict.fromkeys([*main, *off, *moved]):
+        v = (main.get(k) or 0) + (off.get(k) or 0) - (moved.get(k) or 0)
+        if v:
+            out[k] = v
+    return out
+
+
+def replaced(inv, worn, w, st=None):
+    ways = placements(inv, worn, w, st)
+    if ways is None:
+        return False, None, None
+    slot, against = ways[0]
+    return True, against, slot
+
+
+def placements(inv, worn, w, st=None):
     off = worn_in(worn, 17)
-    slots = [16] if inv == 13 and not (isinstance(off, dict) and (off.get("st") or {}).get("ohdps")) else SLOTS_FOR.get(inv) or []
+    dual = inv == 13 and isinstance(off, dict) and bool((off.get("st") or {}).get("ohdps"))
+    slots = [16] if inv == 13 and not dual else SLOTS_FOR.get(inv) or []
     have = [(s, worn_in(worn, s)) for s in slots]
     if not have or any(it is UNKNOWN for _, it in have):
-        return False, None, None
-    slot, against = sorted(have, key=lambda p: gear_score(p[1]["st"], w) if p[1] else float("-inf"))[0]
-    return True, against, slot
+        return None
+    main = have[0][1] if dual else None
+    if isinstance(main, dict) and main.get("inv") == 13:
+        have.insert(1, (16, {**main, "st": hands_given_up(main.get("st") or {}, off.get("st") or {}), "moves": True}))
+
+    def gain(p):
+        slot, against = p
+        if not against:
+            return float("inf")
+        return gear_score(in_slot(st, slot), w) - gear_score(against["st"], w)
+    return sorted(have, key=lambda p: -gain(p))
+
+
+def also_in(inv, worn, w, weights, cls, st):
+    ways = placements(inv, worn, w, st) if inv == 13 else None
+    if not ways:
+        return None
+    first = ways[0][0]
+    for slot, against in ways[1:]:
+        if slot != first and compare_gear(in_slot(st, slot), against and against.get("st"), w, weights, cls)["kind"]:
+            return slot
+    return None
 
 
 PICK_ORDER = {"clear": 0, "weak": 1, "debatable": 2}
@@ -354,9 +433,13 @@ def reward_picks(choices, me, worn_ids, want=None):
 def verdict(it, me):
     u = usability_for(it, me["cls"], me["level"], me["nums"])
     usable = u["use"] in ("yes", "train")
-    known, against, slot = replaced(it.get("inv"), me["worn"], me["w"]) if usable else (False, None, None)
+    known, against, slot = replaced(it.get("inv"), me["worn"], me["w"], it.get("st")) if usable else (False, None, None)
     st = in_slot(it.get("st"), slot)
     cmp = compare_gear(st, against and against.get("st"), me["w"], me["weights"], me["cls"]) \
         if usable and st is not None and known and me.get("weights") else None
-    up = usable and (bool(cmp["kind"]) if cmp else is_upgrade(it, me.get("gear")))
+    return rated(it, u, cmp, slot, me.get("gear"))
+
+
+def rated(it, u, cmp, slot, gear):
+    up = u["use"] in ("yes", "train") and (bool(cmp["kind"]) if cmp else is_upgrade(it, gear))
     return {"u": u, "cmp": cmp, "up": up, "tag": tag(it, u, up, cmp), "slot": slot}

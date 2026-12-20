@@ -402,7 +402,7 @@ function ns.Pager(spec)
     if not pages then return nil end
     sent = sent + 1
     local page, all = pages[sent], #pages
-    if sent >= all then pages = nil end
+    if sent >= all then pages, built = nil, GetTime() end
     local w = ns.NewWriter()
     w:u8(spec.type); w:u8(gen); w:u8(sent); w:u8(all)
     spec.writeHead(w, page)

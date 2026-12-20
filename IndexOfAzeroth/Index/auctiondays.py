@@ -2,7 +2,6 @@
 import bisect
 import collections
 import gzip
-import heapq
 import json
 import math
 import os
@@ -64,12 +63,14 @@ W_SALE = 0.9
 W_CANCEL = 0.2
 W_ALONE = 0.5
 W_RELIST = 0.05
+W_RETURNED = 0.0
 WALL_NEAR = 1.05
 
 R_SCAN, R_PRICE, R_NOISE, R_KEPT, R_LOW, R_P10, R_P50, R_P90, R_UNITS, R_AUCTIONS, R_BAIT, R_FRONT, R_SURVIVE, R_SALES, \
     R_WALL = range(15)
 S_HOURS, S_GONE, S_UNITS, S_EXPIRED, S_SOLD, S_CANCELLED, S_FRONT, S_NEW, S_UNDER, S_PRICES, S_LISTED = range(11)
-SALES_MARK = 6
+SALES_MARK = 8
+PRICES_MARK = 7
 PLACE_DIGITS = 2
 
 DAILY = "daily-"
@@ -205,7 +206,59 @@ def same_seller(a, b):
     return a == b or not a or not b
 
 
-def pair_item(was, now, ta, tb, longest):
+def pair_up(olds, news, tb, longest):
+    if not olds or not news:
+        return [], list(olds)
+    rights = collections.defaultdict(list)
+    for n in news:
+        rights[(n[L_EARLIEST], n[L_LATEST], n[L_SELLER])].append(n)
+    lefts = collections.defaultdict(list)
+    for o in olds:
+        lefts[(o[L_EARLIEST], o[L_LATEST], o[L_SELLER], expiry_share(o, tb, longest))].append(o)
+    rk = list(rights)
+    order = sorted(lefts, key=lambda c: (c[3], -c[1], -c[0]))
+    meets = {c: [j for j, r in enumerate(rk) if c[0] <= r[1] and c[1] >= r[0] and same_seller(c[2], r[2])] for c in order}
+    room = [len(rights[r]) for r in rk]
+    flow = collections.defaultdict(int)
+
+    def augment(c, seen):
+        for j in meets[c]:
+            if j in seen:
+                continue
+            seen.add(j)
+            if room[j]:
+                room[j] -= 1
+                flow[(c, j)] += 1
+                return j
+            for d in order:
+                if flow[(d, j)] and augment(d, seen) is not None:
+                    flow[(d, j)] -= 1
+                    flow[(c, j)] += 1
+                    return j
+        return None
+    for c in order:
+        for _ in range(len(lefts[c])):
+            if augment(c, set()) is None:
+                break
+    pairs, left = [], []
+    for c in order:
+        waiting = list(lefts[c])
+        for j in range(len(rk)):
+            for _ in range(flow[(c, j)]):
+                pairs.append((waiting.pop(), rights[rk[j]].pop()))
+        left.extend(waiting)
+    return pairs, left
+
+
+def relisted(f, g, kind):
+    if f[L_COUNT] != g[L_COUNT] or f[L_BUY] > g[L_BUY]:
+        return False
+    if f[L_BUY] < g[L_BUY]:
+        return same_seller(f[L_SELLER], g[L_SELLER])
+    return kind == "single" or bool(f[L_SELLER] and f[L_SELLER] == g[L_SELLER])
+
+
+def pair_item(was, now, ta, tb, longest, kind):
     gap = tb - ta
     by_key = collections.defaultdict(list)
     for o in was:
@@ -215,33 +268,20 @@ def pair_item(was, now, ta, tb, longest):
         news[(n[L_COUNT], n[L_BUY])].append(n)
     fresh, kept, gone, seen = [], [], [], 0
     for key in by_key.keys() | news.keys():
-        olds = sorted(by_key.get(key, ()), key=lambda o: o[L_EARLIEST])
-        ready, i = [], 0
-        alone = len(olds) == 1 and len(news.get(key, ())) == 1
-        for n in sorted(news.get(key, ()), key=lambda n: n[L_LATEST]):
-            while i < len(olds) and olds[i][L_EARLIEST] <= n[L_LATEST]:
-                heapq.heappush(ready, (-olds[i][L_LATEST], i))
-                i += 1
-            aside, got = [], None
-            while ready and -ready[0][0] >= n[L_EARLIEST]:
-                top = heapq.heappop(ready)
-                if same_seller(olds[top[1]][L_SELLER], n[L_SELLER]):
-                    got = olds[top[1]]
-                    break
-                aside.append(top)
-            for top in aside:
-                heapq.heappush(ready, top)
-            if got is None:
-                fresh.append(n)
-                continue
+        olds, nows = by_key.get(key, []), news.get(key, [])
+        alone = len(olds) == 1 and len(nows) == 1
+        pairs, left = pair_up(olds, nows, tb, longest)
+        paired = set()
+        for got, n in pairs:
+            paired.add(id(n))
             kept.append(got)
             n[L_EARLIEST], n[L_LATEST] = max(n[L_EARLIEST], got[L_EARLIEST]), min(n[L_LATEST], got[L_LATEST])
             if alone and got[L_EARLIEST] > tb:
                 n[L_SINCE] = got[L_SINCE]
                 seen = max(seen, n[L_EARLIEST] - n[L_SINCE])
             n[L_SELLER] = n[L_SELLER] or got[L_SELLER]
-        gone.extend(olds[j] for _, j in ready)
-        gone.extend(olds[i:])
+        fresh.extend(n for n in nows if id(n) not in paired)
+        gone.extend(left)
     front = {id(o) for o in sorted(was, key=lambda o: o[L_BUY] / o[L_COUNT])[:FRONT]}
     sold = expired = cancelled = front_sold = 0.0
     units = n_gone = 0
@@ -253,7 +293,7 @@ def pair_item(was, now, ta, tb, longest):
         s = count * ((1 - p_exp) * w + (p_exp if o[L_BID] else 0))
         sold += s
         if s > 0:
-            placed[round(o[L_BUY] / o[L_COUNT] / ref, PLACE_DIGITS)] += s
+            placed[round(o[L_BUY] / o[L_COUNT], PLACE_DIGITS)] += s
         expired += 0 if o[L_BID] else count * p_exp
         cancelled += count * (1 - p_exp) * (1 - w)
         units += count
@@ -286,17 +326,19 @@ def pair_item(was, now, ta, tb, longest):
     again_of = collections.defaultdict(list)
     for f in sorted(fresh, key=lambda f: f[L_BUY]):
         again_of[f[L_COUNT]].append(f)
+    back = {}
+    for at_price in (True, False):
+        for g in sorted(whole, key=lambda g: -g[L_BUY] / g[L_COUNT]):
+            same = again_of.get(g[L_COUNT], [])
+            at = None if id(g) in back else \
+                next((i for i, f in enumerate(same) if (f[L_BUY] == g[L_BUY]) == at_price and relisted(f, g, kind)), None)
+            if at is not None:
+                same.pop(at)
+                back[id(g)] = W_RETURNED if at_price else W_RELIST
     for g in sorted(whole, key=lambda g: -g[L_BUY] / g[L_COUNT]):
-        unit, same, at = g[L_BUY] / g[L_COUNT], again_of.get(g[L_COUNT], []), None
-        for i, f in enumerate(same):
-            if f[L_BUY] >= g[L_BUY]:
-                break
-            if same_seller(f[L_SELLER], g[L_SELLER]):
-                at = i
-                break
-        if at is not None:
-            same.pop(at)
-            w = W_RELIST
+        unit = g[L_BUY] / g[L_COUNT]
+        if id(g) in back:
+            w = back[id(g)]
         elif not there:
             w = W_ALONE
         else:
@@ -312,14 +354,17 @@ def pair_item(was, now, ta, tb, longest):
     return out, seen
 
 
-def reckon_pair(carried, rows, ta, tb, bands, longest, one_based, pooled=frozenset(), cut=frozenset()):
+def reckon_pair(carried, rows, ta, tb, bands, longest, one_based, pooled=frozenset(), cut=frozenset(), classes=None):
+    if classes is None:
+        import gamedata
+        classes = gamedata.item_classes()
     now = listed(rows, tb, bands, one_based, pooled)
     sales, longest = {}, max(longest, bands[-1])
     seen = longest
     for key, was in carried.items():
         if int(key.split(":")[0]) in cut:
             continue
-        part, most = pair_item(was, now.get(key, []), ta, tb, longest)
+        part, most = pair_item(was, now.get(key, []), ta, tb, longest, kind_of(key, classes))
         sales[key] = part
         seen = max(seen, most)
     return sales, now, seen
@@ -621,8 +666,16 @@ def volatility(points):
 
 
 def is_reset(r, z):
+    return front_gone(r) and jumped(z)
+
+
+def front_gone(r):
     s = r[R_SURVIVE]
-    return bool(s and s[0] >= 2 and not s[1] and (z or 0) > RESET_Z)
+    return bool(s and s[0] >= 2 and not s[1])
+
+
+def jumped(z):
+    return (z or 0) > RESET_Z
 
 
 def sales_of(r):
@@ -698,9 +751,20 @@ def read_day(path, pool=None):
             if line:
                 k, v = line.split("\t", 1)
                 lines[k] = json.loads(v)
-        return head, repooled(head, lines, pool)
+        return head, repooled(head, kept_sales(head, lines), pool)
     except (OSError, ValueError, EOFError):
         return None, {}
+
+
+def kept_sales(head, lines):
+    if (head or {}).get("sales", 0) >= PRICES_MARK:
+        return lines
+    for v in lines.values():
+        for r in v.get("o") or ():
+            s = sales_of(r)
+            if s and len(s) > S_PRICES:
+                s[S_PRICES] = None
+    return lines
 
 
 def repooled(head, lines, pool):
@@ -749,7 +813,7 @@ def read_item(path, key, pool=None):
         head = json.loads(raw[:end])
     except ValueError:
         return None, None
-    return head, repooled(head, item_lines(raw, end, kept_keys(key, pool)), pool).get(key)
+    return head, repooled(head, kept_sales(head, item_lines(raw, end, kept_keys(key, pool))), pool).get(key)
 
 
 def load_model(folder):
@@ -942,114 +1006,116 @@ def summarise(house, builds=None, stop=None, now=time.time, quick=False):
         if auctionmarket.due(house, files):
             auctionmarket.market(house, model, files, breaks)
         return {"days": 0, "scans": 0, "seconds": time.time() - began}
-    read = 0
-    first = days[0][0]
-    before = sorted(d for d in files if d < first)
-    fronts, front_t = {}, None
-    prev, longest = None, None
-    prev_keys = False
-    for day in reversed(before):
-        head, lines = read_day(files[day], house.pool)
-        whole_at = [i for i, s in enumerate((head or {}).get("scans") or ()) if not s.get("short")]
-        if whole_at:
-            last_i = whole_at[-1]
-            last = head["scans"][last_i]
-            front_t = last["t"]
-            fronts = {k: r[R_FRONT] for k, v in lines.items() for r in v.get("o", ()) if r[R_SCAN] == last_i and r[R_FRONT]}
-            prev, longest = (last["id"], front_t), head.get("longest")
-            prev_keys = bool(last.get("keys"))
-            break
-    carried = None
-    import gamedata
-    stacks = gamedata.item_classes()[3]
-    for day, metas in days:
-        had = day in files
-        head, lines = read_day(files[day], house.pool) if had else (None, {})
-        if had and not head:
-            bad = files[day] + ".bad"
-            try:
-                os.replace(files[day], bad)
-            except OSError:
-                log_error(f"the auction house day {day} of {house.key} can't be read and can't be set aside: the pass "
-                          f"stopped before it wrote anything")
-                return {"days": 0, "scans": read, "seconds": time.time() - began, "failed": True}
-            log_error(f"the auction house day {day} of {house.key} can't be read: set aside as {os.path.basename(bad)} "
-                      f"and read again from its scans")
-            had, head, lines = False, None, {}
-        redo = bool(head) and (head.get("sales") != SALES_MARK or any("bands" not in s for s in head["scans"]))
-        kept = {s["id"]: i for i, s in enumerate((head or {}).get("scans", []))}
-        scans = [dict(s) for s in (head or {}).get("scans", [])]
-        obs = {k: list(v.get("o", ())) for k, v in lines.items() if v.get("o")}
-        fresh = False
-        for m in sorted(metas, key=lambda m: m["started"]):
-            if stop and stop():
-                return {"days": 0, "scans": read, "seconds": time.time() - began, "stopped": True}
-            i = kept.get(m["id"])
-            short = is_short(m)
-            if i is not None and not redo and scans[i].get("before") == (prev[0] if prev else None) and \
-                    bool(scans[i].get("short")) == short:
-                if not short:
-                    fronts = {k: r[R_FRONT] for k, v in obs.items() for r in v if r[R_SCAN] == i and r[R_FRONT]}
-                    front_t, prev, carried = m["started"], (m["id"], m["started"]), None
-                    prev_keys = bool(scans[i].get("keys"))
-                    longest = scans[i].get("longest") or longest
-                continue
-            got_file = scan_rows(house, m["id"])
-            if got_file is None:
-                log_error(f"the auction house scan {m['id']} of {house.key} can't be read: its line says so, and its "
-                          f"auctions are in none of the prices or the sales")
-                keep_line(scans, kept, obs, i, {"id": m["id"], "t": m["started"], "by": m.get("by"),
-                                                "byFrom": m.get("byFrom"), "auctions": m.get("auctions"),
-                                                "before": prev[0] if prev else None, "bids": 0, "over": 0,
-                                                "bands": list(BAND_LEAST), "lost": True}, {})
-                fresh = True
-                continue
-            rows, bands = got_file
-            sales = None
-            keys_now, suffixed = bool(m.get("keys")), house.pool[0]
-            pooled = pooled_in(keys_now, suffixed)
-            if short:
-                got = readings(rows, None, None, None, pooled)
-            else:
-                cut = pair_cut(prev_keys if prev else keys_now, keys_now, suffixed, {a[0] for a in rows if a[5] & AUCTION_NOKEY})
-                if prev and carried is None:
-                    carried, kept_longest = carried_before(house, prev)
-                    longest = max(longest or 0, kept_longest or 0) or None
-                if prev and carried is not None:
-                    sales, carried, longest = reckon_pair(carried, rows, prev[1], m["started"], bands, longest or 0,
-                                                          one_based(rows), pooled, cut)
+    with workers.uncollected():
+        read = 0
+        first = days[0][0]
+        before = sorted(d for d in files if d < first)
+        fronts, front_t = {}, None
+        prev, longest = None, None
+        prev_keys = False
+        for day in reversed(before):
+            head, lines = read_day(files[day], house.pool)
+            whole_at = [i for i, s in enumerate((head or {}).get("scans") or ()) if not s.get("short")]
+            if whole_at:
+                last_i = whole_at[-1]
+                last = head["scans"][last_i]
+                front_t = last["t"]
+                fronts = {k: r[R_FRONT] for k, v in lines.items() for r in v.get("o", ()) if r[R_SCAN] == last_i and r[R_FRONT]}
+                prev, longest = (last["id"], front_t), head.get("longest")
+                prev_keys = bool(last.get("keys"))
+                break
+        carried = None
+        import gamedata
+        classes = gamedata.item_classes()
+        stacks = classes[3]
+        for day, metas in days:
+            had = day in files
+            head, lines = read_day(files[day], house.pool) if had else (None, {})
+            if had and not head:
+                bad = files[day] + ".bad"
+                try:
+                    os.replace(files[day], bad)
+                except OSError:
+                    log_error(f"the auction house day {day} of {house.key} can't be read and can't be set aside: the pass "
+                              f"stopped before it wrote anything")
+                    return {"days": 0, "scans": read, "seconds": time.time() - began, "failed": True}
+                log_error(f"the auction house day {day} of {house.key} can't be read: set aside as {os.path.basename(bad)} "
+                          f"and read again from its scans")
+                had, head, lines = False, None, {}
+            redo = bool(head) and (head.get("sales") != SALES_MARK or any("bands" not in s for s in head["scans"]))
+            kept = {s["id"]: i for i, s in enumerate((head or {}).get("scans", []))}
+            scans = [dict(s) for s in (head or {}).get("scans", [])]
+            obs = {k: list(v.get("o", ())) for k, v in lines.items() if v.get("o")}
+            fresh = False
+            for m in sorted(metas, key=lambda m: m["started"]):
+                if stop and stop():
+                    return {"days": 0, "scans": read, "seconds": time.time() - began, "stopped": True}
+                i = kept.get(m["id"])
+                short = is_short(m)
+                if i is not None and not redo and scans[i].get("before") == (prev[0] if prev else None) and \
+                        bool(scans[i].get("short")) == short:
+                    if not short:
+                        fronts = {k: r[R_FRONT] for k, v in obs.items() for r in v if r[R_SCAN] == i and r[R_FRONT]}
+                        front_t, prev, carried = m["started"], (m["id"], m["started"]), None
+                        prev_keys = bool(scans[i].get("keys"))
+                        longest = scans[i].get("longest") or longest
+                    continue
+                got_file = scan_rows(house, m["id"])
+                if got_file is None:
+                    log_error(f"the auction house scan {m['id']} of {house.key} can't be read: its line says so, and its "
+                              f"auctions are in none of the prices or the sales")
+                    keep_line(scans, kept, obs, i, {"id": m["id"], "t": m["started"], "by": m.get("by"),
+                                                    "byFrom": m.get("byFrom"), "auctions": m.get("auctions"),
+                                                    "before": prev[0] if prev else None, "bids": 0, "over": 0,
+                                                    "bands": list(BAND_LEAST), "lost": True}, {})
+                    fresh = True
+                    continue
+                rows, bands = got_file
+                sales = None
+                keys_now, suffixed = bool(m.get("keys")), house.pool[0]
+                pooled = pooled_in(keys_now, suffixed)
+                if short:
+                    got = readings(rows, None, None, None, pooled)
                 else:
-                    carried = listed(rows, m["started"], bands, one_based(rows), pooled)
-                fronts = {k: f for k, f in fronts.items() if int(k.split(":")[0]) not in cut}
-                got = readings(rows, fronts, (m["started"] - front_t) / HOUR if front_t else None, sales, pooled)
-            bids = sum(1 for a in rows if a[5] & (AUCTION_MIN_BID | AUCTION_BID))
-            over = sum(1 for a in rows if a[2] > (stacks.get(str(a[0])) or a[2]))
-            del rows
-            line = {"id": m["id"], "t": m["started"], "by": m.get("by"), "byFrom": m.get("byFrom"),
-                    "auctions": m.get("auctions"), "before": prev[0] if prev else None, "bids": bids, "over": over,
-                    "bands": bands, "longest": longest, **({"keys": True} if keys_now else {}),
-                    **({"short": True} if short else {})}
-            keep_line(scans, kept, obs, i, line, got)
-            if not short:
-                prev_keys = keys_now
-                fronts = {k: r[R_FRONT] for k, r in got.items() if r[R_FRONT]}
-                front_t, prev = m["started"], (m["id"], m["started"])
-            read += 1
-            fresh = True
-        if fresh or not head or redo:
-            order = sorted(range(len(scans)), key=lambda i: scans[i]["t"])
-            renum = {old: new for new, old in enumerate(order)}
-            scans = [scans[i] for i in order]
-            for rows in obs.values():
-                for r in rows:
-                    r[R_SCAN] = renum[r[R_SCAN]]
-                rows.sort(key=lambda r: r[R_SCAN])
-            write_day(folder, day, {"day": day, "house": house.key, "scans": scans, "states": False,
-                                    "sales": SALES_MARK, "longest": longest},
-                      {k: {"o": v} for k, v in obs.items()})
-            files[day] = day_path(folder, day)
-            if carried is not None and house.keep:
-                write_open(folder, prev, carried, longest)
+                    cut = pair_cut(prev_keys if prev else keys_now, keys_now, suffixed, {a[0] for a in rows if a[5] & AUCTION_NOKEY})
+                    if prev and carried is None:
+                        carried, kept_longest = carried_before(house, prev)
+                        longest = max(longest or 0, kept_longest or 0) or None
+                    if prev and carried is not None:
+                        sales, carried, longest = reckon_pair(carried, rows, prev[1], m["started"], bands, longest or 0,
+                                                              one_based(rows), pooled, cut, classes)
+                    else:
+                        carried = listed(rows, m["started"], bands, one_based(rows), pooled)
+                    fronts = {k: f for k, f in fronts.items() if int(k.split(":")[0]) not in cut}
+                    got = readings(rows, fronts, (m["started"] - front_t) / HOUR if front_t else None, sales, pooled)
+                bids = sum(1 for a in rows if a[5] & (AUCTION_MIN_BID | AUCTION_BID))
+                over = sum(1 for a in rows if a[2] > (stacks.get(str(a[0])) or a[2]))
+                del rows
+                line = {"id": m["id"], "t": m["started"], "by": m.get("by"), "byFrom": m.get("byFrom"),
+                        "auctions": m.get("auctions"), "before": prev[0] if prev else None, "bids": bids, "over": over,
+                        "bands": bands, "longest": longest, **({"keys": True} if keys_now else {}),
+                        **({"short": True} if short else {})}
+                keep_line(scans, kept, obs, i, line, got)
+                if not short:
+                    prev_keys = keys_now
+                    fronts = {k: r[R_FRONT] for k, r in got.items() if r[R_FRONT]}
+                    front_t, prev = m["started"], (m["id"], m["started"])
+                read += 1
+                fresh = True
+            if fresh or not head or redo:
+                order = sorted(range(len(scans)), key=lambda i: scans[i]["t"])
+                renum = {old: new for new, old in enumerate(order)}
+                scans = [scans[i] for i in order]
+                for rows in obs.values():
+                    for r in rows:
+                        r[R_SCAN] = renum[r[R_SCAN]]
+                    rows.sort(key=lambda r: r[R_SCAN])
+                write_day(folder, day, {"day": day, "house": house.key, "scans": scans, "states": False,
+                                        "sales": SALES_MARK, "longest": longest},
+                          {k: {"o": v} for k, v in obs.items()})
+                files[day] = day_path(folder, day)
+                if carried is not None and house.keep:
+                    write_open(folder, prev, carried, longest)
     worked = [day for day, _ in days]
     if quick:
         model = load_model(folder)
@@ -1080,6 +1146,7 @@ def settle(house, worked, builds=None, now=time.time):
     return {"days": len(worked), "seconds": time.time() - began}
 
 
+@workers.uncollected()
 def chain(house, files, worked, model, breaks, stop=None):
     first = worked[0] if worked else None
     before = sorted(d for d in files if first and d < first)
@@ -1128,6 +1195,7 @@ def fit_series(series, scored=None, gaps=(), now=None):
             "calib": calibrate(series, pooled, own, scored, gaps, now)}
 
 
+@workers.uncollected()
 def fit_model(house, files, breaks, now):
     since = day_of(now - FIT_DAYS * DAY)
     series, survive, bands, longest = collections.defaultdict(list), [], BAND_LEAST, None
@@ -1149,7 +1217,7 @@ def fit_model(house, files, breaks, now):
         b = breaks.get(k.split(":")[0], ())
         series[k] = [(t, y, r, breaks_between(b, pts[i - 1][0], t) if i else 0) for i, (t, y, r) in enumerate(pts)]
     import backtest
-    scored = ((backtest.load(house.folder) or {}).get("scored") or {}).get("price")
+    scored = backtest.scored(house.folder).get("price")
     model = {**fit_series(series, scored, gap_edges(bands, longest), now), "survive": {"house": fit_survival(survive)},
              "breaks": breaks, "made": now,
              "mark": MODEL_MARK}

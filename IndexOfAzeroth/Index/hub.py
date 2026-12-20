@@ -8,6 +8,7 @@ from layers import WorldLayers, guide_cut, lay_gathered, service_names
 from indoors import Indoors
 from characters import Characters, realm_type
 import nav
+import notices
 from routes import Routes
 from respawns import Respawns
 from dangerous import Dangerous
@@ -20,6 +21,7 @@ import moblevels
 import races
 from firespots import Firespots
 from statorder import StatOrders
+import upgradefinds
 from auction import Auctions, house_key, house_listed
 import pricesclient
 import groupclient
@@ -64,6 +66,7 @@ import gamedata
 import trackdots
 import game
 import storedonly
+import workers
 from xppace import XPPace
 
 
@@ -114,6 +117,7 @@ class Hub:
         self.levelreports.build = lambda key, rep: level_unlocks(self, key, rep)
         self.talentranks = TalentRanks()
         self.statorder = StatOrders()
+        self.upgradefinds = upgradefinds.Kept()
         self.ledger = Ledger(resolve=self.characters.resolve)
         self.dayrecord = DayRecord(logs_dir=logs_or_none, open_map=open_world_map, world=mapzones.world_pos,
                                    chars=self.characters.records)
@@ -314,7 +318,8 @@ def move_character(hub, old, new):
         return False
     moved = {"levels": hub.levelreports.move(old, new), "days": hub.dayrecord.move(old, new),
              "stars": hub.dungeons.move(old, new), "fires": hub.firespots.move(old, new), "pace": hub.world.pace.move(old, new),
-             "money": hub.ledger.move(old, new), "statorder": hub.statorder.move(old, new)}
+             "money": hub.ledger.move(old, new), "statorder": hub.statorder.move(old, new),
+             "finds": hub.upgradefinds.move(old, new)}
     if moved["stars"] and getattr(hub, "shared", None):
         start_thread("stars", share_stars, (hub,))
     return any(moved.values())
@@ -473,6 +478,7 @@ def reload_data(hub):
     except OSError:
         log_error("writing the watch list into Shared.lua")
     share_nodes(hub)
+    workers.freeze_alive()
 
 
 _sharing_nodes = threading.Lock()
@@ -578,4 +584,5 @@ def share_watch(hub):
     wrote = hub.shared.set_towns(hearth.towns((getattr(routes, "data", None) or {}).get("inns", ()))) or wrote
     wrote = hub.shared.set_roles(upgrades.tree_roles(stat_weights())) or wrote
     wrote = hub.shared.set_rock(UNDER_ROCK) or wrote
+    wrote = notices.write(hub) or wrote
     return hub.shared.set_places(stepplaces.load_compass_places(hub)) or wrote

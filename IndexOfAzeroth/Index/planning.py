@@ -30,6 +30,8 @@ import carried
 import characters
 import director_rules
 import game
+import sailings
+import travelrisk
 import legcost
 import nav
 import routes
@@ -57,6 +59,7 @@ import members
 import groupplan
 import speedplan
 import stretches
+import grindbar
 from words import say
 import ticks
 import storewriter
@@ -87,11 +90,15 @@ _CARRIED_BY = carried
 
 AHEAD = "ahead"
 
+
+def ahead_pool(slot):
+    return AHEAD if not slot else f"{AHEAD} {slot + 1}"
+
 ASKED_QUIET = 5.0
 
 _asked_lock = threading.Lock()
 
-_asked = {"now": 0, "last": -math.inf}
+_asked = {"now": 0, "last": -math.inf, "what": "", "ended": 0}
 
 
 class AheadOff(BaseException):
@@ -100,41 +107,104 @@ class AheadOff(BaseException):
 
 def path_find(hub):
     lane = _walks_ahead.get()
-    return hub.paths.find if lane is None else lane.find
+    find = hub.paths.find if lane is None else lane.find
+
+    def banded_find(instance, start, goal, start_z=None, goal_z=None, indoors=None, ghost=False, avoid=None, level=None,
+                    side=None):
+        band = None if ghost else band_of(hub, instance, avoid, level)
+        return find(instance, start, goal, start_z, goal_z, indoors, ghost, avoid, level=level, side=side,
+                    **({"band": band} if band is not None else {}))
+    return banded_find
+
+
+def band_of(hub, inst, avoid, level):
+    if not nav.BANDS or avoid is None or not level or avoid[0][0] not in ("round", "safe", "gather") \
+            or avoid[0][1] != level:
+        return None
+    walk, key = nav.walk_level(level), avoid[0]
+    if walk == level:
+        return walk, avoid
+    if key[0] == "gather":
+        _, _, faction, layer, types, daredevil = key
+        rows = hub.world.gather_rows(inst, walk, faction, layer, types, daredevil=daredevil)
+    else:
+        rows = hub.world.threats(inst, walk, key[2], want=key[3])
+    return walk, ((key[0], walk) + tuple(key[2:]), rows) + tuple(avoid[2:])
+
+
+_open = {}
+_numbers = itertools.count(1)
 
 
 @contextlib.contextmanager
-def asked():
+def asked(what=""):
     if _walks_ahead.get() is not None:
         yield
         return
+    number = next(_numbers)
     with _asked_lock:
         _asked["now"] += 1
+        _open[number] = {"what": what, "since": time.time(), "thread": threading.current_thread().name}
     try:
         yield
     finally:
         with _asked_lock:
             _asked["now"] -= 1
             _asked["last"] = time.monotonic()
+            _asked["what"] = what
+            _asked["ended"] += 1
+            _open.pop(number, None)
+
+
+def last_ask():
+    with _asked_lock:
+        last, what, ended = _asked["last"], _asked["what"], _asked["ended"]
+    return {"what": what, "ago": None if last == -math.inf else round(time.monotonic() - last, 2), "ended": ended}
+
+
+def open_asks(now=None):
+    now = time.time() if now is None else now
+    with _asked_lock:
+        got = sorted(_open.values(), key=lambda a: a["since"])
+    return [{"what": a["what"], "thread": a["thread"], "age": round(now - a["since"], 1)} for a in got]
+
+
+def ask_words(name, args):
+    shown = []
+    for a in args[1:4]:
+        if isinstance(a, (str, int, float)) and not isinstance(a, bool):
+            shown.append(str(a)[:40])
+        elif isinstance(a, (tuple, list)) and len(a) <= 4 and all(isinstance(x, (int, float)) for x in a):
+            shown.append("(" + ", ".join(f"{x:.0f}" if isinstance(x, float) else str(x) for x in a) + ")")
+    return f"{name} {' '.join(shown)}".strip()
 
 
 def waited_on(work):
     @functools.wraps(work)
     def waited(*args, **kwargs):
-        with asked():
+        with asked(ask_words(work.__name__, args)):
             return work(*args, **kwargs)
     return waited
 
 
 def asked_now(hub=None):
+    return bool(asking(hub))
+
+
+def asking(hub=None):
     with _asked_lock:
-        busy = _asked["now"] > 0 or time.monotonic() - _asked["last"] < ASKED_QUIET
-    return busy or bool(getattr(getattr(hub, "shared", None), "working", None))
+        ask = _asked["now"] > 0 or time.monotonic() - _asked["last"] < ASKED_QUIET
+    return [w for w, on in (("ask", ask), ("epic in work", bool(getattr(getattr(hub, "shared", None), "working", None)))) if on]
 
 
 def planning_busy(hub):
+    return bool(planning_why(hub))
+
+
+def planning_why(hub):
     sync, auction = getattr(hub, "groupsync", None), getattr(hub, "auction", None)
-    return asked_now(hub) or bool(sync is not None and sync.busy()) or bool(auction is not None and auction.running())
+    return asking(hub) + [w for w, on in (("joint plan", bool(sync is not None and sync.busy())),
+                                          ("auction scan", bool(auction is not None and auction.running()))) if on]
 
 
 def log_most(hub):
@@ -155,7 +225,9 @@ def quest_state(hub):
 
 
 def log_held(hub):
-    return {x["id"]: x["complete"] for x in ((hub.extra or {}).get("quests") or {}).get("log") or []}
+    failed = {e["id"] for e in log_entries(hub) if e.get("failed") and e.get("id") is not None}
+    return {x["id"]: x["complete"] for x in ((hub.extra or {}).get("quests") or {}).get("log") or []
+            if x["id"] not in failed}
 
 
 class Playing(members.Member):
@@ -287,6 +359,18 @@ def wanted(ids):
 _ways_cache = {}
 
 
+def pvp_realm(hub):
+    return bool(getattr(hub, "characters", None) and legcost.realm_pvp(characters.realm_type(me_record(hub).get("realm"))))
+
+
+def opposing_traffic(hub, side, level):
+    world = getattr(hub, "world", None)
+    if (level and side in ("Alliance", "Horde") and getattr(hub, "zone_pvp", None)
+            and hasattr(world, "mob_spots") and pvp_realm(hub)):
+        return travelrisk.Traffic(hub, side, level)
+    return None
+
+
 def walk_rules(hub):
     return getattr(getattr(hub, "paths", None), "rules", None), nav.GUARDED.get(), nav.DARED.get()
 
@@ -340,9 +424,10 @@ def walking_seconds(hub, mode):
 
     def seconds(inst, a, goals, want=()):
         avoid = way_avoid(hub, inst, way, level, faction, wanted(want))
-        with nav.wm.background():
-            return hub.paths.walk_seconds(inst, tuple(a[:2]), [tuple(g[:3]) for g in goals], avoid, level,
-                                          start_z=a[2] if len(a) > 2 else None, side=faction or None)
+        band = band_of(hub, inst, avoid, level)
+        with nav.wm.background(), nav.banded() if band else contextlib.nullcontext():
+            return hub.paths.walk_seconds(inst, tuple(a[:2]), [tuple(g[:3]) for g in goals], band[1] if band else avoid,
+                                          level, start_z=a[2] if len(a) > 2 else None, side=faction or None)
     return seconds
 
 
@@ -483,7 +568,7 @@ def ride_check(hub):
     def key_of(a, b, speed, indoors, held):
         taxi, race, means, keyed = means_at(held)
         return (getattr(hub, "data_version", 0), walk_rules(hub), *end_key(a), *end_key(b), level, side,
-                taxi_key(taxi), keyed, speed, hub.routes.fly, indoors)
+                taxi_key(taxi), keyed, speed, hub.routes.fly, indoors, pvp_realm(hub))
 
     def kept_for(a, b, speed, indoors, held):
         key = key_of(a, b, speed, indoors, held)
@@ -548,7 +633,7 @@ def shared_route_finder(hub, mode):
         a, b = leg_end(a), leg_end(b)
         taxi, race, means, keyed = means_at(held)
         key = (getattr(hub, "data_version", 0), walk_rules(hub), *end_key(a), *end_key(b), mode,
-               taxi_key(taxi), hearth, level, want, keyed, side, me.speed, indoors)
+               taxi_key(taxi), hearth, level, want, keyed, side, me.speed, indoors, pvp_realm(hub))
         kept = _routes_cache.get(key, UNKEPT)
         if kept is not UNKEPT and kept[0] in (None, store):
             return kept[1], kept[2]
@@ -1085,15 +1170,19 @@ def escort_of(hub, steps, st):
         return None
     pick = next((s for s in steps if s.get("kind") == "pickup" and s.get("quest") == st["quest"] and s.get("at")), None)
     if pick:
-        who, at = pick.get("npc"), (pick["inst"], *pick["at"][:2])
+        who, npc, at = pick.get("npc"), pick.get("npcId"), (pick["inst"], *pick["at"][:2])
     else:
         g = next(iter((questplan.book().quests.get(st["quest"]) or {}).get("start") or ()), None)
-        who, at = g and g.get("name"), g and g.get("map") is not None and world_pos(g["map"], g["x"] / 100, g["y"] / 100)
+        who, npc = g and g.get("name"), g and g.get("npc")
+        at = g and g.get("map") is not None and world_pos(g["map"], g["x"] / 100, g["y"] / 100)
     if not who or not at:
         return None
-    walks = [e for e in hub.world.escorts.get(who, ()) if e["map"] == at[0]
-             and math.hypot(e["pts"][0][0] - at[1], e["pts"][0][1] - at[2]) <= ESCORT_NEAR]
-    walk = min(walks, key=lambda e: math.hypot(e["pts"][0][0] - at[1], e["pts"][0][1] - at[2])) if walks else None
+    near = lambda e: math.hypot(e["pts"][0][0] - at[1], e["pts"][0][1] - at[2])
+    if npc:
+        walks = [e for ws in hub.world.escorts.values() for e in ws if e["map"] == at[0] and e.get("entry") == npc]
+    else:
+        walks = [e for e in hub.world.escorts.get(who, ()) if e["map"] == at[0] and near(e) <= ESCORT_NEAR]
+    walk = min(walks, key=near) if walks else None
     return walk and {**walk, "who": who}
 
 
@@ -1448,6 +1537,10 @@ def game_unknown(hub, key=None):
 
 def planned_blind(hub, key=None):
     return game_unknown(hub, key) or mapzones.zones_unknown(hub)
+
+
+def game_waits(hub, key=None):
+    return planned_blind(hub, key) or objectives_unknown(hub)
 
 
 def objectives_unknown(hub):
@@ -1975,9 +2068,16 @@ def final_weigh(hub, key, start, ways, levels, me=None):
 seg_yards = line_reach
 
 
-@waited_on
 def plan_epic(hub, key, anchor, parked=(), kept=None, quest_levels=None, indoors=None, dungeons_out=None,
               quest_colours=None, others=()):
+    waiting = game_waits(hub, key)
+    if waiting:
+        return {"waiting": waiting}
+    with asked(ask_words("plan_epic", (hub, key, anchor))):
+        return planned_epic(hub, key, anchor, parked, kept, quest_levels, indoors, dungeons_out, quest_colours, others)
+
+
+def planned_epic(hub, key, anchor, parked, kept, quest_levels, indoors, dungeons_out, quest_colours, others):
     epic = plan_quests(hub, key, anchor, parked, kept, quest_levels, dungeons_out=dungeons_out, quest_colours=quest_colours,
                        others=others, **indoors_kw(indoors))
     if epic and not epic.get("waiting"):
@@ -2000,7 +2100,7 @@ def epic_trips(hub, key, epic, anchor, parked, kept=None, others=()):
     record = recut_from(epic["steps"])
     if key.startswith("zone:") or speedplan.is_speed(key):
         epic["steps"] = recut(record, "class trips", class_trips(hub, epic["steps"], anchor or here_now(hub), parked,
-                                                                 epic.get("dungeonsOut") or ()))
+                                                                 epic.get("dungeonsOut") or (), key))
     at = tuple((anchor or here_now(hub) or ())[:3]) or None
     levels = lambda steps: group_levels(hub, steps, at, others=others)
     epic["steps"] = recut(record, "along the way", along_the_way(epic["steps"], at, levels))
@@ -2036,7 +2136,7 @@ def speed_offer(hub, at=None):
     return {"key": key, "to": to, "gains": [{**g, "icon": icons.get(g["id"])} for g in gains]}
 
 
-def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, at=None, kept=None):
+def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, kept=None):
     to, back = speedplan.parse(key)
     me = Playing(hub)
     skills, spells = me.skills, me.spells
@@ -2044,12 +2144,6 @@ def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, a
                                                            spells=spells)
     wanted, zone_of = speedplan.quest_set(book, hub.zone_levels or {}, level, to, log, questplan.colour, closed,
                                           questplan.in_band)
-    chains = classtrip.offers(classtrip.chains(), class_id, side, race, done, set(log), level, max(0, to - 1 - level), cap,
-                              None, quest_opens(hub))
-    chained = {q for c in chains for q in c["q"]}
-    class_xp = sum(questplan.quest_xp(book.quests[q], max(level, c["lv"]), cap) for c in chains for q in c["q"]
-                   if q in book.quests)
-    wanted = [q for q in wanted if q not in chained or q in log] + [q for q in back if q not in wanted]
     share = speedplan.share_of(key)
     near, rounds = (), 0
     if share is not None:
@@ -2059,27 +2153,135 @@ def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, a
         rounds = 0 if kept is not None else director_rules.PLAN[
             "rest_rounds" if getattr(hub, "later", False) else "first_rounds"].value
     world = hub.world
-    kill = lambda lv, mob: world.kill_seconds(lv, world.typical_health(int(round(mob))), mob)
+    strength = solo_strength(hub) or {}
+    rise = strength.get("rise", 1.0)
+    kill = lambda lv, mob: world.kill_seconds(lv, world.typical_health(int(round(mob))), mob, rise=rise)
     wait_most = None if getattr(hub, "later", False) else director_rules.PLAN["wait_round_most"].value
-    return wanted, speedplan.Speed(to, grind_rate(hub, side, set(zone_of.values()), at), kill, back, zone_of, class_xp,
+    crowd, fights = speed_crowd(world, side, strength)
+    chars = getattr(hub, "characters", None)
+    build = chars.talent_build() if chars else None
+    sp = speedplan.Speed(to, grind_rate(hub, side, set(zone_of.values())), kill, back, zone_of, 0.0,
                                    me.speed or questplan.RUN, elite_shares(hub, side),
                                    glow_index(hub).drop_rate, share, mob_levels(hub),
                                    plan_walk(hub),
-                                   near, rounds, lambda last, maps, lv, gap: grind_camp(hub, last, maps, lv, gap),
-                                   wait_most, speedplan.spare_of(key), lambda st: escort_seconds(hub, st))
+                                   near, rounds, grind_camps(hub),
+                                   wait_most, speedplan.spare_of(key), lambda st: escort_seconds(hub, st),
+                                   ground_price(hub),
+                                   bars=speedplan.bars_of(key),
+                                   part=speedplan.part_of(key),
+                                   stand=lambda spot: world.stand(spot[0], level, side)(spot),
+                                   crowd=crowd, fights=fights,
+                                   capacity=strength.get("capacity"), above=strength.get("above"),
+                                   strength=(lambda lv: strength_of(class_id, max(1, int(lv)), build)) if class_id else None,
+                                   fight=speed_fight(hub, rise))
+    sp.flights = len((me.taxi or {}).get("ids") or ()) >= 2
+    if ((getattr(hub, "extra", None) or {}).get("equipped") or {}).get("items"):
+        gear = []
+
+        def upgrade(row, at):
+            if not gear:
+                gear.append(wearer(hub, in_game=True))
+            base, worn = gear[0]
+            options = [(i, ITEM_TIPS.stats(i)) for i in row["rewards"]["choice"]]
+            return bool(upgrades.reward_picks(options, dict(base, level=at), worn)[1])
+        sp.upgrade = upgrade
+    _holds[key] = sp.takes_at
+    chains = classtrip.offers(classtrip.chains(), class_id, side, race, done, set(log), level, max(0, to - 1 - level), cap,
+                              None, quest_opens(hub, key))
+    chained = {q for c in chains for q in c["q"]}
+    sp.class_xp = sum(questplan.quest_xp(book.quests[q], max(level, c["lv"]), cap) for c in chains for q in c["q"]
+                      if q in book.quests)
+    if share is None:
+        wanted = [q for q in wanted if q not in chained or q in log] + [q for q in back if q not in wanted]
+    return wanted, sp
 
 
-def grind_rate(hub, side, maps, at=None):
+_holds = {}
+
+
+CONTROLS = ("stun", "polymorph", "fear", "disorient", "charm", "root")
+
+
+def solo_strength(hub):
+    me = Playing(hub)
+    if not me.class_id or not me.level:
+        return None
+    chars = getattr(hub, "characters", None)
+    return strength_of(me.class_id, me.level, chars.talent_build() if chars else None)
+
+
+def strength_of(cls, level, build=None):
+    import gamedata
+    key = (cls, level, build)
+    if key not in _strengths:
+        facts, has = spell_facts(), set()
+        for g in gamedata.class_gains(cls, build):
+            if g["level"] > level:
+                continue
+            traits, f = set(g["traits"]), facts.get(g["id"]) or {}
+            has |= traits & {"pet", "area"}
+            has |= {"heal"} if traits & {"heal", "absorb"} else set()
+            has |= {"escape"} if traits & {"escape", "immune"} else set()
+            has |= {"control"} if f.get("cc") in CONTROLS else set()
+            has |= {"armor"} if f.get("skill") == "armor" else set()
+        w = {k: v.value for k, v in director_rules.CAPACITY.items()}
+        solo = director_rules.SOLO
+        pet = "pet" in has
+        _strengths[key] = {"capacity": w["base"] + sum(w[k] for k in has), "has": sorted(has),
+                           "above": solo["pet_above" if pet else "above"].value,
+                           "rise": solo["pet_rise"].value if pet else 1.0,
+                           "many": (w["area_joiner"] if "area" in has else 1.0) * (w["pet_joiner"] if pet else 1.0)}
+    return _strengths[key]
+
+
+_strengths = {}
+
+
+def speed_crowd(world, side, strength=None):
+    import aoespots
+    kept, crowds, fights = aoespots.abilities(), {}, {}
+    ranged = lambda c: aoespots.stays_at_range(kept, c, world.mobs.get(c))
+    many = (strength or {}).get("many", 1.0)
+
+    def crowd(level):
+        if level not in crowds:
+            crowds[level] = world.crowd(level, side, ranged, many)
+        return crowds[level]
+
+    def fought(level):
+        if level not in fights:
+            fights[level] = world.fights(level, side, ranged)
+        return fights[level]
+    return crowd, fought
+
+
+def speed_fight(hub, rise=1.0):
+    world = hub.world
+
+    def fight(level, got, spawns=None):
+        mobs = [m for m in (world.mobs.get(str(i)) for i in got[2] or ()) if m]
+        health = [(m[4] + m[5]) / 2 for m in mobs if m[4] > 0]
+        pts = tuple((round(float(s[1]), 1), round(float(s[2]), 1)) for s in spawns or ())
+        spacing = _camp_spacing(pts) if len(pts) > 1 else None
+        sec = world.kill_seconds(level, sum(health) / len(health) if health else world.typical_health(int(round(got[1]))),
+                                 got[1], spacing, rise)
+        if len(pts) > 1 and got[0]:
+            back = camp_back(hub, [str(i) for i in got[2]])
+            sec = max(sec, max(0.0, got[0] - len(pts)) * back / len(pts) / got[0])
+        return sec
+    return fight
+
+
+def grind_rate(hub, side, maps):
     maps = {int(m) for m in maps}
     insts = {int(mapzones.MAPS[str(m)]["instance"]) for m in maps
              if (mapzones.MAPS.get(str(m)) or {}).get("instance") is not None}
-    if at and at[0] in insts:
-        insts = {at[0]}
     world, cap, kept = hub.world, Playing(hub).cap, {}
 
     def rate(level):
         if level not in kept:
-            best = max((z["xp"] for i in insts for z in world.zone_scores(i, level, side) if z["map"] in maps), default=0)
+            best = max((xp for i in insts for m, xp in grindbar.zone_xp(hub, i, level, side).items() if m in maps),
+                       default=0)
             kept[level] = best / 3600.0 if best > 0 else \
                 kill_xp(level, level, cap) * world.xp.share(level, level) / world.kill_seconds(level, world.typical_health(level))
         return kept[level]
@@ -2096,18 +2298,42 @@ def speed_end(hub, key, epic, at, kept=None):
         costed = step_costs(hub, [dict(st) for st in steps], at)
         return speedplan.after_each(level_now, xp_now, [st.get("xp") for st in costed], table, cap,
                                     [st.get("grind") for st in costed])
-    if kept is not None and speedplan.share_of(key) is not None:
+    def long(steps):
+        level, into = (reckon(steps) or [(level_now, xp_now)])[-1]
+        g = speed_grind(hub, steps, at, level, into, to) if level < to else {"perHour": 1.0, "walk": 0.0, "xp": 0}
+        return g is None or speedplan.Grind(g["perHour"] / 3600.0, g["walk"], g["xp"]).short() > 0
+    share = speedplan.share_of(key)
+    if kept is not None and share is not None:
         steps, gone = list(epic["steps"]), {}
     else:
-        steps, gone = speedplan.cut(epic["steps"], reckon, to)
+        between = share is not None and speedplan.plan_end(key) > to
+        steps, gone = speedplan.cut(epic["steps"], reckon, to, speedplan.part_of(key), set(share) if between else None,
+                                    long, hearth.spot)
     why = say("both.speed.end", {"to": to})
     epic["later"] = list(epic.get("later") or ()) + [{"id": q, "name": name, "why": why} for q, name in gone.items()]
     level, into = (reckon(steps) or [(level_now, xp_now)])[-1]
     grind = speed_grind(hub, steps, at, level, into, to) if level < to else None
     marks = {st["grind"] for st in steps if st.get("grind")}
-    epic["grinds"] = [g for g in epic.get("grinds") or () if g.get("end") or g.get("to") in marks]
+    after, priced = reckon(steps), {}
+    for k, st in enumerate(steps):
+        lift = st.get("grind")
+        lv, into_ = after[k - 1] if k else (level_now, xp_now)
+        if not lift or lift in priced or lift <= lv:
+            continue
+        gap = speedplan.xp_to(lv, into_, lift, table, cap)
+        last = next((hearth.spot(s) for s in reversed(steps[:k]) if hearth.spot(s)), None) or at
+        camp = grind_camp(hub, last, questplan.grind_maps([s.get("map") for s in reversed(steps[:k + 1])], at), lv, gap)
+        if camp:
+            parts = speedplan.sittings(camp["ground"])
+            priced[lift] = {"xp": round(gap), "sec": round(camp["ground"] + camp["walk"]), "walk": round(camp["walk"]),
+                            **({"sittings": [round(s) for s in parts]} if len(parts) > 1 else {})}
+            steps[k] = {**st, "grindSec": priced[lift]["sec"]}
+    epic["grinds"] = [g if g.get("end") else {**g, **priced.get(g.get("to"), {})} for g in epic.get("grinds") or ()
+                      if g.get("end") or g.get("to") in marks]
     epic["levelTo"] = grind["to"] if grind else level
     if grind:
+        parts = speedplan.sittings(grind["sec"] - grind["walk"])
+        grind = {**grind, **({"sittings": [round(s) for s in parts]} if len(parts) > 1 else {})}
         epic["grinds"] = list(epic.get("grinds") or ()) + [{"end": True, **grind}]
     epic["speed"] = {**(epic.get("speed") or {}), "to": to, "grind": grind, "ended": len(gone), "cut": sorted(gone)}
     return steps
@@ -2117,29 +2343,84 @@ def speed_grind(hub, steps, at, level, into, to):
     cap, table = Playing(hub).cap, questplan.xp_table()
     gap = speedplan.xp_to(level, into, to, table, cap)
     last = next((hearth.spot(st) for st in reversed(steps) if hearth.spot(st)), None) or at
-    camp = grind_camp(hub, last, [st.get("map") for st in reversed(steps)], level, gap)
+    maps, camp_of = questplan.grind_maps([st.get("map") for st in reversed(steps)], at), grind_camps(hub)
+    camp, ground, walk, seen, lv, have, left = None, 0.0, 0.0, set(), level, into, gap
+    while left > 1e-9:
+        room = (table.get(lv) or 0) - have
+        part = left if room <= 0 or lv >= cap else min(left, room)
+        got = camp_of(last, maps, lv, part)
+        if got is None:
+            return None
+        mark = (got.get("name"), got.get("map"))
+        ground, walk = ground + got["ground"], walk + (0.0 if mark in seen else got["walk"])
+        seen.add(mark)
+        camp, left, lv, have = camp or got, left - part, lv + 1, 0.0
     if camp is None:
         return None
-    return {"to": to, "xp": round(gap), "sec": round(camp["ground"] + camp["walk"]), "walk": round(camp["walk"]),
+    return {"to": to, "xp": round(gap), "sec": round(ground + walk), "walk": round(walk),
             "zone": (mapzones.MAPS.get(str(camp.get("map"))) or {}).get("name"),
-            **{k: camp.get(k) for k in ("name", "mobs", "ids", "inst", "at", "map", "perHour", "levels")}}
+            **{k: camp.get(k) for k in ("name", "mobs", "ids", "inst", "at", "map", "levels")},
+            "perHour": gap / ground * 3600.0 if ground > 0 else camp.get("perHour")}
 
 
 def grind_camp(hub, last, maps, level, gap):
-    maps = [m for m in dict.fromkeys(maps) if m is not None and (mapzones.MAPS.get(str(m)) or {}).get("type") == 3]
-    if not maps or not last:
-        return None
-    side = Playing(hub).side or ""
-    walk_of, best = plan_walk(hub), None
-    for m in maps:
-        camp = hub.world.grind_loop([m], level, side, near=(last[1], last[2]), near_inst=last[0])
-        if not camp or not camp.get("perHour"):
-            continue
-        spot = (camp["inst"], *camp["at"][:2])
-        walk, ground = walk_of(last, spot), max(gap, 0.0) / (camp["perHour"] / 3600.0)
-        if best is None or ground + walk + walk_of(spot, last) < best[0]:
-            best = (ground + walk + walk_of(spot, last), camp, ground, walk)
-    return None if best is None else {**best[1], "ground": best[2], "walk": best[3]}
+    return grind_camps(hub)(last, maps, level, gap)
+
+
+def grind_camps(hub):
+    side, walk_of, camps, walks = Playing(hub).side or "", plan_walk(hub), {}, {}
+    towns, crowd = {}, speed_crowd(hub.world, side, solo_strength(hub))[0]
+
+    def crowded(got, level):
+        xp, per, spots = got.get("xp"), got.get("perHour"), got.get("spots")
+        if not xp or not per or not spots or got.get("inst") is None:
+            return got
+        extra = crowd(level)([str(i) for i in got.get("ids") or ()], 1, [(got["inst"], s[0], s[1]) for s in spots])
+        if extra <= 0:
+            return got
+        return {**got, "perHour": 3600.0 * xp / (3600.0 * xp / per + extra), "crowd": round(extra, 1)}
+
+    def around(m):
+        if m not in towns:
+            towns[m] = mapzones.city_zone(m)
+        return (m, towns[m])
+
+    zoned = lambda m: (mapzones.MAPS.get(str(m)) or {}).get("type") == 3
+    nearest = {}
+
+    def rank(last, maps, level, gap):
+        best = None
+        for m in maps:
+            if (m, level) not in camps:
+                got = hub.world.grind_loop([m], level, side, near=(last[1], last[2]), near_inst=last[0])
+                camps[(m, level)] = crowded(got, level) if got and got.get("perHour") else None
+            got = camps[(m, level)]
+            if got is None:
+                continue
+            spot = (got["inst"], *got["at"][:2])
+            if (tuple(last), spot) not in walks:
+                walks[(tuple(last), spot)] = (walk_of(last, spot), walk_of(spot, last))
+            there, back = walks[(tuple(last), spot)]
+            ground = max(gap, 0.0) / (got["perHour"] / 3600.0)
+            if best is None or ground + there + back < best[0]:
+                best = (ground + there + back, got, ground, there)
+        return best
+
+    def camp(last, maps, level, gap):
+        if not last:
+            return None
+        maps = [m for m in dict.fromkeys(z for m in maps if m is not None for z in around(m)) if m is not None and zoned(m)]
+        best = rank(last, maps, level, gap)
+        if best is None:
+            if tuple(last) not in nearest:
+                far = [(mapzones.zone_yards(int(m), *last[:3]), int(m)) for m in mapzones.MAPS if zoned(m)]
+                nearest[tuple(last)] = [m for d, m in sorted(far) if math.isfinite(d)]
+            for m in nearest[tuple(last)]:
+                best = rank(last, [m], level, gap) if m not in maps else None
+                if best is not None:
+                    break
+        return None if best is None else {**best[1], "ground": best[2], "walk": best[3]}
+    return camp
 
 
 def class_me(hub, me=None):
@@ -2285,12 +2566,15 @@ def elite_shares(hub, side):
     return shares
 
 
-def quest_opens(hub):
+def quest_opens(hub, key=None):
     book = questplan.book()
+    hold = _holds.get(key) if key and speedplan.is_speed(key) else None
 
     def opens(qid):
         q = book.quests.get(qid)
-        return questplan.quest_waits(q) if q else None
+        if not q:
+            return None
+        return max(questplan.quest_waits(q) or 0, hold(q) if hold else 0) or None
     return opens
 
 
@@ -2302,7 +2586,7 @@ def giver_spot(m, x, y):
     return world_pos(m, x / 100, y / 100)
 
 
-def class_trips(hub, steps, at, parked=(), dungeons_out=()):
+def class_trips(hub, steps, at, parked=(), dungeons_out=(), key=None):
     all_chains = classtrip.chains()
     if not all_chains or not steps:
         return steps
@@ -2321,7 +2605,7 @@ def class_trips(hub, steps, at, parked=(), dungeons_out=()):
             step_costs(hub, sub_steps, spot)
         return sub_steps
     return classtrip.plan(steps, at, me, all_chains, questplan.xp_table(), chain_plan, plan_walk(hub), giver_spot,
-                          cap, quest_opens(hub))
+                          cap, quest_opens(hub, key))
 
 
 def who_now(hub, me=None):
@@ -2367,7 +2651,7 @@ def log_levels(hub):
 
 def log_entries(hub):
     ql = (hub.extra or {}).get("questlog") or {}
-    if ql.get("char") not in (None, hub.characters.current):
+    if ql.get("char") not in (None, getattr(getattr(hub, "characters", None), "current", None)):
         return []
     return ql.get("entries") or []
 
@@ -2378,7 +2662,7 @@ def plan_quests(hub, key, anchor, parked=(), kept=None, quest_levels=None, indoo
     quest_levels = quest_levels_of(key, started.get("questLevels") if quest_levels is None else quest_levels)
     quest_colours = quest_colours_of(key, started.get("questColours") if quest_colours is None else quest_colours)
     dungeons_out = dungeons_out_of(key, started.get("dungeonsOut") if dungeons_out is None else dungeons_out)
-    waiting = planned_blind(hub, key) or objectives_unknown(hub) or colours_empty(key, quest_levels)
+    waiting = game_waits(hub, key) or colours_empty(key, quest_levels)
     if waiting:
         return {"waiting": waiting}
     return quest_epic(hub, key, anchor, parked, given_offers(hub, Playing(hub).done), kept=kept,
@@ -2402,7 +2686,7 @@ STEP_FAR = 600.0
 
 def objective_fights(hub, step):
     mobs = [m for m in (hub.world.mobs.get(str(m)) for m in step.get("mobs") or () if str(m).isdigit()) if m]
-    fights = mobs and step.get("objective") not in ("talk", "interact", "event")
+    fights = mobs and step.get("objective") not in ("talk", "interact", "event", "use")
     kills = questplan.objective_kills(step.get("objective"), step.get("count"), step.get("planKills")) if fights else 0
     return mobs, kills
 
@@ -2463,6 +2747,8 @@ def step_costs(hub, steps, at, camps=False, level=None, me=None):
 
 
 def step_busy(hub, step, level, party=()):
+    if step.get("planBusy") is not None and not party:
+        return step["planBusy"]
     if step.get("kind") == "objective":
         mobs, kills = objective_fights(hub, step)
         if not kills:
@@ -3361,7 +3647,10 @@ def flight_model(hub, me=None):
     def weigh(a, b, held=None):
         yards = model(held or holdings.LIVE).weigh(a, b)
         return None if yards is None else yards / speed
-    travel.clock, travel.seconds, travel.felt, travel.weigh = clock, seconds, felt, weigh
+
+    def walks(a, b, held=None):
+        return model(held or holdings.LIVE).walks(a, b)
+    travel.clock, travel.seconds, travel.felt, travel.weigh, travel.walks = clock, seconds, felt, weigh, walks
     travel.speed, travel.scale = speed, scale
     return travel
 
@@ -3410,6 +3699,54 @@ def exposure(hub, me=None):
     return exposed
 
 
+HOUSE_YARDS = 150
+
+
+def auction_house(hub, side):
+    places = [p for p in errands_of(hub).auctioneers(side) if p[3]]
+
+    def auction(q):
+        end = next((e for e in q.get("end") or () if e.get("map") is not None), None)
+        at = end and world_pos(end["map"], end["x"] / 100, end["y"] / 100)
+        if not places:
+            return []
+        near = places[0] if not at else min(places, key=lambda p: (p[1][0] != at[0],
+                                                                    math.hypot(p[1][1] - at[1], p[1][2] - at[2])))
+        return [p[3] for p in places if p[1][0] == near[1][0]
+                and math.hypot(p[1][1] - near[1][1], p[1][2] - near[1][2]) <= HOUSE_YARDS]
+    return auction
+
+
+def ground_price(hub, me=None):
+    me = me or Playing(hub)
+    world, legs = getattr(hub, "world", None), leg_model(hub, me)
+    if world is None or not hasattr(world, "ground") or not hasattr(legs, "walks"):
+        return None
+    import gamedata
+    side, speed = me.side or "", me.speed or questplan.RUN
+    stealth = min((t["level"] for t in gamedata.class_traits(me.class_id).get("stealth") or ()), default=None) \
+        if me.class_id else None
+    slow = director_rules.GROUND["stealth_slow"].value
+    kept = {}
+
+    def ground(a, b, level, own=()):
+        if not a or not b:
+            return 0.0
+        lv, own = int(level), frozenset(own or ())
+        key = (a, b, lv, own)
+        got = kept.get(key)
+        if got is None:
+            sneak = None if stealth is None or lv < stealth else next(s for at, s in reversed(slow) if lv >= at)
+            got = 0.0
+            for p, q in legs.walks(a, b) or ():
+                if p[0] == q[0]:
+                    walked = math.hypot(p[1] - q[1], p[2] - q[2]) * questplan.WALK_MARGIN / speed
+                    got += world.ground(p[0], lv, side, sneak)(p[1:3], q[1:3], walked, own)
+            kept[key] = got
+        return got
+    return ground
+
+
 def zone_exposed(mid, kinds, levels, level, side, pvp):
     if mid is None:
         return 0.0, 0.0
@@ -3423,7 +3760,7 @@ def zone_exposed(mid, kinds, levels, level, side, pvp):
 
 
 def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=None, kept=None, quest_levels=(),
-               indoors=None, openers=False, nested=False, dungeons_out=(), quest_colours=(), choose=False, others=()):
+               indoors=None, openers=False, nested=False, dungeons_out=(), quest_colours=(), choose=False, others=(), guided=True):
     b = questplan.book()
     kind, _, rest = key.partition(":")
     d = None if ":" in key else hub.dungeons.by_key.get(key)
@@ -3522,8 +3859,7 @@ def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=No
         level_now, xp_now = at_level, 0
     speed = None
     if kind == speedplan.KIND:
-        wanted, speed = speed_measure(hub, key, b, level_now, side, race, class_id, done, log, cap,
-                                      anchor or here_now(hub), kept)
+        wanted, speed = speed_measure(hub, key, b, level_now, side, race, class_id, done, log, cap, kept)
 
     priced = []
     for o in others:
@@ -3562,7 +3898,8 @@ def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=No
                                    counts=hub.questpois.counts(),
                                    cap=cap if m is None else m.cap or cap,
                                    offered=offered if m is None else given_offers(hub, m.done or set(), m),
-                                   with_gets=questitems.adder(glow_index(hub), bags_, side, hub.world.mobs),
+                                   with_gets=questitems.adder(glow_index(hub), bags_, side, hub.world.mobs,
+                                                              auction=auction_house(hub, side) if speed else None),
                                    start_from=questitems.Items(glow_index(hub), side, hub.world.mobs, b.quests).start_way,
                                    found_in=found_inside(hub), spells=spells if m is None else m.spells,
                                    closed=closed_places(hub, side),
@@ -3573,6 +3910,8 @@ def quest_epic(hub, key, anchor, parked=(), offered=(), at_level=None, quests=No
     if nested:
         return planner(wanted, whole=False).runs_asked()
     if choose:
+        if speed:
+            speed.guided = guided
         return planner(wanted).speed_choice() if speed else None
 
     def planned(wanted):
@@ -3730,20 +4069,29 @@ def quests_done(hub):
 
 
 def quest_marks(hub, map_id):
+    import native
     if game_unknown(hub):
         return []
     me = Playing(hub)
     side = me.side or ""
     done, log = me.done, me.log
     b = questplan.book().for_side(side, me.class_id)
-    kinds = questmarks.quest_kinds(b, {"side": side, "race": me.race, "classId": me.class_id},
-                                   done, log, me.level or 1, me.cap, me.spells)
     geo = hub.world.geo
 
     def project(src, x, y):
         at = geo.project_from(src, [(x, y)], map_id, MAP_MARGIN)
         return at[0] if at else None
-    return questmarks.marks(b, kinds, project)
+
+    def selected(ids):
+        kinds = questmarks.quest_kinds(b, {"side": side, "race": me.race, "classId": me.class_id},
+                                       done, log, me.level or 1, me.cap, me.spells, ids)
+        return questmarks.marks(b, kinds, project)
+
+    ids = questmarks.visible_quests(b, geo, map_id, MAP_MARGIN)
+    result = selected(ids)
+    if ids is not None and native.MODE == "check" and result != selected(None):
+        raise AssertionError(f"Quest marks differ for map {map_id}")
+    return result
 
 
 QMOBS_MOST = 12
@@ -3783,14 +4131,18 @@ def quest_mobs(hub, d, quest_ids):
     for q in d.get("quests", []):
         if q["id"] not in quest_ids:
             continue
-        names = []
         for t in q.get("targets", []):
+            kind = plansteps.objective_icon({"objective": t.get("kind"), "mobs": t.get("mobs"), "objects": t.get("objects")})
+            if kind not in plansteps.MOB_GIVES:
+                continue
+            names = []
             for m in t.get("mobs") or []:
                 rec = hub.world.mobs.get(str(m))
                 if rec and rec[0] not in names:
                     names.append(rec[0])
-        if names:
-            out.append({"q": q["id"], "m": names[:QMOBS_MOST]})
+            if names:
+                got = {"g": int(t["get"]), "n": t.get("count", 1)} if t.get("get") else {}
+                out.append({"q": q["id"], "t": t["name"], "ic": kind, **got, "m": names[:QMOBS_MOST]})
     return out
 
 
@@ -3881,7 +4233,7 @@ def side_lines(hub):
 
 
 def joint_epic(hub, got, anchor=None, indoors=None):
-    waiting = planned_blind(hub, got["key"]) or objectives_unknown(hub)
+    waiting = game_waits(hub, got["key"])
     if waiting:
         return {"waiting": waiting}
     return dress_epic(hub, got["key"], groupplan.epic_of(got), anchor or here_now(hub), shared=True,
@@ -3957,36 +4309,142 @@ def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest
 STRETCH_WAIT = 1.0
 
 
+def speed_rank(epic):
+    steps = epic.get("steps") or []
+    grinds = epic.get("grinds") or []
+    seconds = sum(max(0, (g.get("sec") or 0) - (g.get("walk") or 0)) for g in grinds)
+    closing = next((g for g in grinds if g.get("end")), None)
+    return (not steps and not grinds, max(0, seconds - director_rules.PLAN["grind_most"].value),
+            speedplan.to_target(steps, closing))
+
+
+def grind_alternatives(cut, state, epic):
+    first = cut["shares"][0]
+    choice = cut.get("choice") or ()
+    if len(choice) < 7 or not choice[6]:
+        return
+    used = set(first["q"])
+    held = set(state.get("log") or ())
+    zones = {s.get("map") for s in epic.get("steps") or () if s.get("map")}
+    zones.update(a[0] for a in first.get("areas") or ())
+    excluded = set(state.get("parked") or ()) | used
+    rows = {q: it for q, it in choice[6].items() if q not in excluded
+            and it.level <= state["level"] and it.xp > 0}
+
+    def cost(q):
+        item = rows[q]
+        return (len(set(item.areas) - zones), q not in held, item.sec / item.xp, q)
+
+    added = set()
+    for q in sorted(rows, key=cost):
+        if q in added:
+            continue
+        chain = set()
+        parent = q
+        while parent and parent not in used and parent not in added:
+            if parent not in rows or parent in chain:
+                break
+            chain.add(parent)
+            parent = None if parent in held else rows[parent].parent
+        else:
+            added.update(chain)
+            yield dict(first, q=sorted(used | added), near=sorted(set(first.get("near") or ()) - added),
+                       spare=sorted(set(first.get("spare") or ()) - added))
+
+
 def first_stretch(hub, key, anchor, parked=(), quest_levels=None, indoors=None, dungeons_out=None, quest_colours=None):
     if speedplan.share_of(key) is not None:
         return None
-    state = stretches.state_now(hub, anchor or here_now(hub))
+    state = {**stretches.state_now(hub, anchor or here_now(hub)), "parked": sorted(parked or ())}
     cut = stretch_shares(hub, key, state, parked) if stretches.stretch_key(key, state["level"]) else None
     if not cut:
         return None
-    epic = build_epic(hub, stretches.share_key(key, cut["shares"][0], state["level"]), anchor, parked=parked,
-                      quest_levels=quest_levels, dungeons_out=dungeons_out, quest_colours=quest_colours,
-                      **indoors_kw(indoors))
+    def ordered(target, share):
+        return build_epic(hub, stretches.share_key(target, share, state["level"]), anchor, parked=parked,
+                          quest_levels=quest_levels, dungeons_out=dungeons_out, quest_colours=quest_colours,
+                          **indoors_kw(indoors))
+
+    epic = ordered(key, cut["shares"][0])
     if epic is None or epic.get("waiting"):
         return epic
+    if (cut.get("ways") or {}).get("compare"):
+        baseline = stretch_shares(hub, key, state, parked, guided=False)
+        if baseline and baseline["shares"][0]["to"] == cut["shares"][0]["to"]:
+            other = ordered(key, baseline["shares"][0])
+            if other and not other.get("waiting") and speed_rank(other) < speed_rank(epic):
+                cut, epic = baseline, other
+    first, rest = cut["shares"][0], cut["shares"][1:]
+    end_level = stretches.end_of(key)
+    if first["to"] == state["level"] + 1 and end_level > first["to"] and (not epic.get("steps") or speed_rank(epic)[1]):
+        target = stretches.stretch_key(key, state["level"])
+        short = stretch_shares(hub, target, state, parked)
+        if short and short["shares"][0]["q"]:
+            trial = ordered(target, short["shares"][0])
+            if trial and not trial.get("waiting") and trial.get("steps") and speed_rank(trial) < speed_rank(epic):
+                epic = trial
+                used = {s["quest"] for s in trial["steps"] if s.get("quest") and s.get("kind") == "turnin"}
+                later = [dict(s, q=sorted(set(s["q"]) - used), near=sorted(set(s.get("near", ())) - used),
+                              spare=sorted(set(s.get("spare", ())) - used)) for s in rest]
+                if not later:
+                    later = [{"to": end_level, "q": [], "replan": True}]
+                later[0]["q"] = sorted((set(later[0]["q"]) | set(first["q"])) - used)
+                cut = {**short, "shares": [dict(short["shares"][0], q=sorted(used)), *later],
+                       "later": cut["later"]}
+    if cut["shares"][0]["to"] == state["level"] + 1 and speed_rank(epic)[1]:
+        for attempt, proposal in enumerate(grind_alternatives(cut, state, epic)):
+            if attempt >= speedplan.ZONE_ROUNDS:
+                break
+            trial = ordered(key, proposal)
+            if trial and trial.get("steps") and not trial.get("waiting") and speed_rank(trial) < speed_rank(epic):
+                epic = trial
+                cut = dict(cut, shares=[proposal, *cut["shares"][1:]])
+                if not speed_rank(epic)[1]:
+                    break
     own = {s.get("quest") for s in epic.get("steps") or ()} | {x.get("id") for x in epic.get("later") or ()}
     epic, ahead, reaches, end = as_stretch(hub, key, {**epic, "later": [x for x in cut["later"] if x["id"] not in own] +
                                                       list(epic.get("later") or ())}, state, cut["shares"], 1)
+    start = speed_start(cut["choice"][5], state["anchor"])
+    if start and epic.get("speed"):
+        epic["speed"] = {**epic["speed"], "start": start}
+    if cut.get("ways") and epic.get("speed"):
+        ways = dict(cut["ways"])
+        ways.pop("compare", None)
+        if epic.get("levelTo") == state["level"] + 1 and any(s.get("quest") for s in epic["steps"]):
+            ways = dict(ways, kept="quests", quests=round(speed_rank(epic)[2]),
+                        ids=sorted({s["quest"] for s in epic["steps"] if s.get("quest")}))
+        epic["speed"] = {**epic["speed"], "ways": ways}
     return {**epic, "stretch": {"reaches": reaches, "ahead": ahead, "shares": (ahead or {}).get("shares") or cut["shares"],
                                 "ends": {"1": end}}}
 
 
-def stretch_shares(hub, key, state, parked=()):
-    got = quest_epic(hub, key, state["anchor"], parked, given_offers(hub, Playing(hub).done), choose=True)
-    if not got or not got[0]:
+def speed_start(walked, anchor):
+    if not (walked and walked.visits and anchor):
         return None
-    chosen, centres, skipped, near = got
+    first = walked.visits[0]
+    if str(first.zone) == str(mapzones.zone_holding(*anchor)):
+        return None
+    return {"map": first.zone, "sec": round(first.leg)}
+
+
+def stretch_shares(hub, key, state, parked=(), guided=True):
+    got = quest_epic(hub, key, state["anchor"], parked, given_offers(hub, Playing(hub).done), choose=True, guided=guided)
+    if not got:
+        return None
+    chosen, centres, skipped, near, bars, walked, left, *more = got
+    ways = more[0] if more else None
     book = questplan.book()
     spare = [q for q in state["log"] if q in book.quests and questplan.kept_in_log(book.quests[q]) is None]
-    return {"shares": stretches.shares(chosen, centres, state, questplan.xp_table(), Playing(hub).cap,
-                                       stretches.end_of(key), near, spare),
+    cut = stretches.shares(walked, chosen, centres, state, questplan.xp_table(), Playing(hub).cap, stretches.end_of(key),
+                           near, spare)
+    bands = hub.zone_levels or {}
+    for s in cut:
+        s["areas"] = [[z, at, *(bands.get(str(z)) or (None, None))[:2]] for z, at in s.get("areas") or ()]
+        s["bars"] = bars
+    return {"shares": cut,
             "later": [{"id": q, "name": (book.quests.get(q) or {}).get("name") or f"quest {q}", "why": why}
-                      for q, why in sorted(skipped.items())]}
+                      for q, why in sorted(skipped.items())], "choice": got,
+            "left": {q: [round(it.xp), round(it.sec), it.level, list(it.areas)] for q, it in left.items()},
+            "ways": ways}
 
 
 def as_stretch(hub, key, epic, state, shares, part):
@@ -4006,7 +4464,8 @@ def as_stretch(hub, key, epic, state, shares, part):
         shares = list(shares)
         shares[part] = {**shares[part], "q": sorted(set(shares[part]["q"]) | set(cut))}
         epic["later"] = [x for x in epic.get("later") or () if x.get("id") not in cut] or None
-    return (epic, {**after, "shares": shares, "part": part + 1, "grind": stretches.closing(epic)} if more else None,
+    return (epic, {**after, "shares": shares, "part": part + 1, "grind": stretches.closing(epic),
+                   "parked": sorted(state.get("parked") or ())} if more else None,
             {"to": after["level"], "end": end} if more else None, stretches.end_kept(after, shares))
 
 
@@ -4032,9 +4491,15 @@ def stretched(hub, epic, mode):
         with planreport.giving_way(lambda: sh.ends_in(key, char, start[0])):
             while reaches and ahead and same_char(char, playing_char(hub)):
                 share = ahead["shares"][ahead["part"] - 1]
+                if share.get("replan"):
+                    fresh = stretch_shares(stretches.Ahead(hub, ahead), key, ahead, set(ahead.get("parked") or ()))
+                    if not fresh or not fresh["shares"][0]["q"]:
+                        return
+                    ahead = {**ahead, "shares": ahead["shares"][:ahead["part"] - 1] + fresh["shares"]}
+                    share = fresh["shares"][0]
                 sh.stretch_said(key, char, reaches["to"], reaches["end"], share["to"], by=by)
                 got = build_epic(stretches.Ahead(hub, ahead), stretches.share_key(key, share, ahead["level"]),
-                                 ahead["anchor"])
+                                 ahead["anchor"], parked=set(ahead.get("parked") or ()))
                 if got and got.get("waiting"):
                     if not sh.ends_in(key, char, start[0]):
                         return
@@ -4628,8 +5093,8 @@ def walk_yards(hub, inst, a, b, level=None, faction="", ghost=False, indoors=Non
     if faction and r.get("zoneYards"):
         side = zone_sides(hub)
         foreign = sum(y for z, y in r["zoneYards"] if side(z) not in (None, faction))
-    return yards, yards + ((r.get("over") or 0) + (r.get("enemy") or 0)) * (OVER_WORTH - 1) + foreign * (FOREIGN_WORTH - 1), \
-        bool(r["partial"])
+    counted = yards + ((r.get("over") or 0) + (r.get("enemy") or 0)) * (OVER_WORTH - 1) + foreign * (FOREIGN_WORTH - 1)
+    return travelrisk.Walk(yards, counted, bool(r["partial"]), r.get("points"))
 
 
 def route_words(plan):
@@ -4698,7 +5163,8 @@ def weigh_pool(behind):
         if behind not in _weigh_pools:
             _weigh_pools[behind] = ThreadPoolExecutor(
                 WEIGH_WORKERS if not behind else WEIGH_WORKERS_BEHIND,
-                thread_name_prefix="walks ahead" if behind == AHEAD else "weighing behind" if behind else "weighing")
+                thread_name_prefix=f"walks {behind}" if isinstance(behind, str) else "weighing behind" if behind
+                else "weighing")
         return _weigh_pools[behind]
 
 
@@ -4726,7 +5192,8 @@ def _weighed(key, done):
 
 
 def weigh_walks(hub, walks, level, side, patience, ghost=False, ahead=()):
-    behind = AHEAD if _walks_ahead.get() is not None else nav.wm.in_background()
+    lane = _walks_ahead.get()
+    behind = (getattr(lane, "pool", None) or AHEAD) if lane is not None else nav.wm.in_background()
     pool, deadline, mine = weigh_pool(behind), time.time() + patience, []
     switches = tuple(sorted(carried.values().items()))
     with _weigh_lock:
@@ -4759,7 +5226,7 @@ def weigh_walks(hub, walks, level, side, patience, ghost=False, ahead=()):
             unreached(e)
             out[w] = LATE
         except Exception:
-            log_error("weighing a route's walk")
+            log_error(f"weighing a route's walk on map {w[0]} from {w[1]} to {w[2]}")
             out[w] = LATE
     with _weigh_lock:
         for w, key, entry in mine:
@@ -4812,6 +5279,10 @@ def weigh_route(hub, start, goal, name, side, taxi, hearth, patience=None, ghost
         found = hub.routes.ways(start, goal, name, side, taxi, hearth, speed, ghost=ghost, race=race, allow=allowed,
                                 cuts=cuts, wait=settled, floor=walk_floor, weighed=known, **means)
         return (p for p in found if p["legs"]) if ride else iter(found)
+    now = time.time()
+    clocks = sailings.clocks(me_record(hub).get("realm")) if not settled and not ghost and hasattr(hub, "characters") else {}
+    if clocks:
+        means = {**means, "clocks": clocks}
     source, ahead, seen = drawn(), [], set()
     here = tuple(start[1:])
 
@@ -4827,6 +5298,7 @@ def weigh_route(hub, start, goal, name, side, taxi, hearth, patience=None, ghost
 
     def as_weighed(w):
         return (*w[:3], indoors) if indoors is not None and w[1] == here else w[:3]
+    traffic = opposing_traffic(hub, side, level)
     real, deadline = {}, time.time() + patience
 
     def left():
@@ -4864,15 +5336,19 @@ def weigh_route(hub, start, goal, name, side, taxi, hearth, patience=None, ghost
                     p["cut"], known[w[:3]] = True, math.inf
                 else:
                     yards, counted, cut = got
+                    if traffic and not cut:
+                        counted += (OVER_WORTH - 1) * traffic.weigh(p, as_weighed(w), got)
                     p["cost"] += counted - w[3]
                     p["yards"] += yards - w[3]
                     p["over"] = p.get("over", False) or counted > yards
                     p["cut"] = p.get("cut", False) or cut
                     known[w[:3]] = math.inf if cut else counted
+            if clocks and not p.get("late") and not p.get("cut"):
+                sailings.adjust(p, speed, clocks, now, [real[as_weighed(w)][0] for w in p["walks"]])
 
     def rank(p):
-        return bool(p.get("cut") or p.get("late")), p["cost"]
-    weighed = second is not None or bool(level)
+        return bool(p.get("cut") or p.get("late")), p.get("exposedYards", 0), p["cost"]
+    weighed = second is not None or bool(level) or bool(clocks)
     if not weighed:
         plans = ahead[:1]
         planreport.report(tried=plans)
@@ -4937,6 +5413,8 @@ def weigh_route(hub, start, goal, name, side, taxi, hearth, patience=None, ghost
     body = {"legs": name_flight_masters(hub, best["legs"], start, side), "yards": round(best["yards"]),
             "speed": speed, "weighed": weighed,
             "complete": not any(p.get("late") for p in plans)}
+    if best.get("pvpLevel"):
+        body["pvpLevel"] = best["pvpLevel"]
     if weighed and not best.get("late") and not best.get("cut"):
         body["minutes"] = minutes(best)
     other = next((p for p in plans[1:] if not p.get("late") and not p.get("cut")), None) if weighed else None

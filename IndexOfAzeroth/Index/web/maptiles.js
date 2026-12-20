@@ -1,8 +1,9 @@
 // The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 "use strict";
 
-const MAPTILES_MAX = 400;
-const MAPTILES_MID_MAX = 800;
+const MAPTILES_BUDGET = { big: 384 * 2 ** 20, small: 256 * 2 ** 20, bigFromGb: 8 };
+const mapTilesBudget = (gb = globalThis.navigator?.deviceMemory) => (gb >= MAPTILES_BUDGET.bigFromGb ? MAPTILES_BUDGET.big : MAPTILES_BUDGET.small);
+const MAPTILES_MAKING = 4;
 const MAPTILES_FULL_PX = 300;
 const MAPTILES_FAR_COUNT = 300;
 const MAPTILES_SKIRT = 0.5;
@@ -15,16 +16,21 @@ const MAPTILES_SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const MAPTILES_CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
 
 class MapTiles {
-  constructor({ picture, drawn, max = MAPTILES_MAX, midMax = MAPTILES_MID_MAX, ink, address }) {
-    Object.assign(this, { picture, drawn, max, midMax, ink, address });
+  constructor({ picture, drawn, budget = mapTilesBudget(), making = MAPTILES_MAKING, ink, address }) {
+    Object.assign(this, { picture, drawn, budget, making, ink, address });
     this.render = { version: null, instances: {} };
     this.rendered = new Map();
     this.boxes = new Map();
     this.mid = { version: null, keys: new Map() };
     this.floors = { version: null, instances: {} };
     this.images = new Map();
+    this.bytes = 0;
+    this.frame = 0;
+    this.underway = 0;
     this.seas = [];
   }
+
+  tick() { this.frame++; }
 
   setFloors(tiles) {
     this.floors = tiles?.instances ? tiles : { version: null, instances: {} };
@@ -41,6 +47,7 @@ class MapTiles {
   setMid(version, lists) {
     this.mid = { version: version ?? null, keys: new Map(Object.entries(lists || {}).map(([inst, keys]) => [String(inst), new Set(keys || [])])) };
     this.forget("mid");
+    this.forget("block");
   }
 
   hasRender(instance, key) { return !!this.rendered.get(String(instance))?.has(key); }
@@ -109,7 +116,7 @@ class MapTiles {
     const corners = MAPTILES_CORNERS.map(([dc, dr]) => gone(dc, 0) && gone(0, dr) && gone(dc, dr));
     const sides = [...open, ...corners].map(Number).join("");
     if (entry.skirts?.sides === sides) return entry.skirts.list;
-    const img = entry.img, n = img.naturalWidth || 512, d = MAPTILES_SKIRT, px = Math.round(n * d), list = [];
+    const img = entry.img, n = img.width || 512, d = MAPTILES_SKIRT, px = Math.round(n * d), list = [];
     const ease = (g, ramp) => {
       ramp.addColorStop(0, this.ink(1));
       ramp.addColorStop(0.45, this.ink(0.45));
@@ -152,35 +159,82 @@ class MapTiles {
     return list;
   }
 
+  src(kind, instance, key) {
+    if (kind === "mid") return this.address(`/detailview/render/${instance}/mid/${key}.webp`, this.mid.version);
+    if (kind === "block") return this.address(`/detailview/render/${instance}/${key}.webp`, this.mid.version);
+    if (kind === "render") return this.address(`/rendertile/${instance}/${key}.${this.render.pictures?.[instance] || "jpg"}`, this.render.version);
+    return this.address(`/tile/${instance}/${key}.jpg`, this.floors.instances[instance]?.[key]);
+  }
+
   load(kind, instance, key) {
     const id = `${kind}/${instance}/${key}`;
     let entry = this.images.get(id);
-    if (entry) {
-      this.images.delete(id);
-      this.images.set(id, entry);
-      return entry;
-    }
-    const img = this.picture(), list = kind === "render" ? this.render : kind === "mid" ? this.mid : this.floors;
-    entry = { img, ok: false, kind };
-    img.onload = () => { entry.ok = true; this.drawn(); };
-    img.src = kind === "mid" ? this.address(`/detailview/render/${instance}/mid/${key}.webp`, list.version)
-      : kind === "render" ? this.address(`/rendertile/${instance}/${key}.${list.pictures?.[instance] || "jpg"}`, list.version)
-      : this.address(`/tile/${instance}/${key}.jpg`, list.instances[instance]?.[key]);
+    if (entry) this.images.delete(id);
+    else entry = { id, src: this.src(kind, instance, key), kind, img: null, ok: false, made: false, looked: false };
+    entry.at = this.frame;
     this.images.set(id, entry);
-    const mid = kind === "mid", cap = mid ? this.midMax : this.max;
-    let count = 0;
-    for (const e of this.images.values()) if ((e.kind === "mid") === mid) count++;
-    if (count > cap) {
-      for (const [k, e] of this.images) if ((e.kind === "mid") === mid) { this.images.delete(k); break; }
-    }
+    if (!entry.ok && !entry.made && !entry.failed && this.underway < this.making) this.make();
     return entry;
   }
 
+  block(instance, key, ahead = false) {
+    const entry = this.load("block", instance, key);
+    if (!ahead) entry.looked = true;
+    return entry;
+  }
+  standIn(instance, key) {
+    const entry = this.images.get(`block/${instance}/${key}`);
+    if (!entry) return null;
+    entry.looked = true;
+    return entry.ok ? entry : null;
+  }
+
+  make() {
+    let next = null;
+    for (const [id, e] of this.images) {
+      if (e.ok || e.made) continue;
+      if (e.kind !== "block" && e.at < this.frame - 1) this.images.delete(id);
+      else if (!e.failed) next = e;
+    }
+    if (!next || this.underway >= this.making) return;
+    next.made = true;
+    this.underway++;
+    Promise.resolve(this.picture(next.src)).catch(() => null).then((pic) => {
+      this.underway--;
+      next.made = false;
+      if (this.images.get(next.id) !== next) pic?.close?.();
+      else if (!pic) next.failed = true;
+      else {
+        Object.assign(next, { img: pic, ok: true, bytes: 4 * pic.width * pic.height });
+        this.bytes += next.bytes;
+        this.trim();
+        if (next.kind !== "block" || next.looked) this.drawn();
+      }
+      this.make();
+    });
+    this.make();
+  }
+
+  trim() {
+    for (const [id, e] of this.images) {
+      if (this.bytes <= this.budget) return;
+      if (e.ok && e.kind !== "block" && e.at < this.frame) this.letGo(id);
+    }
+  }
+
+  letGo(id) {
+    const e = this.images.get(id);
+    this.images.delete(id);
+    if (!e?.ok) return;
+    this.bytes -= e.bytes;
+    e.img.close?.();
+  }
+
   forget(kind) {
-    for (const id of [...this.images.keys()]) if (id.startsWith(`${kind}/`)) this.images.delete(id);
+    for (const id of [...this.images.keys()]) if (id.startsWith(`${kind}/`)) this.letGo(id);
   }
 }
 
 if (typeof module === "object") {
-  module.exports = { MapTiles, MAPTILES_MAX, MAPTILES_MID_MAX, MAPTILES_FULL_PX, MAPTILES_FAR_COUNT, MAPTILES_SEA, MAPTILES_SKIRT, MAPTILES_SMOOTH };
+  module.exports = { MapTiles, MAPTILES_BUDGET, mapTilesBudget, MAPTILES_MAKING, MAPTILES_FULL_PX, MAPTILES_FAR_COUNT, MAPTILES_SEA, MAPTILES_SKIRT, MAPTILES_SMOOTH };
 }

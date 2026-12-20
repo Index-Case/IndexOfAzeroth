@@ -4,5 +4,11 @@
 name = Auction house
 server-prices = Auction prices from the Index server
 server-prices.text = The Index asks its price server for your auction house's prices every few minutes. The price server reads the auction house from Blizzard every hour, and your scans add to those prices. The Index goes online by itself only for these prices and for the group server under Options, Group server, when Connect at startup is on there. With this off, the Index asks nothing and its prices come from your scans alone.
+upgrade-popup = Pop-up for a big upgrade find
+upgrade-popup.text = After a scan, a pop-up shows when the auction house lists a clear upgrade for you well under its fair price that you can afford. The Index shows one pop-up at most for each scan. With this off, the marks in My Next Upgrades stay.
+snipe-popup = Pop-up for a snipe
+snipe-popup.text = After a scan, a pop-up shows when the auction house lists an item far under the price its sales back up, one worth buying at once. The Index shows one pop-up at most for each scan and tells each find once. With this off, the Buy list stays as it is.
+upgrade-colours = Source colours in My Next Upgrades
+upgrade-colours.text = Each upgrade's row in My Next Upgrades shows in the colour of where the item comes from, with the name of that source written large behind the row. The switch beside the help of My Next Upgrades turns this on and off too.
 session-hours = Session length
-session-hours.text = How long you play a profession in one sitting. The Professions panel of the Auction House window works out gold per hour over a session of this length.
+session-hours.text = How long you craft in one session at High effort. The Professions panel of the Auction House window counts a batch of up to this long for its Most profitable right now card at that effort.

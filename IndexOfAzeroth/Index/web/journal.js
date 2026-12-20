@@ -110,8 +110,9 @@ function upgradeTag(it, u, up, cmp) {
 
 function rowCompare(id, it) {
   loadGear();
-  const st = it.st || gear.data?.items?.[id]?.st || statCache[id]?.st, r = replaced(it.inv);
-  return st && r.known ? compareGear({ st: inSlot(st, r.slot) }, r.against) : null;
+  const st = it.st || gear.data?.items?.[id]?.st || statCache[id]?.st, r = replaced(it.inv, st);
+  const cmp = st && r.known ? compareGear({ st: inSlot(st, r.slot) }, r.against) : null;
+  return cmp && { ...cmp, hand: handWords(r, st) };
 }
 
 function isUpgrade(it) {
@@ -228,7 +229,7 @@ function dungeonForEntrance(name) {
 function itemRowHtml({ id, icon, q, name, line = "", more = "", after = "", cls = "" }) {
   const color = QUALITY[q] || tint("white");
   return `<div class="j-item${cls ? ` ${cls}` : ""}" data-tip="${esc(id)}"><img src="${icon}" alt="" class="q${esc(q)}">
-    <div class="j-item-text"><b style="color:${color}">${esc(name)}</b><small>${line}</small>${more}</div>${after}</div>`;
+    <div class="j-item-text"><b style="color:${color}">${esc(name)}</b>${id ? copyKeyHtml(name) : ""}<small>${line}</small>${more}</div>${after}</div>`;
 }
 
 function starButton(id) {

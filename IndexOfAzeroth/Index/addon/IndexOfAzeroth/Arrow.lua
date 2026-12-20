@@ -424,7 +424,7 @@ function ns.FollowPath(path, leg, px, py)
   local best, near, join, least = leg, first == leg and math.huge or dist(path[leg], px, py), nil, math.huge
   for i = math.max(2, leg), #path do
     if stop and stop < i then stop = ns.CoverStop(path, i) end
-    if stop ~= i and (onLevel(path[i - 1]) or onLevel(path[i])) then
+    if stop ~= i and (i == leg or onLevel(path[i - 1]) or onLevel(path[i])) then
       local _, _, _, d, len2 = Geo.NearestOnSegment(path[i - 1][1], path[i - 1][2], path[i][1], path[i][2], px, py)
       if d < near then best, near = i, d end
       if d <= least and len2 > 0 then join, least = i, d end

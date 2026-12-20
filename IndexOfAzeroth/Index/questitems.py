@@ -159,6 +159,32 @@ class Items:
         return [{"kind": FISH, "name": name, "count": count, "spots": spots, GET_FIRST: int(item),
                  "text": f"Fish for {f'{count} ' if count > 1 else ''}{name}"}]
 
+    def goods(self):
+        if not hasattr(self, "_goods"):
+            self._goods = {(v.get("n") or "").lower(): int(i) for i, v in self.professions.items()
+                           if v.get("n") and (v.get("made") or (v.get("loot") or {}).get("gathered")
+                                              or (v.get("loot") or {}).get("skinned"))}
+        return self._goods
+
+    def bought(self, q, auction, bags=()):
+        goods, out, npcs = self.goods(), [], None
+        for t in q.get("targets") or ():
+            item = goods.get((t.get("name") or "").lower()) if t.get("kind") == "loot" and not t.get("inside") else None
+            if item is None or item in bags:
+                out.append(t)
+                continue
+            npcs = auction(q) if npcs is None else npcs
+            spots = [s for n in npcs for s in spots_of(self.index, "npc", n, self.closed)[0]]
+            if not spots:
+                out.append(t)
+                continue
+            count, name = t.get("count") or 1, t["name"]
+            out.append({"kind": "talk", "buy": True, "auction": True, "name": name, "count": count, "spots": spots,
+                        GET_FIRST: item, "mobs": list(npcs),
+                        "names": {str(m): self.name("npc", m) for m in npcs if self.name("npc", m)},
+                        "text": f"{BUY_WORD} {f'{count} ' if count > 1 else ''}{name} at the auction house"})
+        return {**q, "targets": out} if any(t.get("auction") for t in out) else q
+
     def pocket(self, item, name, npcs, count):
         spots = [s for n in npcs for s in spots_of(self.index, "npc", n, self.closed)[0]]
         if not spots:
@@ -332,10 +358,14 @@ def kept_out(t, bags):
     return any(have) if t.get(ANY) else all(have)
 
 
-def adder(index, bags=(), side=None, mobs=None, quests=None):
-    bags, kept, world = set(bags), {}, Items(index, side, mobs, quests)
+def adder(index, bags=(), side=None, mobs=None, quests=None, auction=None):
+    bags, kept, world, traded = set(bags), {}, Items(index, side, mobs, quests), {}
 
     def with_gets(q):
+        if auction:
+            if q["id"] not in traded:
+                traded[q["id"]] = world.bought(q, auction, bags)
+            q = traded[q["id"]]
         if not q.get("items"):
             return q
         if q["id"] not in kept:

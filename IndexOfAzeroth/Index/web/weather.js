@@ -79,10 +79,9 @@ class LandWeather {
       this.shapeCanvas = this.canvas(w, h);
       this.maskCanvas = this.canvas(w, h);
     }
-    const g = this.shapeCanvas.getContext("2d");
+    const g = this.shapeCanvas.getContext("2d", { willReadFrequently: true });
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = "source-over";
-    g.clearRect(0, 0, w, h);
     at.place(g, k);
     const spot = (n, w) => worldToFrac(at.display, { inst: m.instance, n, w }, at.maps);
     const box = [Infinity, Infinity, -Infinity, -Infinity];
@@ -99,26 +98,41 @@ class LandWeather {
     };
     const capitals = Object.values(at.maps).filter((c) => c.areas && c.world && c.instance === m.instance);
     const named = capitals.some((c) => c.areas.zones.includes(zone));
-    g.imageSmoothingEnabled = true;
+    let img, zoneRect;
     if (m.highlight) {
-      const img = this.shape(zone), r = rect(m.world.top, m.world.left, m.world.bottom, m.world.right);
-      if (!img || !r) return null;
-      g.drawImage(img, r[0], r[1], r[2], r[2]);
+      img = this.shape(zone);
+      zoneRect = rect(m.world.top, m.world.left, m.world.bottom, m.world.right);
+      if (!img || !zoneRect) return null;
     } else if (!named) {
-      const r = rect(m.world.top, m.world.left, m.world.bottom, m.world.right);
-      if (r) { g.fillStyle = tint("black"); g.fillRect(...r); }
+      zoneRect = rect(m.world.top, m.world.left, m.world.bottom, m.world.right);
     }
-    for (const c of capitals) {
+    const cells = capitals.map((c) => {
       const a = c.areas, r = rect(c.world.top, c.world.left, c.world.top - a.rows * a.cell, c.world.left - a.cols * a.cell, a.zones.includes(zone));
+      return [a, r];
+    });
+    if (!(box[2] > box[0])) return null;
+    const cover = weatherCover(Math.max((box[2] - box[0]) / w, (box[3] - box[1]) / h));
+    if (cover === 1) {
+      this.maskKey = key;
+      this.made = { cover, box: [0, 0, at.width, at.height] };
+      return this.made;
+    }
+    const t = g.getTransform(), across = at.maps[at.display]?.world;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, w, h);
+    at.place(g, k);
+    g.imageSmoothingEnabled = true;
+    if (img) g.drawImage(img, zoneRect[0], zoneRect[1], zoneRect[2], zoneRect[2]);
+    else if (zoneRect) { g.fillStyle = tint("black"); g.fillRect(...zoneRect); }
+    for (const [a, r] of cells) {
       if (!r) continue;
       g.globalCompositeOperation = "destination-out";
       g.drawImage(this.cellPicture(a, zone, false), ...r);
       g.globalCompositeOperation = "source-over";
       g.drawImage(this.cellPicture(a, zone, true), ...r);
     }
-    const t = g.getTransform(), across = at.maps[at.display]?.world;
     const band = WEATHER_MASK.feather * Math.hypot(t.a, t.b) * at.size.w / (across ? Math.abs(across.left - across.right) : 1);
-    const out = this.maskCanvas.getContext("2d");
+    const out = this.maskCanvas.getContext("2d", { willReadFrequently: true });
     out.setTransform(1, 0, 0, 1, 0, 0);
     out.globalCompositeOperation = "copy";
     out.filter = `blur(${(band / 2).toFixed(1)}px)`;
@@ -129,8 +143,6 @@ class LandWeather {
     weatherFeather(px.data);
     out.putImageData(px, 0, 0);
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (!(box[2] > box[0])) return null;
-    const cover = weatherCover(Math.max((box[2] - box[0]) / w, (box[3] - box[1]) / h));
     if (cover > 0) {
       out.globalAlpha = cover;
       out.fillStyle = tint("black");
@@ -174,21 +186,28 @@ class LandWeather {
   draw(ctx, now, dpr) {
     const j = this.job, mask = this.storm.view?.mask;
     if (!j || !mask) return false;
-    const m = mask.canvas, [x0, y0, x1, y1] = mask.box, sx = m.width / ctx.canvas.width, sy = m.height / ctx.canvas.height;
+    const m = mask.canvas, [x0, y0, x1, y1] = mask.box;
     if (!(x1 > x0 && y1 > y0)) return false;
     if (!j.mul) return this.storm.draw(ctx, now, dpr);
-    if (!this.tinted || this.tinted.width !== m.width || this.tinted.height !== m.height) this.tinted = this.canvas(m.width, m.height);
-    const t = this.tinted.getContext("2d");
-    t.globalCompositeOperation = "copy";
-    t.drawImage(m, 0, 0);
-    t.globalCompositeOperation = "source-in";
-    t.fillStyle = `rgb(${j.mul.map((v) => Math.round(v * 255)).join(", ")})`;
-    t.fillRect(0, 0, m.width, m.height);
+    const colour = `rgb(${j.mul.map((v) => Math.round(v * 255)).join(", ")})`;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = Math.min(1, j.strength * this.storm.zoomIn);
     ctx.globalCompositeOperation = "multiply";
-    ctx.drawImage(this.tinted, x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy, x0, y0, x1 - x0, y1 - y0);
+    if (mask.cover === 1) {
+      ctx.fillStyle = colour;
+      ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    } else {
+      const sx = m.width / ctx.canvas.width, sy = m.height / ctx.canvas.height;
+      if (!this.tinted || this.tinted.width !== m.width || this.tinted.height !== m.height) this.tinted = this.canvas(m.width, m.height);
+      const t = this.tinted.getContext("2d");
+      t.globalCompositeOperation = "copy";
+      t.drawImage(m, 0, 0);
+      t.globalCompositeOperation = "source-in";
+      t.fillStyle = colour;
+      t.fillRect(0, 0, m.width, m.height);
+      ctx.drawImage(this.tinted, x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy, x0, y0, x1 - x0, y1 - y0);
+    }
     ctx.restore();
     this.storm.draw(ctx, now, dpr);
     return true;

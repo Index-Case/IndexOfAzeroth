@@ -695,6 +695,7 @@ class Auctions:
         self.realm_now = realm_now or (lambda: None)
         self.faction_now = faction_now or (lambda: None)
         self.worked = {}
+        self._last_listed = None
         self.lock = threading.RLock()
         self.houses = {}
         self.live = None
@@ -1043,51 +1044,47 @@ class Auctions:
         h = self._house_for(house)
         if not h:
             return {"house": None, "items": {}}
-        listing = h.listing()
+        listing, kept = h.listing(), self.keyed_sales(h)
         now = self.now()
         infos = self.infos(sorted({str(k) for k in keys}))
         out = {}
-        with h.lock:
-            kept = h.keyed_sales()
-            seen = set(listing) | set(kept)
-            for key in keys:
-                key = str(key)
-                rows = listing[key][1] if key in listing else []
-                sold = kept.get(key, [])
-                listed = listed_stats(rows) if rows else None
-                sales = sales_stats(sold, now) if sold else None
-                value, source = value_of(listed, sales)
-                info = infos.get(key) or {}
-                out[key] = {"name": info.get("n"), "q": info.get("q"), "icon": info.get("icon"), "listed": listed,
-                            "sales": sales, "value": value, "from": source,
-                            "scanned": listing[key][0] if key in listing else None,
-                            "suffixes": None if ":" in key else sorted(k for k in seen if k.startswith(key + ":"))}
+        seen = set(listing) | set(kept)
+        for key in keys:
+            key = str(key)
+            rows = listing[key][1] if key in listing else []
+            sold = kept.get(key, [])
+            listed = listed_stats(rows) if rows else None
+            sales = sales_stats(sold, now) if sold else None
+            value, source = value_of(listed, sales)
+            info = infos.get(key) or {}
+            out[key] = {"name": info.get("n"), "q": info.get("q"), "icon": info.get("icon"), "listed": listed,
+                        "sales": sales, "value": value, "from": source,
+                        "scanned": listing[key][0] if key in listing else None,
+                        "suffixes": None if ":" in key else sorted(k for k in seen if k.startswith(key + ":"))}
         return {"house": h.key, "items": out}
 
     def items(self, house=None, words=None, most=None):
         h = self._house_for(house)
         if not h:
             return {"house": None, "items": []}
-        listing = h.listing()
+        listing, kept = h.listing(), self.keyed_sales(h)
         infos = self.infos(sorted(listing))
         words = (words or "").strip().lower()
         out = []
         now = self.now()
-        with h.lock:
-            kept = h.keyed_sales()
-            for key, (_, rows) in listing.items():
-                info = infos.get(key) or {}
-                if words and words not in (info.get("n") or "").lower():
-                    continue
-                listed = listed_stats(rows)
-                sold = kept.get(key, [])
-                sales = sales_stats(sold, now) if sold else None
-                value, source = value_of(listed, sales)
-                out.append({"item": key, "name": info.get("n"), "q": info.get("q"), "icon": info.get("icon"),
-                            "auctions": listed["auctions"], "quantity": listed["quantity"],
-                            "low": (listed.get("bottom") or [None])[0], "average": listed.get("average"),
-                            "high": (listed.get("top") or [None])[0], "sold": sales["sold"] if sales else 0,
-                            "value": value, "from": source})
+        for key, (_, rows) in listing.items():
+            info = infos.get(key) or {}
+            if words and words not in (info.get("n") or "").lower():
+                continue
+            listed = listed_stats(rows)
+            sold = kept.get(key, [])
+            sales = sales_stats(sold, now) if sold else None
+            value, source = value_of(listed, sales)
+            out.append({"item": key, "name": info.get("n"), "q": info.get("q"), "icon": info.get("icon"),
+                        "auctions": listed["auctions"], "quantity": listed["quantity"],
+                        "low": (listed.get("bottom") or [None])[0], "average": listed.get("average"),
+                        "high": (listed.get("top") or [None])[0], "sold": sales["sold"] if sales else 0,
+                        "value": value, "from": source})
         out.sort(key=lambda e: ((e["name"] or "~").lower(), e["item"]))
         return {"house": h.key, "items": out[:most] if most else out}
 
@@ -1107,12 +1104,15 @@ class Auctions:
                 self.worked[key] = got
         return got
 
+    def keyed_sales(self, h):
+        return self._worked("sales", h, h.keyed_sales)
+
     def by_item(self, h):
         def make():
             out = collections.defaultdict(dict)
             for key, (_, rows) in h.listing().items():
                 out[int(key.split(":")[0])].setdefault(key, ([], []))[0].extend(rows)
-            for key, rows in h.keyed_sales().items():
+            for key, rows in self.keyed_sales(h).items():
                 out[int(key.split(":")[0])].setdefault(key, ([], []))[1].extend(rows)
             return dict(out)
         return self._worked("items", h, make)
@@ -1152,14 +1152,29 @@ class Auctions:
         counts = {i: sum(len(rows) for rows, _ in keys.values()) for i, keys in self.by_item(h).items()}
         return {i: n for i, n in counts.items() if n}
 
+    def listed_keys(self, house=None):
+        h = self._house_for(house)
+        out = {}
+        for keys in (self.by_item(h) if h else {}).values():
+            for key, (rows, _) in keys.items():
+                k = parse_key(key)
+                if k is not None and rows:
+                    out[k] = out.get(k, 0) + len(rows)
+        return out
+
     def summaries(self, keys, house=None):
         import auctionmarket
+        from upgradefinds import fair_price
         h = self._house_for(house)
         if not h:
             return {"house": None, "items": {}}
         have, listing = self.by_item(h), h.listing()
-        older = {r["item"]: r["lastListed"] for r in (auctionmarket.load(h.folder) or {}).get("items") or ()
-                 if r.get("lastListed")}
+        market = auctionmarket.load(h.folder)
+        got = self._last_listed
+        if got is None or got[0] is not market:
+            got = self._last_listed = (market, {r["item"]: r["lastListed"] for r in (market or {}).get("items") or ()
+                                                if r.get("lastListed")})
+        older = got[1]
         out = {}
         for key in map(str, keys):
             rows, sold = (have.get(int(key.partition(":")[0])) or {}).get(key, ([], []))
@@ -1171,6 +1186,7 @@ class Auctions:
             out[key] = {"auctions": listed.get("auctions", 0), "quantity": listed.get("quantity", 0), "low": low,
                         "average": listed.get("average"), "high": (listed.get("top") or [None])[0], "sold": len(sold),
                         "value": low, "scanned": listing[key][0] if rows else None,
+                        "fair": fair_price(h.folder if h.keep else None, key),
                         "last": {"at": last[0], "price": round(last[1])} if last else None}
         return {"house": h.key, "items": out}
 

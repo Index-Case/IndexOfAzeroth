@@ -3,7 +3,7 @@
 
 const SEA = { side: 129, version: 3, header: 8, far: 9, scale: 1, fps: 30, open: 2000, cut: 40, travel: [0.3, 30], force: 3.5, eye: 1.1, eyeShift: [-0.24, -0.12],
   fft: { n: 128, sizes: [251.3, 37.7, 7.13], turns: [0, 1.13, 2.41], offsets: [[0, 0], [0.37, 0.71], [0.83, 0.19]], shortest: [9.4, 1.78, 0.25] },
-  g: 9.81 / 0.9144, choppy: 1.15, groundPx: 1024, groundUntil: 1.2, keep: 400 };
+  g: 9.81 / 0.9144, choppy: 1.15, groundPx: 1024, groundUntil: 1.2, keep: 400, shrink: 4 };
 
 function decodeSea(buf) {
   if (!buf || buf.byteLength < SEA.header) return null;
@@ -1800,7 +1800,7 @@ class Sea {
       gl.texImage2D(gl.TEXTURE_2D, 0, format, kx * px, ky * px, 0, format === gl.RGBA8 ? gl.RGBA : gl.ALPHA, gl.UNSIGNED_BYTE, null);
       this[which] = { kx, ky, ids: new Array(kx * ky).fill(null) };
     }
-    if (!img || img.naturalWidth !== px || img.naturalHeight !== px) return false;
+    if (!img || (img.naturalWidth ?? img.width) !== px || (img.naturalHeight ?? img.height) !== px) return false;
     if (this[which].ids[at2] !== tag) {
       this.bind(0, this.tex[tex]);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, sx * px, sy * px, format === gl.RGBA8 ? gl.RGBA : gl.ALPHA, gl.UNSIGNED_BYTE, img);
@@ -1822,11 +1822,15 @@ class Sea {
     return !!this.mask && this.maskShown !== null;
   }
 
-  layoutSlots(instances, boxes) {
-    const a = this.atlas, S = SEA.side, widths = new Map(a.widths);
-    instances.forEach((inst, i) => widths.set(inst, Math.max(widths.get(inst) || 0, boxes[i][2] - boxes[i][0] + 1)));
-    const ky = Math.max(a.ky, 1, ...boxes.map((b) => b[3] - b[1] + 1));
-    if (ky === a.ky && [...widths].every(([inst, w]) => a.widths.get(inst) === w)) return true;
+  layoutSlots(instances, boxes, held = false) {
+    const a = this.atlas, S = SEA.side, view = new Map();
+    instances.forEach((inst, i) => view.set(inst, Math.max(view.get(inst) || 0, boxes[i][2] - boxes[i][0] + 1)));
+    const deep = Math.max(1, ...boxes.map((b) => b[3] - b[1] + 1)), sum = (m) => [...m.values()].reduce((s, w) => s + w, 0);
+    const shrink = !held && a.ky * sum(a.widths) >= SEA.shrink * deep * sum(view);
+    const widths = new Map(shrink ? view : a.widths);
+    if (!shrink) for (const [inst, w] of view) widths.set(inst, Math.max(widths.get(inst) || 0, w));
+    const ky = shrink ? deep : Math.max(a.ky, deep);
+    if (ky === a.ky && widths.size === a.widths.size && [...widths].every(([inst, w]) => a.widths.get(inst) === w)) return true;
     let kx = 0;
     const firsts = new Map();
     for (const inst of [...widths.keys()].sort((x, y) => x - y)) { firsts.set(inst, kx); kx += widths.get(inst); }
@@ -1855,7 +1859,7 @@ class Sea {
   }
 
   paint({ instance, rendered, tileYards, at, width, height, light, t, hours = 0, day = 0.5, shade = null, clouds = null, middle = null,
-    onWorld = null, ground = null, circles = [] }) {
+    onWorld = null, ground = null, circles = [], held = false }) {
     if (!(width > 0) || !(height > 0) || !(tileYards > 0)) return false;
     const frame = viewMatrix(at, width, height), ypx = Math.hypot(frame[0], frame[1]);
     this.ypx = ypx;
@@ -1868,7 +1872,7 @@ class Sea {
     const gl = this.gl, S = SEA.side, most = this.most;
     const boxes = open ? parts.map((g) => seaBox(corners.map((p) => placedAt(g.place, p)), tileYards)) : [];
     this.keepMost = Math.max(SEA.keep, boxes.reduce((n, [c0, r0, c1, r1]) => n + (c1 - c0 + 1) * (r1 - r0 + 1), 0) + 1);
-    if (open && !this.layoutSlots(parts.map((g) => g.instance), boxes)) return false;
+    if (open && !this.layoutSlots(parts.map((g) => g.instance), boxes, held)) return false;
     const { kx, ky } = this.atlas;
     const G = SEA.groundPx, close = ypx <= SEA.groundUntil && kx * G <= most && ky * G <= most;
     const tags = new Float32Array(Math.max(1, kx * ky) * 4);

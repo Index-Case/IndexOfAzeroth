@@ -33,9 +33,333 @@ function refreshTravel() {
   const ask = getJson(`/api/travel?faction=${encodeURIComponent(faction)}`, { share: true });
   if (!ask) return;
   travel.loading = true;
-  ask.then((d) => { travel.data = d; travel.key = faction; redraw(); }, () => {}).finally(() => { travel.loading = false; });
+  ask.then((d) => {
+    travel.data = d;
+    travel.key = faction;
+    if (!faction) travel.all = d;
+    redraw();
+  }, () => {}).finally(() => { travel.loading = false; });
 }
 on("update", refreshTravel);
+
+const sailingClock = { realm: null, lines: {}, pending: false, changes: 0 };
+function refreshSailings() {
+  const realm = app.who?.realm;
+  if (!realm || sailingClock.realm === realm || sailingClock.pending || Date.now() < sailingClock.retry) return;
+  const ask = getJson("/api/sailings", { quiet: true });
+  if (!ask) return;
+  const changes = sailingClock.changes;
+  sailingClock.pending = true;
+  sailingClock.retry = Date.now() + 5000;
+  ask.then((d) => {
+    if (d?.realm === app.who?.realm && d.realm === realm && changes === sailingClock.changes) {
+      sailingClock.realm = realm;
+      sailingClock.lines = d.lines || {};
+      redraw();
+    }
+  }, () => {}).finally(() => { sailingClock.pending = false; });
+}
+on("snapshot", (snap) => {
+  const version = snap.groupServer?.sailingVersion;
+  if (version == null || version === sailingClock.version) return;
+  sailingClock.version = version;
+  sailingClock.changes++;
+  sailingClock.realm = null;
+  sailingClock.retry = 0;
+  refreshSailings();
+});
+on("update", refreshSailings);
+
+function recordSailing(ride, when, missed = false) {
+  const { line, port } = ride.leg, realm = app.who?.realm;
+  if (!line || !realm || !Number.isFinite(when)) return;
+  const version = ++sailingClock.changes;
+  if (missed) delete sailingClock.lines[line];
+  const sent = postJson("/api/sailings", { realm, line, port, time: when, missed }, { quiet: true });
+  sent?.then((d) => {
+    if (app.who?.realm !== realm || version !== sailingClock.changes) return;
+    if (sailingClock.realm !== realm) sailingClock.realm = null;
+    else if (d.clock) sailingClock.lines[line] = d.clock;
+    else delete sailingClock.lines[line];
+    redraw();
+  }, () => { sailingClock.realm = null; });
+}
+
+function sailingPhase(net, leg, now) {
+  const clock = sailingClock.lines[leg.line];
+  if (!clock || sailingClock.realm !== app.who?.realm || now < clock.time) return;
+  const legs = net.crossings.filter((l) => l.line === leg.line);
+  const cycle = clock.cycle, nominal = legs.reduce((n, l) => n + l.period, 0);
+  if (!legs[clock.stop] || !(cycle > 0) || Math.abs(cycle - nominal) > 5) return;
+  const offset = (port) => legs.slice(0, port).reduce((n, l) => n + l.period, 0);
+  const elapsed = now - clock.time - (offset(leg.port) - offset(clock.stop)) * cycle / nominal;
+  const since = (elapsed % cycle + cycle) % cycle;
+  const prev = legs.at(leg.port - 1), dwell = prev.period * cycle / nominal - prev.seconds;
+  const dep = cycle - since;
+  return { since, dep, arrival: dep - dwell, docked: dep <= dwell };
+}
+
+const sailingTime = (seconds) => {
+  const s = Math.ceil(seconds);
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+};
+
+function drawTimetable(size, scale) {
+  if (!app.who?.realm || app.dungeon || app.replayYou || poi.hide.on) return;
+  const map = app.displayMap, now = Date.now() / 1000, labels = [];
+  let moving = false;
+  for (const kind of ["boat", "zeppelin"]) {
+    if (!kindShown(kind)) continue;
+    const net = travel.data?.[kind];
+    for (const leg of net?.crossings || []) {
+      const phase = sailingPhase(net, leg, now);
+      if (!phase) continue;
+      const from = net.stops[leg.from], to = net.stops[leg.to];
+      const dock = worldToFrac(map, from, app.maps, worldRound(map));
+      if (dock) {
+        const [x,y] = toScreen(...dock, size, scale, map);
+        if (x >= 0 && x < W && y >= 0 && y < H) {
+          const arrival = phase.docked ? "Docked" : "Arr ~" + sailingTime(phase.arrival);
+          labels.push({ x, y, text: arrival + "   Dep ~" + sailingTime(phase.dep) });
+        }
+      }
+      if (leg.line === app.crossing?.leg.line || (!phase.docked && phase.since >= leg.seconds)) continue;
+      const ride = { ...crossingTrack(leg.track), leg, from, to };
+      const path = crossingPath(ride, map, size);
+      let mark;
+      if (path) {
+        const pts = path.map(([x,y]) => toScreen(x, y, size, scale, map)), cum = lengths(pts);
+        mark = pointAt(pts, cum, phase.docked ? 0 : cum.at(-1) * phase.since / leg.seconds);
+      } else {
+        const at = phase.docked ? 0 : ride.total * phase.since / leg.seconds;
+        const i = ride.yards.findIndex((v,j) => j && j !== ride.split && v >= at);
+        if (i < 1) continue;
+        const [inst,n,w] = ride.track[i-1], [,n2,w2] = ride.track[i];
+        const f = (at - ride.yards[i-1]) / (ride.yards[i] - ride.yards[i-1] || 1);
+        const p = worldToFrac(map, {inst,n:n+(n2-n)*f,w:w+(w2-w)*f}, app.maps, worldRound(map));
+        if (!p) continue;
+        const [x,y] = toScreen(...p, size, scale, map);
+        mark = { x, y, angle: Math.atan2(n-n2, w-w2) + app.view.rot };
+      }
+      if (!mark || mark.x < -72 || mark.x > W+72 || mark.y < -72 || mark.y > H+72) continue;
+      drawVehicle({ ...mark, kind }, yardPx(map, size, scale));
+      moving ||= !phase.docked;
+    }
+  }
+  if (labels.length) {
+    ctx.save();
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const placed = [];
+    for (const label of labels) {
+      const w = ctx.measureText(label.text).width + 16;
+      const x = Math.max(2, label.x + w + 23 > W ? label.x - w - 20 : label.x + 20);
+      let y = Math.max(12, Math.min(H-12, label.y - 20));
+      const step = y < H/2 ? 23 : -23;
+      while (placed.some((p) => Math.abs(p.y-y) < 23 && p.x < x+w && x < p.x+p.w)) y += step;
+      placed.push({ x, y, w });
+      ctx.fillStyle = "rgba(7,19,25,0.93)";
+      ctx.fillRect(x, y-10, w, 20);
+      ctx.fillStyle = tint("gold");
+      ctx.fillText(label.text, x+8, y);
+    }
+    ctx.restore();
+  }
+  if (moving || labels.length) redrawIn(moving ? 160 : 1000);
+}
+
+const departures = new Map();
+const DECK_YARDS = 45;
+const crossingLoading = (ride) => ride.split > 0 && !ride.last.across &&
+  ride.last.at >= ride.yards[Math.max(0, ride.split - 2)] - DECK_YARDS;
+
+function crossingNetwork() {
+  const d = travel.data;
+  if (!travel.all && !travel.request && (d?.boat?.crossings || d?.zeppelin?.crossings)) {
+    const ask = getJson("/api/travel?faction=", { share: true });
+    if (ask) travel.request = ask.then((all) => { travel.all = all; }, () => {});
+  }
+  return travel.all || d;
+}
+
+function boardCrossing(p, now) {
+  const networks = crossingNetwork();
+  let best = null;
+  for (const kind of ["boat", "zeppelin"]) {
+    const net = networks?.[kind];
+    for (const leg of net?.crossings || []) {
+      const from = net.stops[leg.from], to = net.stops[leg.to];
+      if (!from || !to || !leg.track?.length || !(leg.seconds > 0) || from.inst !== p.inst) continue;
+      const d = Math.hypot(p.n - from.n, p.w - from.w);
+      let start = departures.get(leg);
+      if (d > 180) { departures.delete(leg); continue; }
+      if ((!start || start.character !== app.character) && d <= TRAVEL_MATCH) {
+        start = { ...crossingTrack(leg.track), kind, leg, from, to, character: app.character };
+        departures.set(leg, start);
+      }
+      if (!start || start.character !== app.character) continue;
+      const pos = crossingPosition(start, p);
+      if (!pos || pos.off > DECK_YARDS || pos.across) { departures.delete(leg); continue; }
+      const dt = (now - start.time) / 1000, speed = app.state.speed;
+      if (!start.last || pos.at < start.last.at - 5 || dt > 4 || dt < 0 || (start.moves && now - start.moved > 2500)) {
+        start.origin = pos.at;
+        start.moves = start.personal = 0;
+        start.moved = now;
+      } else {
+        if (!start.moves && !speed && !start.speed) start.personal = 0;
+        start.personal += Math.max(start.speed, speed) * dt;
+        if (pos.at > start.last.at + 0.05) {
+          if (pos.at - start.last.at > 15 + dt * 60) { departures.delete(leg); continue; }
+          if (!start.moves) start.depart = now;
+          start.moved = now;
+          start.moves++;
+        }
+      }
+      const phase = sailingPhase(net, leg, Date.now() / 1000);
+      if (phase?.docked && phase.dep <= 8 && d < 30 && !speed) start.waiting = now;
+      if (phase && phase.since > 18 && phase.since < 30 && now - start.waiting < 38000 && d < 30 && !speed &&
+          !start.moves && [app.route, app.tracks?.epic?.route].some((r) => r?.legs?.find((l) => l.line)?.line === leg.line)) {
+        recordSailing(start, Date.now() / 1000, true);
+      }
+      start.time = now;
+      start.speed = speed;
+      start.last = pos;
+      const moved = pos.at - start.origin;
+      if (start.moves >= 2 && moved >= 35 && moved - start.personal >= 30 && (!best || pos.off < best.last.off)) best = start;
+    }
+  }
+  if (!best) return;
+  departures.clear();
+  const v = app.view;
+  const placed = regionOf(best.from.inst, app.maps) && regionOf(best.to.inst, app.maps);
+  if (followingYou() && !app.replayYou && !v.backTo && placed) {
+    best.before = { zoom: v.zoom, world: v.world, continent: v.continent, zoneZoom: v.zoneZoom };
+    v.zoneZoom = v.zoom;
+    v.world = best.from.inst !== best.to.inst || !continentMap(best.from.inst);
+    v.continent = v.world ? null : "crossing";
+    app.band.pull = 0;
+  }
+  best.started = now;
+  best.forward = 0;
+  best.deckSpeed = (best.last.at - best.origin) * 1000 / Math.max(1000, now - best.depart);
+  recordSailing(best, (Date.now() - (now - best.depart)) / 1000);
+  app.crossing = best;
+  redraw();
+}
+
+function finishCrossing() {
+  const ride = app.crossing;
+  departures.clear();
+  if (!ride) return;
+  if (ride.before) Object.assign(app.view, ride.before);
+  app.crossing = null;
+  redraw();
+}
+
+function updateCrossing(now = performance.now()) {
+  const ride = app.crossing, state = app.state;
+  if (app.dungeon || state?.flags?.taxi || state?.flags?.dead || state?.flags?.ghost ||
+      (ride && (ride.character !== app.character || now - ride.started > ride.leg.seconds * 1000 + 30000))) {
+    return finishCrossing();
+  }
+  const p = app.link?.ok && playerWorld();
+  if (!ride) {
+    if (!p || !Number.isFinite(state.speed) || state.speed < 0) return departures.clear();
+    return boardCrossing(p, now);
+  }
+  const pos = p && crossingPosition(ride, p);
+  if (p && (!pos || pos.off > DECK_YARDS || pos.at < ride.last.at - DECK_YARDS ||
+      (p.inst === ride.to.inst && Math.hypot(p.n - ride.to.n, p.w - ride.to.w) < 20))) return finishCrossing();
+  if (pos && state.speed > 0 && !crossingLoading(ride)) {
+    const walk = ride.walking ??= { since: now, at: pos.at, time: now, yards: 0 };
+    walk.yards += state.speed * (now - walk.time) / 1000;
+    walk.time = now;
+    if (now - walk.since > 3000) {
+      if (pos.at - walk.at <= walk.yards + 2) return finishCrossing();
+      ride.walking = null;
+    }
+  } else ride.walking = null;
+  if (pos && (pos.at > ride.last.at || (pos.across && !ride.last.across))) {
+    const dt = (now - ride.time) / 1000;
+    if (dt > 0 && dt < 2 && pos.across === ride.last.across) {
+      const along = pos.at - ride.last.at;
+      if (state.speed > 0) {
+        const step = Math.min(state.speed * dt, Math.max(-state.speed * dt, along - ride.deckSpeed * dt));
+        ride.forward = Math.max(-24, Math.min(24, ride.forward + step));
+      } else ride.deckSpeed += (along / dt - ride.deckSpeed) * Math.min(1, dt);
+    }
+    if (pos.across && !ride.last.across) ride.resume = { time: now, from: crossingProgress(ride, now) };
+    ride.last = pos;
+    ride.time = now;
+  }
+  if (now - ride.time > (crossingLoading(ride) ? 30000 : 6000)) return finishCrossing();
+  if (ride.before && app.replayYou) {
+    Object.assign(app.view, ride.before);
+    ride.before = null;
+  }
+}
+on("update", () => updateCrossing());
+
+function crossingProgress(ride, now) {
+  const gap = ride.split < 0 ? 0 : Math.min(20, ride.leg.seconds / 5) / ride.leg.seconds;
+  const live = ride.last.at / ride.total * (1 - gap) + (ride.last.across ? gap : 0);
+  if (ride.resume && now < ride.resume.time + 4000) {
+    const t = Math.max(0, now - ride.resume.time) / 4000;
+    return ride.resume.from + (live - ride.resume.from) * t * t * (3 - 2 * t);
+  }
+  const estimate = Math.max(0, now - ride.time) / (1000 * ride.leg.seconds);
+  return Math.min(1, live + (crossingLoading(ride) ? Math.min(gap, estimate) : 0));
+}
+
+function crossingPath(ride, map, size) {
+  const on = (p) => worldToFrac(map, p, app.maps, worldRound(map));
+  const a = on(ride.from), b = on(ride.to);
+  if (!a || !b) return null;
+  if (!ride.leg.curve?.length && ride.split < 0) {
+    return [a, ...ride.track.map(([inst, n, w]) => on({ inst, n, w })), b];
+  }
+  const px = ([x, y]) => [x * size.w, y * size.h];
+  return crossingCurve(ride.leg.curve, px(a), px(b)).map(([x, y]) => [x / size.w, y / size.h]);
+}
+
+function fitCrossing(size) {
+  const path = crossingPath(app.crossing, app.displayMap, size);
+  if (!path || !(W && H)) return;
+  const xs = path.map(([x]) => x), ys = path.map(([, y]) => y), cv = app.clearShown || clearView();
+  const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys);
+  const fit = Math.min((cv.r - cv.l) / ((r - l) * size.w), (cv.b - cv.t) / ((b - t) * size.h));
+  app.view.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fit * (1 - 2 * ROUTE_MARGIN) / Math.min(W / size.w, H / size.h)));
+  centreInClear([(l + r) / 2, (t + b) / 2], size, cv);
+}
+
+function drawCrossing(size, scale) {
+  const ride = app.crossing;
+  if (!ride || app.replayYou) return null;
+  const map = app.displayMap;
+  const path = !ride.before && app.maps[map]?.world && yardPx(map, size, scale) > 0.7
+    ? null : crossingPath(ride, map, size);
+  if (!path) {
+    if (!app.disp) return null;
+    const i = ride.yards.findIndex((at, j) => j > 0 && j !== ride.split && at >= ride.last.at &&
+      (ride.split < 0 || (j > ride.split) === ride.last.across));
+    if (i < 1) return null;
+    const [, n, w] = ride.track[i - 1], [, nextN, nextW] = ride.track[i];
+    const [x, y] = toScreen(app.disp.x, app.disp.y, size, scale);
+    return { x, y, angle: Math.atan2(n - nextN, w - nextW) + app.view.rot, kind: ride.kind, local: true };
+  }
+  const pts = path.map(([x, y]) => toScreen(x, y, size, scale, map)), cum = lengths(pts);
+  const end = cum.at(-1), at = end * crossingProgress(ride, performance.now());
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.setLineDash([0.1, 13]);
+  strokeLine(pts, tint("black", 0.85), 7);
+  strokeLine(pts, tint("white", 0.8), 3.5);
+  strokeLine(stretch(pts, cum, 0, at), tint("gold"), 5);
+  ctx.restore();
+  if (crossingLoading(ride) || (ride.resume && performance.now() < ride.resume.time + 4000)) redrawIn(50);
+  return { ...pointAt(pts, cum, at), kind: ride.kind };
+}
 
 function stopNear(kind, inst, n, w) {
   let best = null, least = TRAVEL_MATCH;
@@ -164,6 +488,12 @@ function drawTravel(size, scale) {
     if (!net || (!faint && !mine.size)) continue;
     const at = net.stops.map((s) => worldOnScreen(s.inst, s.n, s.w, size, scale));
     net.links.forEach(([i, j, side], li) => {
+      const active = app.crossing;
+      if (active?.kind === kind && !app.replayYou) {
+        const same = (s, t) => s.inst === t.inst && s.n === t.n && s.w === t.w;
+        if ((same(active.from, net.stops[i]) && same(active.to, net.stops[j])) ||
+            (same(active.to, net.stops[i]) && same(active.from, net.stops[j]))) return;
+      }
       const on = mine.has(i) || mine.has(j), a = at[i], b = at[j];
       if (!a || !b || (!on && !faint)) return;
       const pts = curve(a, steered(a, bowed(a, b, up), b, away), b);

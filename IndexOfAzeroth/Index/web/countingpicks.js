@@ -12,7 +12,8 @@ const CTP_STEPS_MS = 250;
 const CTP_NO_STEPS = 999999999;
 const CTP_ROOM = 8;
 const ctp = { data: null, asked: null, again: 0, picked: null, list: ctpListRead(), drawer: false, loading: false, askedAt: -1, answeredAt: -1,
-  show: null, lastRun: null, stepping: false, stepTimer: 0, raf: 0, note: null, endedRun: null, copyPart: 0 };
+  show: null, lastRun: null, stepping: false, stepTimer: 0, raf: 0, note: null, endedRun: null, copyPart: 0, goTo: null,
+  snipeShown: null };
 
 
 function ctpListRead() {
@@ -58,7 +59,7 @@ function ctpListHtml() {
   for (const [i, e] of ctp.list.entries()) (groups[e.char || ctpW("list.nobody")] ||= []).push([i, e]);
   const spent = ctp.list.filter((e) => e.kind === "buy").reduce((s, e) => s + e.units * e.price, 0);
   const expected = ctp.list.reduce((s, e) => s + (e.expected || 0), 0);
-  const line = ([i, e]) => `<li>${fillWords(esc(CTP_W[`list.${e.kind}`] ?? ""), { units: num(e.units), name: esc(e.name),
+  const line = ([i, e]) => `<li>${fillWords(esc(CTP_W[`list.${e.kind}`] ?? ""), { units: num(e.units), name: `${esc(e.name)}${copyKeyHtml(e.name)}`,
     price: ckGold(e.price || 0), hours: num(e.hours || 0) })}
       <button type="button" class="key small" data-ctp-drop="${i}" title="${esc(ctpW("list.drop.tip"))}">${esc(ctpW("list.drop"))}</button></li>`;
   const body = ctp.list.length ? Object.entries(groups).map(([who, rows]) => `<h4 class="cth-sub">${esc(who)}</h4><ul class="ctp-list">${rows.map(line).join("")}</ul>`).join("")
@@ -98,11 +99,11 @@ function ctpLoad(force = false) {
 
 
 function ctpPictured(side) {
-  if (ctp.show && (ctp.show.asked !== ctp.asked || ctp.show.side !== side)) ctp.show = null;
-  const last = ctp.lastRun?.asked === ctp.asked && ctp.lastRun.show === cth.show ? ctp.lastRun : null;
+  if (ctp.show && (ctp.show.asked !== ctp.asked || ctp.show.kept !== ctp.kept || ctp.show.side !== side)) ctp.show = null;
+  const last = ctp.lastRun?.asked === ctp.asked && ctp.lastRun.kept === ctp.kept ? ctp.lastRun : null;
   if (!ctp.show && ctp.data && (cth.recalc || (!ctp.data.made && cthWorking(cth.data)))) {
     ctp.note = null;
-    ctp.show = { asked: ctp.asked, side, before: last ? (last.done ? last.id : null) : undefined, run: null, from: CTP_NO_STEPS, since: performance.now(), recalc: cth.recalc,
+    ctp.show = { asked: ctp.asked, kept: ctp.kept, side, before: last ? (last.done ? last.id : null) : undefined, run: null, from: CTP_NO_STEPS, since: performance.now(), recalc: cth.recalc,
       pic: null, el: null, w: 0, high: 0, skipped: false };
   }
   const s = ctp.show;
@@ -149,7 +150,7 @@ function ctpFrame() {
   const s = ctp.show;
   if (!s?.pic || !s.el.isConnected) return;
   const now = performance.now();
-  cpxDraw(s.pic, now);
+  cpxDraw(s.pic, now, cth.data);
   if (s.skipped || cpxOver(s.pic, now)) {
     if (ctpAnswerIn(s)) return ctpEnd();
     if (!ctp.loading && now - ctp.askedAt > CTP_STEPS_MS) ctpLoad(true);
@@ -163,10 +164,10 @@ function ctpSkip() {
 
 function ctpSteps() {
   ctp.stepTimer = 0;
-  const s = ctp.show, asked = ctp.asked, show = cth.show;
+  const s = ctp.show, { asked, kept } = ctp;
   if (ctp.stepping || !ctpShown() || !asked || (s && !s.pic)) return;
   const sent = { run: s?.run ?? null, at: performance.now() };
-  const got = getJson(`/api/counting/picks/steps?${asked}&${cthShow()}&from=${s?.run != null ? s.from : CTP_NO_STEPS}`, { key: "/api/counting/picks/steps", force: true });
+  const got = getJson(`/api/counting/picks/steps?${asked}&${kept}&from=${s?.run != null ? s.from : CTP_NO_STEPS}`, { key: "/api/counting/picks/steps", force: true });
   if (!got) return;
   ctp.stepping = true;
   const next = () => {
@@ -175,9 +176,9 @@ function ctpSteps() {
     if (ctpShown() && (now ? now.pic && !now.pic.done : !!ctp.data?.summarising)) ctp.stepTimer = setTimeout(ctpSteps, Math.max(0, CTP_STEPS_MS - (performance.now() - sent.at)));
   };
   got.then((d) => {
-    if (asked === ctp.asked && show === cth.show) {
+    if (cthAnswered(ctp, asked, kept)) {
       const first = ctp.lastRun?.asked !== asked;
-      ctp.lastRun = { asked, show, id: d.run, done: !!d.done, fresh: d.fresh ?? null, listed: d.listed || 0 };
+      ctp.lastRun = { asked, kept, id: d.run, done: !!d.done, fresh: d.fresh ?? null, listed: d.listed || 0 };
       if (s && s === ctp.show) ctpFollow(s, d, sent);
       else if (!ctp.show && first) renderCounting();
     }
@@ -186,7 +187,7 @@ function ctpSteps() {
 }
 
 function ctpFollow(s, d, sent) {
-  if (s.before === undefined && d.run != null) s.before = d.done ? d.run : null;
+  if (s.before === undefined) s.before = d.done ? d.run : null;
   if (d.run != null && d.run !== s.before) {
     if (d.run !== sent.run) {
       if (s.run != null) ctpPictureNew(s);
@@ -224,6 +225,12 @@ function ctpHeadHtml(d) {
 }
 const ctpApartLine = (a) => ctpW("checks.apart", { gap: roughSpan(a.apart * 3600), edge: roughSpan(a.edge * 3600), span: roughSpan(a.span * 3600) });
 
+function ctpOddsRest(o) {
+  if (!o || (o.from !== "yours" && o.from !== "cap")) return "";
+  const kind = ctpW(`odds.kind.${o.kind}`);
+  return o.from === "yours" ? ctpW("rests.odds.yours", { n: num(o.n), sold: num(o.sold), kind })
+    : ctpW("rests.odds.cap", { n: num(o.n), sold: num(o.sold), kind, cap: Math.round(o.cap * 100), needs: num(o.needs) });
+}
 function ctpRests(p, d) {
   const r = p.rests || {};
   const t = p.tested;
@@ -231,7 +238,9 @@ function ctpRests(p, d) {
     r.newest ? ctpW("rests.newest", { ago: ago(r.newest, d.now) }) : "",
     p.evidence ? ctpW("rests.evidence", { seen: num(p.evidence.seen), at: num(p.evidence.at) }) : "",
     p.model && p.sells != null && Math.round(p.model.sells * 100) !== Math.round(p.sells * 100)
-      ? ctpW("rests.model", { model: Math.round(p.model.sells * 100), shown: Math.round(p.sells * 100) }) : "",
+      ? ctpW(p.odds?.from === "yours" || p.odds?.from === "cap" ? "rests.model.yours" : "rests.model",
+        { model: Math.round(p.model.sells * 100), shown: Math.round(p.sells * 100) }) : "",
+    ctpOddsRest(p.odds),
     t ? ctpW("rests.tested", { came: Math.round(t.came * 100), predicted: Math.round(t.predicted * 100), n: num(t.n) }) : "",
     p.kellyLow != null ? ctpW("rests.kellylow", { n: Math.round(p.kellyLow * 100) }) : "",
     ...(p.lowered || []).map((w) => ctpW(`lowered.${w}`))];
@@ -254,6 +263,7 @@ function ctpBuyColumns(d) {
   const add = (p, i) => ctpAddKey("buy", p, i);
   const gain = (p) => `<span class="${p.expected >= 0 ? "ctp-gain" : "ctp-loss"}" title="${esc(ctpW("expected.tip", { low: moneyText(p.p10), high: moneyText(p.p90), median: moneyText(p.median) }))}">${
     p.expected >= 0 ? "+" : "&minus;"}${ckGold(Math.abs(p.expected))}</span>`;
+  const bad = (p) => `<span class="${p.bad >= 0 ? "ctp-gain" : "ctp-loss"}">${p.bad >= 0 ? "+" : "&minus;"}${ckGold(Math.abs(p.bad))}</span>`;
   const loseTip = (p) => [ctpW("lose.tip", { n: Math.round(p.lose * 100) }), p.vendor === null ? ctpW("lose.vendor.unknown") : ""].filter(Boolean).join("\n");
   const lose = (p) => (p.worst < 0 ? `<span class="ctp-loss" title="${esc(loseTip(p))}">&minus;${ckGold(-p.worst)}</span>`
     : `<span class="muted" title="${esc(ctpW("lose.none.tip"))}">${esc(ctpW("lose.none"))}</span>`);
@@ -269,6 +279,7 @@ function ctpBuyColumns(d) {
     { key: "sells", label: ctpW("col.sells"), tip: ctpW("col.sells.tip"), num: true, value: (p) => p.sells, cell: (p) => (p.sells == null ? "" : `<span title="${esc(ctpOddsTip(p.sells))}">${esc(ctpOdds(p.sells))}</span>`) },
     { key: "gain", label: ctpW("col.gain"), tip: ctpW("col.gain.tip"), num: true, value: (p) => p.gain, cell: (p) => `<span title="${esc(ctpOddsTip(p.gain))}">${esc(ctpOdds(p.gain))}</span>` },
     { key: "expected", label: ctpW("col.expected"), tip: ctpW("col.expected.tip"), num: true, value: (p) => p.expected, cell: gain },
+    { key: "bad", label: ctpW("col.bad"), tip: ctpW("col.bad.tip"), num: true, value: (p) => p.bad, cell: bad },
     { key: "lose", label: ctpW("col.lose"), tip: ctpW("col.lose.tip"), num: true, value: (p) => p.worst, cell: lose },
     { key: "quality", label: ctpW("col.quality"), tip: ctpW("col.quality.tip"), num: true, value: (p) => p.steps, cell: (p) => ctpQuality(p, d) },
     { key: "add", label: "", value: () => null, cell: (p) => add(p, d.buy.picks.indexOf(p)) },
@@ -289,7 +300,7 @@ function ctpBuyHtml(d) {
   const vendorHidden = !cth.vendor && b.hidden ? `<p class="cti-note">${esc(wordCount("page.counting.picks.buy.vendor.hidden", b.hidden))}</p>` : "";
   let body;
   if (!b.picks.length) body = `<p class="cth-empty">${esc(ctpW("buy.none"))}</p><p class="muted cth-flavour">${esc(ctpW("buy.none.flavour"))}</p>`;
-  else if (view === "table") body = `<div class="ctm-table">${ckTable({ id: "ctp-buy", columns: ctpBuyColumns(d), rows: b.picks, key: (p) => p.item, sort: { key: "expected", down: true } })}</div>`;
+  else if (view === "table") body = `<div class="ctm-table">${ckTable({ id: "ctp-buy", columns: ctpBuyColumns(d), rows: b.picks, key: (p) => p.item, sort: { key: "bad", down: true } })}</div>`;
   else if (view === "chart") body = `${ctpAxesPlot("buyodds")}<p class="ck-legend">${esc(ctpW("buy.chart.key"))}</p>`;
   else {
     const picked = b.picks.find((p) => p.item === ctp.picked) || b.picks[0];
@@ -327,6 +338,9 @@ function ctpSellColumns(d) {
     return Object.keys(sum).length ? cgoPlaceHtml(cgoPlacesText(sum), tip(p)) : "";
   };
   const way = (p) => (p.bound ? `<span title="${esc(ctpW("way.bound.tip"))}">${esc(ctpW("way.vendor"))} <small class="muted">${esc(ctpW("way.bound"))}</small></span>`
+    : p.way === "craft" ? `<span title="${esc(ctpCraftTip(p))}">${esc(ctpW("way.craft"))}</span>`
+    : p.way === "vendor" && p.wayWhy === "doubt"
+      ? `<span title="${esc(ctpW("way.vendor.doubt.tip"))}">${esc(ctpW("way.vendor"))} <small class="muted">${esc(ckW("doubt"))}</small></span>`
     : p.way === "vendor"
       ? `<span title="${esc(ctpW(p.wayWhy === "noprice" ? "way.vendor.noprice.tip" : "way.vendor.tip"))}">${esc(ctpW("way.vendor"))}</span>`
       : `<span title="${esc(ctpW(`way.${p.way}.tip`))}">${esc(ctpW(`way.${p.way}`))}</span>`);
@@ -334,29 +348,46 @@ function ctpSellColumns(d) {
     { key: "item", label: ctpW("col.item"), value: (p) => (p.name || p.item).toLowerCase(), cell: (p) => ctpItem(p, ctpWeak(p, "sell")) },
     { key: "on", label: ctpW("col.on"), value: (p) => Object.keys(p.on || {})[0] || "", cell: on },
     { key: "where", label: cgoW("col.where"), tip: cgoW("col.where.tip"), value: (p) => CGO_PLACES.findIndex((w) => held(p).some(({ at }) => at[w])), cell: where },
-    { key: "post", label: ctpW("col.post"), tip: ctpW("col.post.tip"), num: true, value: (p) => p.post, cell: (p) => (p.way === "vendor" ? "" : `${num(p.post)} / ${num(p.units)}`) },
+    { key: "post", label: ctpW("col.post"), tip: ctpW("col.post.tip"), num: true, value: (p) => p.post,
+      cell: (p) => (p.way === "vendor" ? "" : p.way === "craft"
+        ? `<span title="${esc(ctpW("craft.post.tip", { units: num(p.post), held: num(p.units), name: p.name || p.item }))}">${num(p.post)} / ${num(p.units)}</span>`
+        : `${num(p.post)} / ${num(p.units)}`) },
     { key: "listAt", label: ctpW("col.listat"), tip: ctpW("col.listat.tip"), num: true, value: (p) => p.listAt,
       cell: (p) => (p.listAt == null ? "" : `${ckGold(p.listAt)}${p.lastScan ? ` <small class="muted" title="${esc(ctpW("listat.last.tip"))}">${esc(ctpW("listat.last"))}</small>` : ""}`) },
     { key: "one", label: ctpW("col.one"), tip: ctpW("col.one.tip"), num: true, value: (p) => p.sellsOne, cell: (p) => esc(ctpOdds(p.sellsOne)) },
     { key: "sells", label: ctpW("col.sells"), tip: ctpW("col.sells.tip"), num: true, value: (p) => p.sells, cell: (p) => esc(ctpOdds(p.sells)) },
     { key: "beats", label: ctpW("col.beats"), tip: ctpW("col.beats.tip"), num: true, value: (p) => p.beats,
-      cell: (p) => (p.vendor === null ? `<span class="muted" title="${esc(ctpW("beats.unknown.tip"))}">${esc(ctpW("beats.unknown"))}</span>` : esc(ctpOdds(p.beats))) },
+      cell: (p) => (p.way === "craft" ? "" : p.vendor === null ? `<span class="muted" title="${esc(ctpW("beats.unknown.tip"))}">${esc(ctpW("beats.unknown"))}</span>` : esc(ctpOdds(p.beats))) },
     { key: "gold", label: ctpW("col.gold"), tip: ctpW("col.gold.tip"), num: true, value: (p) => p.gold,
-      cell: (p) => `<span title="${esc(p.vendor === null ? ctpW("gold.tip.unknown", { low: moneyText(p.p10), high: moneyText(p.p90) })
+      cell: (p) => `<span title="${esc(p.way === "craft" ? ctpW("craft.gold.tip", { units: num(p.post), name: p.name || p.item, coins: moneyText(p.gold) })
+        : p.vendor === null ? ctpW("gold.tip.unknown", { low: moneyText(p.p10), high: moneyText(p.p90) })
         : ctpW("gold.tip", { low: moneyText(p.p10), high: moneyText(p.p90), vendor: moneyText(p.vendorGold) }))}">${ckGold(p.gold)}</span>` },
     { key: "paid", label: ctpW("col.paid"), tip: ctpW("col.paid.tip"), num: true, value: (p) => p.paid, cell: ctpPaid },
     ckRepostsColumn(reposted),
     { key: "way", label: ctpW("col.way"), value: (p) => p.way, cell: way },
     { key: "quality", label: ctpW("col.quality"), tip: ctpW("col.quality.tip"), num: true, value: (p) => p.steps, cell: (p) => ctpQuality(p, d) },
-    { key: "add", label: "", value: () => null, cell: (p) => add(p, d.sell.indexOf(p)) },
+    { key: "add", label: "", value: () => null, cell: (p) => (p.way === "craft" ? "" : add(p, d.sell.indexOf(p))) },
   ];
 }
+
+function ctpCraftTip(p) {
+  const c = p.craft;
+  const mats = c.reagents.map((r) => (r.buy && !r.held ? ctpW("craft.mat.bought", { units: num(r.need), name: r.name || r.item, coins: moneyText(r.buy.cost) })
+    : r.buy ? ctpW("craft.mat.buy", { units: num(r.need), name: r.name || r.item, held: num(r.held), coins: moneyText(r.buy.cost) })
+    : ctpW("craft.mat.held", { units: num(r.need), name: r.name || r.item })));
+  return [ctpW(c.crafts === 1 ? "way.craft.tip.one" : "way.craft.tip", { recipe: c.name, crafts: num(c.crafts), units: num(c.post), product: c.productName || c.product, price: moneyText(c.price) }),
+    ctpW("craft.who", { who: c.who.join(", ") }), ...mats, ctpW("craft.gain", { coins: moneyText(p.gain) }),
+    ctpW(p.bad >= 0 ? "craft.bad" : "craft.bad.loss", { coins: moneyText(Math.abs(p.bad)) })].join("\n");
+}
+
+const ctpSellRows = (d) => [...d.sell, ...(d.craft || [])];
+const ctpSellKey = (p) => (p.way === "craft" ? `${p.item}|craft|${p.craft.spell}` : p.item);
 
 function ctpSellHtml(d) {
   const view = ckViewOf("ctp-sell", CTP_VIEWS);
   let body;
   if (!d.sell.length) body = `<p class="cth-empty">${esc(ctpW("sell.none"))}</p><p class="muted cth-flavour">${esc(ctpW("sell.none.flavour"))}</p>`;
-  else if (view === "table") body = `<div class="ctm-table">${ckTable({ id: "ctp-sell", columns: ctpSellColumns(d), rows: d.sell, key: (p) => p.item, sort: { key: "gold", down: true } })}</div>`;
+  else if (view === "table") body = `<div class="ctm-table">${ckTable({ id: "ctp-sell", columns: ctpSellColumns(d), rows: ctpSellRows(d), key: ctpSellKey, sort: { key: "gold", down: true } })}</div>`;
   else if (view === "chart") body = `${ctpAxesPlot("sellodds")}<p class="ck-legend">${esc(ctpW("sell.chart.key"))}</p>`;
   else body = `<div class="ctp-plot" data-ctp-plot="selltree"></div><p class="ck-legend">${esc(ctpW("sell.tree.key"))}</p>`;
   return ckPanelHtml({ id: "ctp-sell", icon: CTP_ICONS.sell, title: ctpW("sell.title"), latest: cthRestsOn(ctpW, "latest", d.newest, d.now),
@@ -399,9 +430,10 @@ function ctpTreeSvg(groups, w, id, legend) {
 function ctpDraw() {
   const slot = $("counting").querySelector(".ctp-picture-slot");
   if (slot && ctp.show) ctpPicturePlace(ctp.show, slot);
-  else if (ctp.asked && (ctp.lastRun?.asked !== ctp.asked || ctp.lastRun.show !== cth.show || ctp.data?.summarising) && !ctp.stepping && !ctp.stepTimer) ctpSteps();
+  else if (ctp.asked && (ctp.lastRun?.asked !== ctp.asked || ctp.lastRun.kept !== ctp.kept || ctp.data?.summarising) && !ctp.stepping && !ctp.stepTimer) ctpSteps();
   const d = ctp.data;
   if (!d?.made || ctp.show) return;
+  if (ctp.goTo) ctpGoTo();
   for (const host of $("counting").querySelectorAll(".ctp-plot")) {
     const w = Math.max(240, Math.floor(host.clientWidth)), what = host.dataset.ctpPlot;
     const funded = d.buy.picks.filter((p) => p.funded);
@@ -471,3 +503,28 @@ function ctpListKeyHtml() {
   return `<span class="cth-field cth-list">${esc(ctpW("list.title"))}<button type="button" class="key small" data-ctp-open="1" aria-pressed="${ctp.drawer}"
     title="${esc(ctpW("list.open.tip"))}">${esc(wordCount("page.counting.picks.list.count", ctp.list.length))}</button></span>`;
 }
+
+function ctpSnipe(snap) {
+  const f = snap?.snipeFinds?.find;
+  if (!f || f.scan === ctp.snipeShown || keptOr("cc.snipePopup", true) === false) return;
+  ctp.snipeShown = f.scan;
+  postJson("/api/snipefinds", { told: [f.key, f.level], scan: f.scan }, { quiet: true });
+  ask({ key: `snipe-find:${f.scan}`, title: ctpW("snipe.title"), text: ctpW("snipe.text", { ago: ckAgeText(Date.now() / 1000 - f.at) }),
+        items: [{ key: f.item, name: f.name, q: f.q, icon: f.icon,
+                  line: ctpW("snipe.item", { price: moneyText(f.price), sells: moneyText(f.sells) }) }],
+        yes: ctpW("snipe.yes"), no: ctpW("snipe.no"), onYes: () => ctpShowRow(f.item) });
+}
+function ctpShowRow(item) {
+  ckStore("view.ctp-buy", "table");
+  Object.assign(ctp, { goTo: item, picked: item });
+  cth.tab = "buy";
+  openCounting();
+}
+function ctpGoTo() {
+  const row = $("counting").querySelector(`.ck-table [data-ck-row="${CSS.escape(String(ctp.goTo))}"]`);
+  if (!row) return;
+  ctp.goTo = null;
+  row.classList.add("ctp-row-picked");
+  row.scrollIntoView({ block: "center" });
+}
+on("snapshot", ctpSnipe);

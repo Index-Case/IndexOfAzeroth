@@ -315,6 +315,10 @@ function followTrackRoute(t) {
   const leg = r?.legs[0], riding = leg && leg.kind !== "walk";
   const stale = riding ? Date.now() - r.boarded > ((leg.minutes || 1) * 2 + 3) * 60000
     : r && Math.hypot(far.me.n - r.from[0], far.me.w - r.from[1]) > ROUTE_REPLAN;
+  if (staleHearth(leg)) {
+    t.route = t.routeAsked = null;
+    return;
+  }
   if (!r || stale) askTrackRoute(t, far.dest, far.me, far.key);
 }
 
@@ -323,7 +327,7 @@ function askTrackRoute(t, dest, me, key) {
   if (t.routeAsked === ask) return;
   const q = new URLSearchParams({ si: me.inst, sn: me.n.toFixed(1), sw: me.w.toFixed(1), gi: dest.inst, gn: dest.n.toFixed(1),
     gw: dest.w.toFixed(1), name: t.step?.text || t.name, side: app.status?.strs?.faction || "" });
-  if (t.kind !== "epic" && app.status?.nums?.hearth === 0 && app.status?.strs?.bind) q.set("hearth", app.status.strs.bind);
+  routeHearth(q, t);
   const indoors = youIndoors();
   if (indoors != null) q.set("indoors", indoors ? "1" : "0");
   const asked = weighRoute(q, [me.inst, me.n, me.w], () => getJson(`/api/route?${q}`, { key: `${t.kind} route ${key}` }));
@@ -334,7 +338,7 @@ function askTrackRoute(t, dest, me, key) {
     if (t.routeAsked !== ask || app.tracks[t.kind] !== t) return;
     const before = t.route?.legs.map((l) => l.name).join("|");
     t.route = { key, from: [me.n, me.w], boarded: Date.now(), legs: goalHeight(plan?.legs || [], dest.z), minutes: plan?.minutes,
-      against: plan?.against, noFlights: !!plan?.noFlights, mode: trackWayMode(t) };
+      against: plan?.against, pvpLevel: plan?.pvpLevel, noFlights: !!plan?.noFlights, mode: trackWayMode(t) };
     t.routePending = false;
     fetchLegPaths(t.route, t.kind);
     if (t.route.legs.map((l) => l.name).join("|") !== before) { t.path = null; t.asked = null; }

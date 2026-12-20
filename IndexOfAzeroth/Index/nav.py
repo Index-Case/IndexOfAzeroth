@@ -38,6 +38,102 @@ import client
 import realign
 import routes
 import director_rules
+try:
+    import wayloop
+except ImportError as e:
+    wayloop = None
+    _missing = e
+
+WAYLOOP = os.environ.get("WCC_WAYLOOP", "rust").strip().lower() if wayloop is not None else ""
+if wayloop is None and os.environ.get("WCC_WAYLOOP", "rust").strip().lower() in ("rust", "check"):
+    import serverlog
+    serverlog.log_note(f"the way search runs in Python: its compiled module wayloop is missing ({_missing}), "
+                       f"python rust/build.py builds it")
+WAYLOOP_CHECKED = {"joins": 0, "joins_differ": 0, "walks": 0, "walks_differ": 0, "hots": 0, "hots_differ": 0,
+                   "stamps": 0, "stamps_differ": 0, "walls": 0, "walls_differ": 0, "joins_by_scipy": 0,
+                   "terrains": 0, "terrains_differ": 0, "floors": 0, "floors_differ": 0, "pairs": 0,
+                   "pairs_differ": 0, "straights": 0, "straights_differ": 0, "floor_straights": 0,
+                   "floor_straights_differ": 0, "weights": 0, "weights_differ": 0}
+_checked_lock = threading.Lock()
+
+
+def left_to_python(e):
+    global WAYLOOP
+    if type(e).__name__ != "PanicException":
+        return False
+    with _checked_lock:
+        said, WAYLOOP = WAYLOOP == "", ""
+    if not said:
+        import serverlog
+        serverlog.log_note(f"the way search runs in Python from now on: its compiled module wayloop gave up ({e})")
+    return True
+
+
+def _bits(a):
+    return np.ascontiguousarray(a).view(np.uint8)
+
+
+def joined_graph(total, rows, cols, data, blocked):
+    indices = np.int32 if total <= np.iinfo(np.int32).max else np.int64
+    rows = np.concatenate(rows, dtype=indices, casting="unsafe")
+    cols = np.concatenate(cols, dtype=indices, casting="unsafe")
+    data = np.concatenate(data)
+    if len(blocked):
+        open_node = np.ones(total, dtype=bool)
+        open_node[blocked] = False
+        keep = open_node[rows] & open_node[cols]
+        rows, cols, data = rows[keep], cols[keep], data[keep]
+    return csr_matrix((data, (rows, cols)), shape=(total, total))
+
+
+def graph_of(total, rows, cols, data, blocked=()):
+    blocked = np.asarray(blocked, np.int64)
+    if WAYLOOP not in ("rust", "check") or total > np.iinfo(np.int32).max:
+        return joined_graph(total, rows, cols, data, blocked)
+    whole = lambda pieces: [np.ascontiguousarray(p) for p in pieces]
+    try:
+        got = wayloop.join(total, whole(rows), whole(cols), whole(data), blocked)
+    except TypeError:
+        return joined_graph(total, rows, cols, data, blocked)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return joined_graph(total, rows, cols, data, blocked)
+    ref = joined_graph(total, rows, cols, data, blocked) if WAYLOOP == "check" or len(got) != 4 or got[3] else None
+    if ref is not None and WAYLOOP == "rust":
+        return ref
+    ip, ix, w = got[:3]
+    if WAYLOOP == "rust":
+        return csr_matrix((w, ix, ip), shape=(total, total))
+    if len(got) != 4 or got[3]:
+        with _checked_lock:
+            WAYLOOP_CHECKED["joins_by_scipy"] += 1
+        return ref
+    same = (np.array_equal(ref.indptr, ip) and np.array_equal(ref.indices, ix) and ref.data.dtype == w.dtype
+            and np.array_equal(_bits(ref.data), _bits(w)))
+    with _checked_lock:
+        WAYLOOP_CHECKED["joins"] += 1
+        WAYLOOP_CHECKED["joins_differ"] += not same
+    return ref
+
+
+def walked_from(graph, starts):
+    if WAYLOOP not in ("rust", "check") or graph.indptr.dtype != np.int32 or graph.indices.dtype != np.int32:
+        return dijkstra(graph, indices=starts, return_predecessors=True, min_only=True)[:2]
+    try:
+        dist, pred = wayloop.dijkstra(graph.indptr, graph.indices, graph.data, [int(s) for s in starts])
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return dijkstra(graph, indices=starts, return_predecessors=True, min_only=True)[:2]
+    if WAYLOOP == "rust":
+        return dist, pred
+    ref = dijkstra(graph, indices=starts, return_predecessors=True, min_only=True)[:2]
+    same = np.array_equal(_bits(ref[0]), _bits(dist)) and np.array_equal(ref[1], pred)
+    with _checked_lock:
+        WAYLOOP_CHECKED["walks"] += 1
+        WAYLOOP_CHECKED["walks_differ"] += not same
+    return ref
 
 
 class Activity:
@@ -116,9 +212,9 @@ WAYS = os.path.join(ROOT, "data", "ways.json")
 WAY_HEIGHT = 6.0
 NPC_TRAILS = os.path.join(ROOT, "data", "npc_trails.npz")
 KEPT_WAYS = os.path.join(ROOT, "data", "navways")
-WAYS_VERSION = 12
+WAYS_VERSION = 14
 KEPT_WAY_NAME = re.compile(r"w(\d+)-([0-9a-f]{32})\.json")
-WAYS_DATA = (WAYS, NPC_TRAILS) + tuple(os.path.join(ROOT, "data", f) for f in ("world.json", "maps.json", "cities.json"))
+WAYS_DATA = (WAYS, NPC_TRAILS) + tuple(os.path.join(ROOT, "data", f) for f in ("maps.json", "cities.json"))
 NPC_TRAIL_Z = 4.0
 PORTAL_NEAR = 100.0
 CORNER = facts.MAP_CORNER
@@ -173,6 +269,9 @@ YARD_STEP = 0.25
 MAX_CELLS = 700 * 700
 WIDER_CELLS = 1000 * 1000
 MARGIN = 60
+TIGHT_CELLS = 3
+WAY_BAND = 3
+BANDS = os.environ.get("WCC_BANDS", "").strip().lower() != "off"
 PATHS_KEPT = 4096
 REACHED_KEPT = 512
 DIGESTS_KEPT = 32
@@ -210,9 +309,13 @@ def fall_share(yards):
 
 def fall_seconds(yards):
     yards = np.maximum(np.asarray(yards, np.float64), 0.0)
-    top = FALL_TOP / FALL_PULL
-    reach = 0.5 * FALL_PULL * top ** 2
+    top, reach = fall_fastest()
     return np.where(yards <= reach, np.sqrt(2.0 * yards / FALL_PULL), top + (yards - reach) / FALL_TOP)
+
+
+def fall_fastest():
+    top = FALL_TOP / FALL_PULL
+    return top, 0.5 * FALL_PULL * top ** 2
 
 
 def fall_price(yards, walk, safe=0.0):
@@ -356,6 +459,33 @@ def no_margin():
         RINGED.reset(token)
 
 
+BANDED = carried.switch(__name__, "banded", False)
+
+
+@contextlib.contextmanager
+def banded():
+    token = BANDED.set(True)
+    try:
+        yield
+    finally:
+        BANDED.reset(token)
+
+
+def walk_level(level):
+    return (level - 1) // WAY_BAND * WAY_BAND + 1 if level else level
+
+
+EXACT_PARTS = frozenset({"drop", "climb", "tight"})
+
+
+def band_served(way):
+    return not EXACT_PARTS.intersection(way.get("precise", ()))
+
+
+def precise_within(way, ends=()):
+    return {k if k not in ("start floor", "goal floor") or k in ends else "floor" for k in (way or {}).get("precise", ())}
+
+
 _to_hand = contextvars.ContextVar(f"{__name__}.to_hand", default=False)
 
 
@@ -364,8 +494,8 @@ class NotToHand(Exception):
 
 
 @contextlib.contextmanager
-def to_hand():
-    token = _to_hand.set(True)
+def to_hand(on_disk=False):
+    token = _to_hand.set("disk" if on_disk else "memory")
     try:
         yield
     finally:
@@ -1325,6 +1455,7 @@ class Terrain:
         self.flight = SingleFlight()
         self.trails_lock = threading.Lock()
         self.trails, self.trails_saved = self._load_trails()
+        self.trail_tiles, self.patrol_tiles = {}, {}
         self.trails_dirty = 0
         self.wanted = None
 
@@ -1346,6 +1477,7 @@ class Terrain:
             self.walked_models = None
             self.index_read = (None, {})
             self.__dict__.pop("_npc", None)
+            self.patrol_tiles.clear()
 
 
     def client_tables(self):
@@ -1392,6 +1524,12 @@ class Terrain:
         wdt = self.wdt(instance)
         maid = wdt.get("MAID", b"") if wdt else b""
         return len(maid) >= (row * 64 + col) * 32 + 4 and bool(struct.unpack_from("<I", maid, (row * 64 + col) * 32)[0])
+
+    def off_map(self, instance, col, row):
+        try:
+            return not self.on_map(instance, col, row)
+        except NotBuilt:
+            return False
 
     def is_dungeon(self, instance):
         row = self.client_tables()[0].get(instance)
@@ -1441,11 +1579,7 @@ class Terrain:
             tile = navstore.load_npz(path)
             if wm.serving():
                 if tile is None:
-                    try:
-                        off = not self.on_map(instance, col, row)
-                    except NotBuilt:
-                        off = False
-                    if off:
+                    if self.off_map(instance, col, row):
                         return {"none": np.array(True)}
                     self.want(instance, *world_of(row * 128 + 64, col * 128 + 64))
                     raise NotBuilt(("tile", instance, col, row))
@@ -1538,6 +1672,8 @@ class Terrain:
         def load():
             kept = navstore.load_npz(path)
             if wm.serving():
+                if kept is None and self.off_map(instance, col, row):
+                    return None
                 if kept is None:
                     self.want(instance, *world_of(row * 128 + 64, col * 128 + 64))
                     wm.note_unbuilt(("roads", instance, col, row))
@@ -1703,6 +1839,35 @@ class Terrain:
         t = self.npc_maps().get(instance)
         return (t["c"], t["z"]) if t else (np.zeros(0, np.int64), np.zeros(0, np.float32))
 
+    def local_trails(self, instance, bounds, ground, cells, heights):
+        import native
+        if WAYLOOP not in ("rust", "check") or not native.available("trail_masks"):
+            return None
+        cached = self.patrol_tiles.get(instance)
+        if cached is None or cached[0] is not cells or cached[1] is not heights:
+            index = native.call("trail_index", np.ascontiguousarray(cells), np.ascontiguousarray(heights))
+            if index is None:
+                return None
+            cached = self.patrol_tiles[instance] = (cells, heights, index)
+        r0, c0, r1, c1 = bounds
+        walked = self.trails.get(instance, ())
+        tile_data = self.trail_tiles.get(instance)
+        if tile_data is None or tile_data[0] is not walked:
+            snapshot = tuple(walked)
+            tiles = {}
+            for key in snapshot:
+                tiles.setdefault((key // (8192 * 128), key % 8192 // 128), []).append(key)
+            with self.trails_lock:
+                if len(snapshot) != len(walked) or self.trails.get(instance, ()) is not walked:
+                    return None
+                tile_data = self.trail_tiles[instance] = (walked, tiles)
+        with self.trails_lock:
+            tiles = tile_data[1]
+            local = [k for tr in range(r0 // 128, (r1 - 1) // 128 + 1)
+                     for tc in range(c0 // 128, (c1 - 1) // 128 + 1) for k in tiles.get((tr, tc), ())]
+        got = native.call("trail_masks", cached[2], bounds, ground.ravel(), local, NPC_TRAIL_Z)
+        return tuple(mask.reshape(ground.shape) for mask in got) if got is not None else None
+
     def npc_stretches(self, instance):
         return self.npc_maps().get(instance, {}).get("s", np.zeros((0, 6), np.float32))
 
@@ -1745,9 +1910,13 @@ class Terrain:
             t = i / steps
             r, c = cell_of(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
             key = r * 8192 + c
-            if key not in cells:
-                cells.add(key)
-                new.append((instance, key))
+            with self.trails_lock:
+                if key not in cells:
+                    cells.add(key)
+                    new.append((instance, key))
+                    cached = self.trail_tiles.get(instance)
+                    if cached is not None and cached[0] is cells:
+                        cached[1].setdefault((key // (8192 * 128), key % 8192 // 128), []).append(key)
         if new:
             self.trails_dirty += len(new)
             storewriter.add_later(TRAILS, np.array(new, np.int64).tobytes())
@@ -1850,15 +2019,92 @@ def floor_danger(L, rows, keep=None):
     if not len(rows):
         return None
 
-    def work():
+    def summed():
         hot = np.zeros(len(z), np.float32)
         for n, w, r, weight, mz in rows[:, :5]:
             hot[((north - n) ** 2 + (west - w) ** 2 <= r * r) & (np.abs(z - mz) <= FLOOR_MOB_Z)] += weight
+        return hot
+
+    def work():
+        compiled = WAYLOOP in ("rust", "check") and north.dtype == np.float64 and west.dtype == np.float64 \
+            and z.dtype == np.float32 and rows.dtype == np.float32
+        hot = None
+        if compiled:
+            try:
+                hot = wayloop.floor_hot(np.ascontiguousarray(north), np.ascontiguousarray(west), np.ascontiguousarray(z),
+                                        np.ascontiguousarray(rows[:, :5]).ravel(), FLOOR_MOB_Z)
+            except BaseException as e:
+                if not left_to_python(e):
+                    raise
+        if hot is None:
+            hot, compiled = summed(), False
+        if compiled and WAYLOOP == "check":
+            ref = summed()
+            with _checked_lock:
+                WAYLOOP_CHECKED["hots"] += 1
+                WAYLOOP_CHECKED["hots_differ"] += not np.array_equal(_bits(ref), _bits(hot))
+            hot = ref
         if not hot.any():
             return None
         hot.flags.writeable = False
         return hot
     return keep(np.ascontiguousarray(rows[:, :5]).tobytes(), work) if keep is not None else work()
+
+
+def stamp_mobs(ground, spots, weights, mob_z, extra, margin):
+    h, w = ground.shape
+    danger, worth = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32)
+    ring = np.zeros((h, w), np.float32) if margin else None
+    row_centers = np.arange(h, dtype=np.float64) + 0.5
+    col_centers = np.arange(w, dtype=np.float64) + 0.5
+    for (mr, mc, rad), weight, mz in zip(spots, weights, mob_z):
+        out = rad + (extra if weight > 0 else 0.0)
+        i0, i1 = max(0, int(mr - out)), min(h, int(mr + out) + 2)
+        j0, j1 = max(0, int(mc - out)), min(w, int(mc + out) + 2)
+        if weight > 0 and np.isfinite(mz):
+            gz = ground[min(max(int(mr), 0), h - 1), min(max(int(mc), 0), w - 1)]
+            if np.isfinite(gz) and mz < gz - MOB_UNDER:
+                continue
+        d2 = (row_centers[i0:i1, None] - mr) ** 2 + (col_centers[None, j0:j1] - mc) ** 2
+        reached = d2 <= rad ** 2
+        if weight >= 0:
+            danger[i0:i1, j0:j1] += weight * reached
+            if ring is not None and weight > 0:
+                depth = np.clip((out - np.sqrt(d2)) / extra, 0.0, 1.0) * (d2 <= out ** 2)
+                ring[i0:i1, j0:j1] = np.maximum(ring[i0:i1, j0:j1], weight * depth)
+        else:
+            worth[i0:i1, j0:j1] -= weight * reached
+    return danger, worth, ring
+
+
+def stamped_mobs(ground, spots, weights, mob_z, extra, margin):
+    compiled = WAYLOOP in ("rust", "check") and hasattr(wayloop, "mob_stamp") \
+        and ground.dtype in (np.float32, np.float64) and weights.dtype == np.float32 \
+        and spots.dtype in (np.float32, np.float64) and mob_z.dtype == np.float32
+    if not compiled:
+        return stamp_mobs(ground, spots, weights, mob_z, extra, margin)
+    h, w = ground.shape
+    try:
+        got = wayloop.mob_stamp(h, w, np.ascontiguousarray(spots, np.float64).ravel(), spots.dtype == np.float32,
+                                np.ascontiguousarray(weights),
+                                np.ascontiguousarray(mob_z), np.ascontiguousarray(ground).ravel(), float(extra),
+                                bool(margin), np.float32(MOB_UNDER))
+    except TypeError:
+        return stamp_mobs(ground, spots, weights, mob_z, extra, margin)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return stamp_mobs(ground, spots, weights, mob_z, extra, margin)
+    kept = (got[0].reshape(h, w), got[1].reshape(h, w), got[2].reshape(h, w) if margin else None)
+    if WAYLOOP == "rust":
+        return kept
+    ref = stamp_mobs(ground, spots, weights, mob_z, extra, margin)
+    same = all((a is None and b is None) or (a is not None and b is not None and np.array_equal(_bits(a), _bits(b)))
+               for a, b in zip(kept, ref))
+    with _checked_lock:
+        WAYLOOP_CHECKED["stamps"] += 1
+        WAYLOOP_CHECKED["stamps_differ"] += not same
+    return ref
 
 
 STEPS = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
@@ -1875,6 +2121,11 @@ def climb_limit(g):
     return g.get("max_up", MAX_UP) if g.get("easy") else max(g.get("max_up", MAX_UP), CLIMB_UP)
 
 
+def closed_walls(g):
+    opened = g["trail"] & ~g["floored"] if "floored" in g else g["trail"]
+    return g["walls"] & ~opened
+
+
 def blocked_cells(g, faces=True):
     ground, water = g["ground"], g["water"]
     swim = on_water(g)
@@ -1883,8 +2134,7 @@ def blocked_cells(g, faces=True):
     steep = (~swim & (g["tilt"] > limit)) if not g.get("ghost") and faces else np.zeros(ground.shape, bool)
     blocked = (np.isnan(ground) | g["holes"]) & ~g["trail"] | g["hazard"] | steep
     if "walls" in g:
-        opened = g["trail"] & ~g["floored"] if "floored" in g else g["trail"]
-        blocked |= g["walls"] & ~opened
+        blocked |= closed_walls(g)
     return swim, height, blocked
 
 
@@ -1894,9 +2144,27 @@ def ghost_faces(g, swim):
     return ~swim & (g["tilt"] > climb_limit(g))
 
 
+def move_yards(step):
+    return tuple(step * (math.sqrt(2) if dr and dc else 1) for dr, dc in STEPS) \
+        + tuple(step * math.hypot(dr, dc) for dr, dc in JUMPS)
+
+
+Limits = namedtuple("Limits", "up steep fall down guard least most")
+
+
+def move_limits(g, step):
+    ghost = bool(g.get("ghost"))
+    fall = (g.get("fall_most") or 0.0) if step <= CELL * 1.01 else 0.0
+    guard = bool(bool(g.get("guard")) and not ghost and fall and "tilt" in g)
+    return Limits(up=math.tan(math.radians(climb_limit(g))), steep=math.tan(math.radians(g.get("max_up", MAX_UP))),
+                  fall=fall, down=max(MAX_DROP * step / CELL, fall), guard=guard, least=MAX_DROP * step / CELL / 2,
+                  most=math.inf if ghost or guard else max(g.get("cliff_jump", CLIFF_JUMP), fall))
+
+
 def move_masks(g, step, cell_state=None):
     swim, height, blocked = blocked_cells(g) if cell_state is None else cell_state
-    up = math.tan(math.radians(climb_limit(g)))
+    limits, yards = move_limits(g, step), move_yards(step)
+    up = limits.up
     h, w = height.shape
     ghost = bool(g.get("ghost"))
     wall = blocked & g["walls"] if "walls" in g else np.zeros((h, w), bool)
@@ -1913,14 +2181,12 @@ def move_masks(g, step, cell_state=None):
     def unbarred(dr, dc, sr, sc, d):
         return True if barred is None else ~marked(barred, dr, dc, sr, sc, d)
     face = ghost_faces(g, swim) if ghost else None
-    fall = (g.get("fall_most") or 0.0) if step <= CELL * 1.01 else 0.0
-    down = max(MAX_DROP * step / CELL, fall)
-    guard = bool(g.get("guard")) and not ghost and fall and "tilt" in g
+    down, guard = limits.down, limits.guard
     hard = blocked_cells(g, faces=False)[2] if guard else None
     face = ghost_faces(g, swim) if guard else face
     out = []
     for d, (dr, dc) in enumerate(STEPS):
-        dist = step * (math.sqrt(2) if dr and dc else 1)
+        dist = yards[d]
         rs, cs, rt, ct = shifted(h, w, dr, dc)
         rise = height[rt, ct] - height[rs, cs]
         wet = swim[rs, cs] & swim[rt, ct]
@@ -1939,16 +2205,15 @@ def move_masks(g, step, cell_state=None):
             ok, dropped = ok | guarded, dropped | guarded
         out.append((dr, dc, rs, cs, ok, dist, dropped))
     if step <= CELL * 1.01:
-        drop_max = math.inf if ghost or guard else max(g.get("cliff_jump", CLIFF_JUMP), fall)
-        for dr, dc in JUMPS:
-            dist = step * math.hypot(dr, dc)
+        for k, (dr, dc) in enumerate(JUMPS):
+            dist = yards[len(STEPS) + k]
             rs, cs, rt, ct = shifted(h, w, dr, dc)
             sr, sc = dr // 2, dc // 2
             rm, cm = cells(dr, dc, sr, sc)
             drop = height[rs, cs] - height[rt, ct]
             half = STEPS.index((sr, sc))
             ok = ~blocked[rs, cs] & ~blocked[rt, ct] & blocked[rm, cm] & ~wall[rm, cm] & ~swim[rs, cs] \
-                & (drop > MAX_DROP * step / CELL / 2) & (drop <= drop_max) & ~(height[rm, cm] > height[rs, cs] + 1) \
+                & (drop > limits.least) & (drop <= limits.most) & ~(height[rm, cm] > height[rs, cs] + 1) \
                 & unbarred(dr, dc, 0, 0, half) & unbarred(dr, dc, sr, sc, half)
             out.append((dr, dc, rs, cs, ok, dist, ok & (not ghost)))
     return out
@@ -1965,7 +2230,7 @@ def moves(g, step):
 
 def priced_moves(g, step, masks, weight, cells):
     swim, height, _ = cells
-    up = math.tan(math.radians(g.get("max_up", MAX_UP)))
+    up = move_limits(g, step).steep
     h, w = g["ground"].shape
     flat = cell_weights({k: v for k, v in g.items() if k != "tilt"}, step) if g.get("ghost") and "tilt" in g else None
     guard = g.get("guard") and g.get("fall_most") and not g.get("ghost") and "tilt" in g and step <= CELL * 1.01
@@ -1993,6 +2258,106 @@ def priced_moves(g, step, masks, weight, cells):
                 if g.get("guard_float") else dist
             priced = np.where(guarded, down + leaves * np.float32(wmonav.DROP_COST + (g.get("guard_cost") or 0)), priced)
         yield dr, dc, rs, cs, ok, priced, drop
+
+
+def full_moves(g):
+    h, w = g["ground"].shape
+    n = h * w
+    idx = np.arange(n, dtype=np.int32 if n <= np.iinfo(np.int32).max else np.int64).reshape(h, w)
+    cells = blocked_cells(g)
+    step_moves = move_masks(g, CELL, cells)
+    weights = cell_weights(g, CELL)
+    rows, cols, data = [], [], []
+    allowed = (move for move in step_moves if move[4].any())
+    for dr, dc, rs, cs, ok, cost, _ in priced_moves(g, CELL, allowed, weights, cells):
+        src = idx[rs, cs][ok]
+        rows.append(src); cols.append(src + (dr * w + dc)); data.append(cost[ok])
+    if not rows:
+        rows.append(idx.ravel()[:0]); cols.append(idx.ravel()[:0]); data.append(weights.ravel()[:0])
+    return rows, cols, data, step_moves, weights
+
+
+def grid_rules(g, step=CELL):
+    limits, (top, reach) = move_limits(g, step), fall_fastest()
+    return {"cell": step, "ghost": bool(g.get("ghost")), "swim_depth": SWIM_DEPTH,
+            "swim_price": g.get("swim_cost", SWIM_COST), "swim_base": SWIM_COST, "ocean_cost": OCEAN_COST,
+            "offshore_from": OFFSHORE_FROM, "offshore_span": OFFSHORE_SPAN, "offshore_cost": OFFSHORE_COST,
+            "easy_up": EASY_UP, "max_up": g.get("max_up", MAX_UP), "climb": climb_limit(g), "steep_cost": STEEP_COST,
+            "scramble": SCRAMBLE_COST, "up_move": limits.up, "up_price": limits.steep,
+            "danger_cost": g.get("danger_cost", SAFE_COST), "danger_cap": DANGER_CAP, "ring_cost": SAFEST_RING_COST,
+            "seek_floor": SEEK_FLOOR, "seek_gain": SEEK_GAIN, "wild": WILD_COST, "building": BUILDING_COST,
+            "road": g.get("trail_cost", TRAIL_COST), "path": g.get("path_cost", PATH_COST), "gather": GATHER_COST,
+            "over_road": OVER_ROAD_COST, "over": OVER_COST, "capital": CAPITAL_COST,
+            "steps": STEPS, "jumps": JUMPS, "yards": move_yards(step),
+            "down": limits.down, "jump_least": limits.least, "jump_most": limits.most,
+            "fall_most": g.get("fall_most"), "fall_safe": g.get("fall_safe") or 0, "guard": limits.guard,
+            "guard_float": bool(g.get("guard_float")), "guard_cost": g.get("guard_cost") or 0,
+            "run_float": facts.RUN_SPEED / FLOAT_SPEED, "drop_cost": wmonav.DROP_COST, "fall_margin": FALL_MARGIN,
+            "fall_from": FALL_FROM, "fall_share": FALL_SHARE, "fall_off": FALL_OFF, "run_speed": facts.RUN_SPEED,
+            "top_seconds": top, "top_yards": reach, "fall_pull": FALL_PULL, "fall_top": FALL_TOP,
+            "health_run": facts.RUN_SPEED * HEALTH_SECONDS}
+
+
+def grid_weights(g, step):
+    if WAYLOOP not in ("rust", "check") or not hasattr(wayloop, "weights"):
+        return cell_weights(g, step)
+    layers = {k: np.ascontiguousarray(v) for k, v in g.items() if isinstance(v, np.ndarray)}
+    try:
+        got = wayloop.weights(layers, grid_rules(g, step)).reshape(g["ground"].shape)
+    except (TypeError, wayloop.LeftToPython):
+        return cell_weights(g, step)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return cell_weights(g, step)
+    if WAYLOOP == "rust":
+        return got
+    ref = cell_weights(g, step)
+    same = ref.dtype == got.dtype and ref.shape == got.shape and np.array_equal(_bits(ref), _bits(got))
+    with _checked_lock:
+        WAYLOOP_CHECKED["weights"] += 1
+        WAYLOOP_CHECKED["weights_differ"] += not same
+    return ref
+
+
+def graph_moves(g):
+    if WAYLOOP not in ("rust", "check") or not hasattr(wayloop, "terrain"):
+        return full_moves(g)
+    h, w = g["ground"].shape
+    rules = grid_rules(g)
+    layers = {k: np.ascontiguousarray(v) for k, v in g.items() if isinstance(v, np.ndarray)}
+    try:
+        rows, cols, data, weights, ok, drop = wayloop.terrain(layers, rules)
+    except (TypeError, wayloop.LeftToPython):
+        return full_moves(g)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return full_moves(g)
+    ok, drop = ok.reshape(16, h, w), drop.reshape(16, h, w)
+    step_moves = []
+    for d, ((dr, dc), dist) in enumerate(zip(STEPS + JUMPS, rules["yards"])):
+        rs, cs, _, _ = shifted(h, w, dr, dc)
+        step_moves.append((dr, dc, rs, cs, ok[d, rs, cs], dist, drop[d, rs, cs]))
+    got = [rows], [cols], [data], step_moves, weights.reshape(h, w)
+    if WAYLOOP == "rust":
+        return got
+    ref = full_moves(g)
+    same = _same_moves(ref, got)
+    with _checked_lock:
+        WAYLOOP_CHECKED["terrains"] += 1
+        WAYLOOP_CHECKED["terrains_differ"] += not same
+    return ref
+
+
+def _same_moves(a, b):
+    (rows_a, cols_a, data_a, moves_a, weights_a), (rows_b, cols_b, data_b, moves_b, weights_b) = a, b
+    joined = [(np.concatenate(x), np.concatenate(y)) for x, y in ((rows_a, rows_b), (cols_a, cols_b), (data_a, data_b))]
+    return (all(x.dtype == y.dtype and np.array_equal(_bits(x), _bits(y)) for x, y in joined)
+            and weights_a.dtype == weights_b.dtype and np.array_equal(_bits(weights_a), _bits(weights_b))
+            and len(moves_a) == len(moves_b)
+            and all(ma[:4] == mb[:4] and ma[5] == mb[5] and np.array_equal(ma[4], mb[4]) and np.array_equal(ma[6], mb[6])
+                    for ma, mb in zip(moves_a, moves_b)))
 
 
 def block_pieces(g, s):
@@ -2064,7 +2429,7 @@ def block_pieces(g, s):
 def building_walk_geometry(building):
     edges = building["graph"].tocoo(copy=False)
     layers = building["layers"]
-    nodes = building["joins"][:, 0]
+    nodes = np.ascontiguousarray(building["joins"][:, 0])
     rows, cols = np.divmod(building["joins"][:, 1], 8192)
     points = layers.nodes[nodes]
     height = layers.heights[points[:, 0], points[:, 1], points[:, 2]]
@@ -2396,13 +2761,25 @@ class Buildings:
         return placed_digest(rows[np.lexsort(rows.T[::-1])], [self.max_up(instance)])
 
     def walls(self, instance, r0, c0, r1, c1):
-        barred, jumped, yards = ([np.zeros(0, np.int64)] for _ in range(3))
+        areas = []
         for gn, gw in lattice_areas(r0, c0, r1, c1):
             try:
-                got = self.area_walls(instance, gn, gw)
+                areas.append(self.area_walls(instance, gn, gw))
             except NotBuilt as e:
                 wm.note_unbuilt(e.what)
-                continue
+        compiled = None
+        if WAYLOOP in ("rust", "check") and hasattr(wayloop, "box_walls"):
+            ints = lambda k: [np.ascontiguousarray(getattr(a, k), np.int64) for a in areas]
+            try:
+                compiled = DoodadWalls(*wayloop.box_walls(r0, c0, r1, c1, ints("barred"), ints("jumped"), ints("yards"),
+                                                          float(CORNER), YARD_ORIGIN, YARD_SPAN, float(CELL)))
+            except BaseException as e:
+                if not left_to_python(e):
+                    raise
+            if compiled is not None and WAYLOOP == "rust":
+                return compiled
+        barred, jumped, yards = ([np.zeros(0, np.int64)] for _ in range(3))
+        for got in areas:
             for out, codes in ((barred, got.barred), (jumped, got.jumped)):
                 rr, cc = np.divmod(codes // 8, 8192)
                 out.append(codes[(rr >= r0) & (rr < r1) & (cc >= c0) & (cc < c1)])
@@ -2410,7 +2787,13 @@ class Buildings:
             rr = ((CORNER - (YARD_ORIGIN - yr - 0.5)) // CELL).astype(np.int64)
             cc = ((CORNER - (YARD_ORIGIN - yc - 0.5)) // CELL).astype(np.int64)
             yards.append(got.yards[(rr >= r0) & (rr < r1) & (cc >= c0) & (cc < c1)])
-        return DoodadWalls(np.concatenate(barred), np.concatenate(jumped), np.unique(np.concatenate(yards)))
+        ref = DoodadWalls(np.concatenate(barred), np.concatenate(jumped), np.unique(np.concatenate(yards)))
+        if compiled is not None:
+            with _checked_lock:
+                WAYLOOP_CHECKED["walls"] += 1
+                WAYLOOP_CHECKED["walls_differ"] += not all(np.array_equal(a, b) and a.dtype == b.dtype
+                                                           for a, b in zip(ref, compiled))
+        return ref
 
     def area_walls(self, instance, gn, gw):
         def work():
@@ -2626,13 +3009,16 @@ def barred_moves(layers, yards, low):
     return np.concatenate(barred).astype(np.int64), np.concatenate(jumped).astype(np.int64)
 
 
-def barred_grid(codes, r0, c0, shape):
+def barred_grid(codes, r0, c0, shape, walls=None):
     out = np.zeros(shape, np.uint8)
     cells, d = np.divmod(np.asarray(codes, np.int64), 8)
     rr, cc = np.divmod(cells, 8192)
     rr, cc = rr - r0, cc - c0
     ok = (rr >= 0) & (rr < shape[0]) & (cc >= 0) & (cc < shape[1])
     np.bitwise_or.at(out, (rr[ok], cc[ok]), np.left_shift(1, d[ok]).astype(np.uint8))
+    if walls is not None:
+        out[:-1, :-1] |= (walls[1:, :-1] | walls[:-1, 1:]).astype(np.uint8) << STEPS.index((1, 1))
+        out[:-1, 1:] |= (walls[:-1, :-1] | walls[1:, 1:]).astype(np.uint8) << STEPS.index((1, -1))
     return out
 
 
@@ -2641,6 +3027,57 @@ def join_steps(rise, onto):
         up = onto & (rise <= JOIN_UP) & (rise >= -JOIN_YARDS)
         down = (rise <= JOIN_YARDS) & (rise >= -JOIN_UP)
     return up, down
+
+
+def floor_edges(floors, ground, passable, node_of, box, danger_cost):
+    r0, c0, r1, c1 = box
+    rows, cols, data = [], [], []
+    for total, (edge_rows, edge_cols, edge_costs), k, hot, capital, joins, onto in floors:
+        cost = edge_costs * k
+        if hot is not None:
+            cost = cost * (1 + danger_cost * np.minimum((hot[edge_rows] + hot[edge_cols]) / 2, DANGER_CAP))
+        if capital is not None:
+            far = capital.astype(np.float64)
+            cost = cost * (1 + (CAPITAL_COST - 1) * (far[edge_rows] + far[edge_cols]) / 2)
+        rows.append(edge_rows + total); cols.append(edge_cols + total); data.append(cost)
+        nodes, jr, jc, heights, ground_yards = joins
+        inside = (jr >= r0) & (jr < r1) & (jc >= c0) & (jc < c1)
+        jn = nodes[inside]
+        floor = heights[inside]
+        rr, cc = jr[inside] - r0, jc[inside] - c0
+        rise = floor - ground[rr, cc]
+        up, down = join_steps(rise, onto[inside])
+        up, down = passable[rr, cc] & up, passable[rr, cc] & down
+        yards = ground_yards[inside]
+        yards = yards + (np.abs(rise) > JOIN_UP) * wmonav.DROP_COST
+        rows += [np.asarray(node_of(rr[up], cc[up]), np.int64), jn[down] + total]
+        cols += [jn[up] + total, np.asarray(node_of(rr[down], cc[down]), np.int64)]
+        data += [yards[up], yards[down]]
+    return rows, cols, data
+
+
+def floors_in_graph(floors, ground, passable, node_of, pieces, w, box, danger_cost):
+    if WAYLOOP not in ("rust", "check") or not hasattr(wayloop, "floor_edges") or not floors:
+        return floor_edges(floors, ground, passable, node_of, box, danger_cost)
+    try:
+        got = wayloop.floor_edges(floors, (*box, np.ascontiguousarray(ground), np.ascontiguousarray(passable), pieces, w),
+                                  (danger_cost, float(DANGER_CAP), CAPITAL_COST, JOIN_UP, JOIN_YARDS, wmonav.DROP_COST))
+    except TypeError:
+        return floor_edges(floors, ground, passable, node_of, box, danger_cost)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return floor_edges(floors, ground, passable, node_of, box, danger_cost)
+    if WAYLOOP == "rust":
+        return [got[0]], [got[1]], [got[2]]
+    ref = floor_edges(floors, ground, passable, node_of, box, danger_cost)
+    data = np.concatenate(ref[2])
+    same = (np.array_equal(np.concatenate(ref[0]), got[0]) and np.array_equal(np.concatenate(ref[1]), got[1])
+            and data.dtype == got[2].dtype and np.array_equal(_bits(data), _bits(got[2])))
+    with _checked_lock:
+        WAYLOOP_CHECKED["floors"] += 1
+        WAYLOOP_CHECKED["floors_differ"] += not same
+    return ref
 
 
 def outside_cells(g, r0, c0, blocks):
@@ -2692,6 +3129,37 @@ def floor_meets(a, b):
             near = np.abs(ha[ka] - hb[kb]) <= STEP_JOIN
             out.append((ka[near], kb[near]))
     return out
+
+
+def reach_pairs(reach):
+    pairs = []
+    for i in range(len(reach)):
+        for j in range(i + 1, len(reach)):
+            a, z = reach[i], reach[j]
+            if a is None or z is None or a[0] > z[1] + 1 or z[0] > a[1] + 1 or a[2] > z[3] + 1 or z[2] > a[3] + 1:
+                continue
+            pairs.append((i, j))
+    return pairs
+
+
+def meeting_pairs(reach):
+    if WAYLOOP not in ("rust", "check") or not hasattr(wayloop, "meeting_pairs"):
+        return reach_pairs(reach)
+    try:
+        got = wayloop.meeting_pairs(reach)
+    except TypeError:
+        return reach_pairs(reach)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return reach_pairs(reach)
+    if WAYLOOP == "rust":
+        return got
+    ref = reach_pairs(reach)
+    with _checked_lock:
+        WAYLOOP_CHECKED["pairs"] += 1
+        WAYLOOP_CHECKED["pairs_differ"] += got != ref
+    return ref
 
 
 def closed_nodes(layers, inside, reach, lo, hi):
@@ -2991,6 +3459,9 @@ class Paths:
         return self.travel.region_key(instance, *box, 1)
 
 
+    def ground_stamp(self):
+        return look_digest(wm.SWITCH), self.kept_rules()
+
     def ground_at(self, instance, north, west):
         north, west = np.asarray(north, np.float64), np.asarray(west, np.float64)
         r, c = ((CORNER - north) // CELL).astype(np.int64), ((CORNER - west) // CELL).astype(np.int64)
@@ -3213,7 +3684,26 @@ class Paths:
         return np.concatenate(out) if out else np.zeros(0, np.int64)
 
     def find(self, instance, start, goal, start_z=None, goal_z=None, indoors=None, ghost=False, avoid=None, level=None,
-             side=None):
+             side=None, band=None):
+        if band is not None:
+            walk, at_walk = band
+            if walk == level:
+                with banded():
+                    return self.found(instance, start, goal, start_z, goal_z, indoors, ghost, at_walk, level, side)
+            limited = _to_hand.get()
+            try:
+                with banded(), contextlib.nullcontext() if limited else to_hand(on_disk=True):
+                    got = self.found(instance, start, goal, start_z, goal_z, indoors, ghost, at_walk, level, side)
+            except NotToHand:
+                if limited:
+                    raise
+                got = None
+            if got is not None and band_served(got):
+                return got
+        return self.found(instance, start, goal, start_z, goal_z, indoors, ghost, avoid, level, side)
+
+    def found(self, instance, start, goal, start_z=None, goal_z=None, indoors=None, ghost=False, avoid=None, level=None,
+              side=None):
         got = self.walked(instance, start, goal, start_z, goal_z, indoors, ghost, avoid, level, side)
         guarded = [f for f in (got or {}).get("falls") or () if f["kind"] == "guard"]
         gait = self.gait if guarded else None
@@ -3260,7 +3750,7 @@ class Paths:
         if not (on_grid(sr, sc) and on_grid(gr, gc)) or max(abs(gr - sr), abs(gc - sc)) > MAX_APART:
             return None
         asked = (gr, gc, repr(start_z), repr(goal_z), indoors, ghost, avoid[0] if avoid else None,
-                 self.mobs_digest(avoid[1]) if avoid else None, level,
+                 self.mobs_digest(avoid[1]) if avoid else None, self.level_key(level),
                  EASY.get(),
                  RINGED.get(), side or None)
         gait = self.gait
@@ -3280,7 +3770,8 @@ class Paths:
                         self.cache.move_to_end(k)
                 note_trails(instance, got[0])
                 return got[2]
-        if _to_hand.get():
+        held = _to_hand.get()
+        if held == "memory":
             raise NotToHand()
 
         def work():
@@ -3353,9 +3844,11 @@ class Paths:
 
         def kept_or_worked():
             way = self.kept_way((key, own), instance)
+            if way is None and held:
+                raise NotToHand()
             return (way, True) if way is not None else (self.noted(instance, work, self.ways_data), False)
         with one_look(stamp):
-            (result, box, data), on_disk = self.flight.do((own, self.ways_data(instance, MAP_BOX)), kept_or_worked)
+            (result, box, data), on_disk = self.flight.do((own, self.ways_data(instance, MAP_BOX), held), kept_or_worked)
         if result is None:
             return None
         note_trails(instance, box)
@@ -3374,7 +3867,17 @@ class Paths:
         return result
 
     def ways_data(self, instance, box):
-        return (tuple(look_digest(p) for p in WAYS_DATA + (wm.SWITCH,)),) + self.walk_stamp(instance, box)
+        return ((tuple(look_digest(p) for p in WAYS_DATA + (wm.SWITCH,)) + (self.wilds_digest(instance),),)
+                + self.walk_stamp(instance, box))
+
+    def wilds_digest(self, instance):
+        if not self.populated_of or (self.terrain.client_files and self.terrain.is_dungeon(instance)):
+            return None
+        pop = self.populated_of(instance)
+        if pop is None:
+            return None
+        top, left, cell, grid = pop
+        return float(top), float(left), float(cell), self.mobs_digest(grid)
 
     @staticmethod
     def kept_rules():
@@ -3425,6 +3928,15 @@ class Paths:
             while len(self.digests) > DIGESTS_KEPT:
                 self.digests.popitem(last=False)
         return digest
+
+    def level_key(self, level):
+        if not BANDED.get() or not level:
+            return level
+        if self.zone_levels is None:
+            return ("band", None)
+        lowest = self.zone_levels[1]
+        over = lowest[(lowest > 0) & (lowest >= level + OVER_ABOVE)]
+        return ("band", int(over.min()) if len(over) else None)
 
     def warm(self, instance, north, west):
         r, c = cell_of(north, west)
@@ -3531,6 +4043,16 @@ class Paths:
     def search(self, instance, start, goal, margin_cells, start_z=None, goal_z=None, indoors=None, houses=True, ghost=False,
                avoid=None, seek=False, roads=False, gather=False, max_cells=None, end_props=False, level=None,
                share_floor=False, exempt=None, walker=None):
+        if WAYLOOP == "rust":
+            import workers
+            with workers.SEARCHES.held():
+                return self._search(instance, start, goal, margin_cells, start_z, goal_z, indoors, houses, ghost, avoid,
+                                    seek, roads, gather, max_cells, end_props, level, share_floor, exempt, walker)
+        return self._search(instance, start, goal, margin_cells, start_z, goal_z, indoors, houses, ghost, avoid, seek,
+                            roads, gather, max_cells, end_props, level, share_floor, exempt, walker)
+
+    def _search(self, instance, start, goal, margin_cells, start_z, goal_z, indoors, houses, ghost, avoid, seek, roads,
+                gather, max_cells, end_props, level, share_floor, exempt, walker):
         s = Search(self, instance, start, goal, margin_cells, start_z, goal_z, indoors, houses, ghost, avoid, seek, roads,
                    gather, max_cells, end_props, level, exempt, walker)
         if not s.read_ground():
@@ -3626,6 +4148,56 @@ class Paths:
         return out
 
 
+def straightened(cells, ok_moves, h, w, weights, danger, crosses, yards, spots):
+    walls = (lambda a, b: crosses(spots[a], spots[b])) if crosses else None
+    if WAYLOOP not in ("rust", "check") or not hasattr(wayloop, "straightened") or len(cells) < 3:
+        return Paths.straighten(cells, ok_moves, h, w, weights, danger, walls)
+    steps = [(dr, dc, rs.start, cs.start, ok) for (dr, dc), (rs, cs, ok) in ok_moves.items() if max(abs(dr), abs(dc)) == 1]
+    grid = lambda a: None if a is None else np.ascontiguousarray(a)
+    try:
+        kept = wayloop.straightened(np.asarray(cells, np.int64).reshape(-1, 2), steps, grid(weights), grid(danger),
+                                    (yards, np.asarray(spots, np.float64)) if crosses else None,
+                                    (RED_SLACK, float(YARD_ORIGIN), YARD_SPAN, YARD_STEP))
+    except TypeError:
+        return Paths.straighten(cells, ok_moves, h, w, weights, danger, walls)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return Paths.straighten(cells, ok_moves, h, w, weights, danger, walls)
+    got = [cells[k] for k in kept]
+    if WAYLOOP == "rust":
+        return got
+    ref = Paths.straighten(cells, ok_moves, h, w, weights, danger, walls)
+    with _checked_lock:
+        WAYLOOP_CHECKED["straights"] += 1
+        WAYLOOP_CHECKED["straights_differ"] += got != ref
+    return ref
+
+
+def floor_straightened(layers, graph, chain, hot):
+    if WAYLOOP not in ("rust", "check") or not hasattr(wayloop, "floor_straightened") or len(chain) < 3:
+        return wmonav.straighten(layers, graph, chain, hot)
+    try:
+        kept = wayloop.floor_straightened(np.asarray(chain, np.int64),
+                                          (np.ascontiguousarray(layers.nodes), np.ascontiguousarray(layers.heights),
+                                           np.ascontiguousarray(layers.swim), float(layers.res)),
+                                          (graph.indptr, graph.indices), hot, (wmonav.STEP, wmonav.hop_down(0.0)))
+    except TypeError:
+        return wmonav.straighten(layers, graph, chain, hot)
+    except BaseException as e:
+        if not left_to_python(e):
+            raise
+        return wmonav.straighten(layers, graph, chain, hot)
+    got = [chain[k] for k in kept]
+    if WAYLOOP == "rust":
+        return got
+    ref = wmonav.straighten(layers, graph, chain, hot)
+    with _checked_lock:
+        WAYLOOP_CHECKED["floor_straights"] += 1
+        WAYLOOP_CHECKED["floor_straights_differ"] += got != list(ref)
+    return ref
+
+
 class Search:
 
     def __init__(self, paths, instance, start, goal, margin_cells, start_z, goal_z, indoors, houses, ghost, avoid, seek,
@@ -3657,13 +4229,18 @@ class Search:
         if np.isnan(g["ground"]).all():
             return False
         g["road"] = g["road"] >= ROAD_SHARE * 255
+        bounds = (r0, c0, r1, c1)
+        note_trails(instance, bounds)
+        cells, heights = self.terrain.npc_trails(instance)
+        masks = self.terrain.local_trails(instance, bounds, g["ground"], cells, heights)
+        if masks is not None and WAYLOOP != "check":
+            g["trail"], self.npc = masks
+            return True
         trail = np.zeros(g["ground"].shape, bool)
         walked = tuple(self.terrain.trails.get(instance, ()))
         rr, cc = np.divmod(np.fromiter(walked, np.int64, len(walked)), 8192)
         inside = (rr >= r0) & (rr < r1) & (cc >= c0) & (cc < c1)
         trail[rr[inside] - r0, cc[inside] - c0] = True
-        note_trails(instance, (r0, c0, r1, c1))
-        cells, heights = self.terrain.npc_trails(instance)
         rr, cc = np.divmod(cells, 8192)
         sel = (rr >= r0) & (rr < r1) & (cc >= c0) & (cc < c1)
         rr, cc, zz = rr[sel] - r0, cc[sel] - c0, heights[sel]
@@ -3671,6 +4248,8 @@ class Search:
         npc = self.npc = np.zeros(g["ground"].shape, bool)
         npc[rr[on_ground], cc[on_ground]] = True
         trail |= npc
+        if masks is not None and (not np.array_equal(trail, masks[0]) or not np.array_equal(npc, masks[1])):
+            raise AssertionError("Detailed trail masks differ from Python")
         g["trail"] = trail
         return True
 
@@ -3742,7 +4321,6 @@ class Search:
     def floors_over(self):
         g, r0, c0, r1, c1 = self.g, self.r0, self.c0, self.r1, self.c1
         g["walls"], g["floored"] = np.zeros(g["ground"].shape, bool), np.zeros(g["ground"].shape, bool)
-        g["barred"] = barred_grid(self.prop_walls.barred, r0, c0, g["ground"].shape)
         g["jumped"] = barred_grid(self.prop_walls.jumped, r0, c0, g["ground"].shape)
         under = np.zeros(g["ground"].shape, bool)
         self.floor_cells = np.zeros(g["ground"].shape, bool)
@@ -3759,6 +4337,7 @@ class Search:
             over = tops > g["ground"][rr, cc] + JOIN_YARDS
             under[rr[over], cc[over]] = True
         g["trail"] &= ~under | self.npc
+        g["barred"] = barred_grid(self.prop_walls.barred, r0, c0, g["ground"].shape, closed_walls(g))
 
     def rules(self):
         g, level, ghost = self.g, self.level, self.ghost
@@ -3821,27 +4400,8 @@ class Search:
         inside = (rr + reach + extra >= 0) & (rr - reach - extra < h) & (cc + reach + extra >= 0) & (cc - reach - extra < w)
         near = self.near = avoid[inside]
         mob_z = near[:, 4] if near.shape[1] > 4 else np.full(len(near), np.nan, np.float32)
-        danger, worth = np.zeros((h, w), np.float32), np.zeros((h, w), np.float32)
-        ring = np.zeros((h, w), np.float32) if margin else None
-        row_centers = np.arange(h, dtype=np.float64) + 0.5
-        col_centers = np.arange(w, dtype=np.float64) + 0.5
-        for (mr, mc, rad), weight, mz in zip(np.stack([rr[inside], cc[inside], reach[inside]], 1), near[:, 3], mob_z):
-            out = rad + (extra if weight > 0 else 0.0)
-            i0, i1 = max(0, int(mr - out)), min(h, int(mr + out) + 2)
-            j0, j1 = max(0, int(mc - out)), min(w, int(mc + out) + 2)
-            if weight > 0 and np.isfinite(mz):
-                gz = g["ground"][min(max(int(mr), 0), h - 1), min(max(int(mc), 0), w - 1)]
-                if np.isfinite(gz) and mz < gz - MOB_UNDER:
-                    continue
-            d2 = (row_centers[i0:i1, None] - mr) ** 2 + (col_centers[None, j0:j1] - mc) ** 2
-            reached = d2 <= rad ** 2
-            if weight >= 0:
-                danger[i0:i1, j0:j1] += weight * reached
-                if ring is not None and weight > 0:
-                    depth = np.clip((out - np.sqrt(d2)) / extra, 0.0, 1.0) * (d2 <= out ** 2)
-                    ring[i0:i1, j0:j1] = np.maximum(ring[i0:i1, j0:j1], weight * depth)
-            else:
-                worth[i0:i1, j0:j1] -= weight * reached
+        spots = np.stack([rr[inside], cc[inside], reach[inside]], 1)
+        danger, worth, ring = stamped_mobs(g["ground"], spots, near[:, 3], mob_z, extra, margin)
         g["danger"] = danger
         if ring is not None:
             g["ring"] = ring
@@ -3855,18 +4415,11 @@ class Search:
         rows, cols, data = self.rows, self.cols, self.data = [], [], []
         if stride == 1:
             n = h * w
-            idx = np.arange(n, dtype=np.int32 if n <= np.iinfo(np.int32).max else np.int64).reshape(h, w)
-            cells = blocked_cells(g)
-            step_moves = move_masks(g, CELL, cells)
-            weights = cell_weights(g, CELL)
-            allowed = (move for move in step_moves if move[4].any())
-            for dr, dc, rs, cs, ok, cost, _ in priced_moves(g, CELL, allowed, weights, cells):
-                src = idx[rs, cs][ok]
-                rows.append(src); cols.append(src + (dr * w + dc)); data.append(cost[ok])
-            if not rows:
-                rows.append(idx.ravel()[:0]); cols.append(idx.ravel()[:0]); data.append(weights.ravel()[:0])
+            edge_rows, edge_cols, edge_data, step_moves, weights = graph_moves(g)
+            rows += edge_rows; cols += edge_cols; data += edge_data
             node_of = lambda r, c: r * w + c
             cells_of = lambda nodes: np.divmod(np.asarray(nodes), w)
+            piece = None
         else:
             piece, n, at, (pa, pb, fall), step_moves = block_pieces(fine, stride)
             weights = cell_weights(g, CELL * stride)
@@ -3882,6 +4435,7 @@ class Search:
         if mobs_at is not None and stride > 1:
             mobs_at = np.repeat(np.repeat(mobs_at, stride, 0), stride, 1)
         self.n, self.step_moves, self.node_of, self.cells_of, self.weights, self.mobs_at = n, step_moves, node_of, cells_of, weights, mobs_at
+        self.pieces = piece
 
     def building_graph(self):
         blds, dear, near, node_of = self.blds, self.dear, self.near, self.node_of
@@ -3894,39 +4448,25 @@ class Search:
             passable &= ~blocked_cells(self.fine)[2]
         ground = self.ground = self.fine["ground"]
         offsets, total, hots = self.offsets, self.total, self.hots = [], self.n, []
+        floors = []
         for i, (b, k) in enumerate(zip(blds, dear)):
             offsets.append(total)
             edges, joins = self.paths.buildings.worked_on(b, "walk_geometry", None, lambda: building_walk_geometry(b))
-            edge_rows, edge_cols, edge_costs = edges
-            cost = edge_costs * k
             hot = floor_danger(b["layers"], near, lambda key, work, b=b: self.paths.buildings.worked_on(b, "hot", key, work, HOT_KEPT))
             hots.append(hot)
-            if hot is not None:
-                cost = cost * (1 + self.g.get("danger_cost", SAFE_COST) * np.minimum((hot[edge_rows] + hot[edge_cols]) / 2, DANGER_CAP))
+            capital = None
             cities = self.paths.floor_cities(self.instance, b) if self.costly else None
             if cities is not None:
                 city = np.where(np.isin(cities, list(self.costly)), cities, 0)
                 if city.any():
                     self.floor_city[i] = city
-                    far = (city > 0).astype(np.float64)
-                    cost = cost * (1 + (CAPITAL_COST - 1) * (far[edge_rows] + far[edge_cols]) / 2)
-            rows.append(edge_rows + total); cols.append(edge_cols + total); data.append(cost)
-            nodes, jr, jc, heights, ground_yards = joins
-            inside = (jr >= r0) & (jr < r1) & (jc >= c0) & (jc < c1)
-            L = b["layers"]
-            jn = nodes[inside]
-            floor = heights[inside]
-            rr, cc = jr[inside] - r0, jc[inside] - c0
-            rise = floor - ground[rr, cc]
-            up, down = join_steps(rise, b["onto"][inside])
-            up, down = passable[rr, cc] & up, passable[rr, cc] & down
-            yards = ground_yards[inside]
-            yards = yards + (np.abs(rise) > JOIN_UP) * wmonav.DROP_COST
-            rows += [np.asarray(node_of(rr[up], cc[up]), np.int64), jn[down] + total]
-            cols += [jn[up] + total, np.asarray(node_of(rr[down], cc[down]), np.int64)]
-            data += [yards[up], yards[down]]
-            total += len(L.nodes)
+                    capital = city > 0
+            floors.append((total, edges, k, hot, capital, joins, b["onto"]))
+            total += len(b["layers"].nodes)
         self.total = total
+        priced = floors_in_graph(floors, ground, passable, node_of, self.pieces, self.w, (r0, c0, r1, c1),
+                                 self.g.get("danger_cost", SAFE_COST))
+        rows += priced[0]; cols += priced[1]; data += priced[2]
         buildings, spots = self.paths.buildings, {}
 
         def spots_of(i):
@@ -3934,16 +4474,12 @@ class Search:
                 spots[i] = floor_spots(blds[i]["layers"])
             return spots[i]
         reach = [buildings.worked_on(b, "reach", None, lambda i=i: spots_bounds(spots_of(i))) for i, b in enumerate(blds)]
-        for i in range(len(blds)):
-            for j in range(i + 1, len(blds)):
-                a, z = reach[i], reach[j]
-                if a is None or z is None or a[0] > z[1] + 1 or z[0] > a[1] + 1 or a[2] > z[3] + 1 or z[2] > a[3] + 1:
-                    continue
-                meet = lambda i=i, j=j: floor_meets(spots_of(i), spots_of(j))
-                other = buildings.kept_as(blds[j])
-                for ka, kb in meet() if other is None else buildings.worked_on(blds[i], "meets", other, meet):
-                    ka, kb = ka + offsets[i], kb + offsets[j]
-                    rows += [ka, kb]; cols += [kb, ka]; data += [np.full(len(ka), 1.5), np.full(len(kb), 1.5)]
+        for i, j in meeting_pairs(reach):
+            meet = lambda i=i, j=j: floor_meets(spots_of(i), spots_of(j))
+            other = buildings.kept_as(blds[j])
+            for ka, kb in meet() if other is None else buildings.worked_on(blds[i], "meets", other, meet):
+                ka, kb = ka + offsets[i], kb + offsets[j]
+                rows += [ka, kb]; cols += [kb, ka]; data += [np.full(len(ka), 1.5), np.full(len(kb), 1.5)]
         def spot(point):
             best, best_d = None, 5.0
             rr, cc = cell_of(point[0], point[1])
@@ -3973,17 +4509,8 @@ class Search:
                     rows.append(np.array([b])); cols.append(np.array([a])); data.append(np.array([cost]))
 
     def close_graph(self):
-        indices = np.int32 if self.total <= np.iinfo(np.int32).max else np.int64
-        rows = np.concatenate(self.rows, dtype=indices, casting="unsafe")
-        cols = np.concatenate(self.cols, dtype=indices, casting="unsafe")
-        data = np.concatenate(self.data)
         blocked = self.paths.blocked_nodes(self.instance, self.blds, self.offsets)
-        if len(blocked):
-            open_node = np.ones(self.total, dtype=bool)
-            open_node[blocked] = False
-            keep = open_node[rows] & open_node[cols]
-            rows, cols, data = rows[keep], cols[keep], data[keep]
-        self.graph = csr_matrix((data, (rows, cols)), shape=(self.total, self.total))
+        self.graph = graph_of(self.total, self.rows, self.cols, self.data, blocked)
         self.sfr, self.sfc, self.gfr, self.gfc = self.sr - self.r0, self.sc - self.c0, self.gr - self.r0, self.gc - self.c0
         self.tstart, self.tgoal = int(self.node_of(self.sfr, self.sfc)), int(self.node_of(self.gfr, self.gfc))
 
@@ -4248,19 +4775,27 @@ class Search:
         wn, ww = L.world(r, c)
         return math.hypot(wn - goal[0], ww - goal[1])
 
-    def nearest_reached(self, dist):
-        ok = np.flatnonzero(np.isfinite(dist))
+    def nearest_reached(self, dist, ok=None):
+        import native
+        if ok is None:
+            ok = np.flatnonzero(np.isfinite(dist))
         flat, up = self.from_goal(ok)
-        near = np.hypot(flat, np.nan_to_num(up))
-        k = int(np.lexsort((dist[ok], np.round(near, 1)))[0])
+        near = flat if self.goal_height is None else np.hypot(flat, np.nan_to_num(up))
+        k = native.call("closest_reached", ok, near, dist) if WAYLOOP in ("rust", "check") else None
+        if k is None:
+            rounded = np.round(near, 1)
+            tied = np.flatnonzero(rounded == rounded.min())
+            k = int(tied[np.argmin(dist[ok[tied]])]) if len(tied) else int(np.lexsort((dist[ok], rounded))[0])
+        if WAYLOOP == "check" and k != np.lexsort((dist[ok], np.round(near, 1)))[0]:
+            raise AssertionError("Closest reachable node differs from NumPy")
         return int(ok[k]), float(near[k]) if self.goal_height is not None else None
 
     def walk(self, leads=None):
         sources, targets, fallback, n, stride = self.sources, self.targets, self.fallback, self.n, self.stride
 
         def from_(starts):
-            dist, pred, _ = dijkstra(self.graph, indices=starts, return_predecessors=True, min_only=True) if starts \
-                else (np.full(self.total, np.inf), np.full(self.total, -9999), None)
+            dist, pred = walked_from(self.graph, starts) if starts \
+                else (np.full(self.total, np.inf), np.full(self.total, -9999))
             reach = [t for t in targets if np.isfinite(dist[t])] or [t for t in fallback if np.isfinite(dist[t])]
             return dist, pred, reach if leads is None or (reach and leads(dist)) else []
         dist, pred, reach = from_(sources)
@@ -4290,13 +4825,14 @@ class Search:
         if reach:
             end = min(reach, key=lambda t: (round(self.offset(t)), dist[t]))
         else:
-            end, near = self.nearest_reached(dist)
+            reached = np.flatnonzero(np.isfinite(dist))
+            end, near = self.nearest_reached(dist, reached)
             if near is not None and near <= TALK_REACH:
                 partial, self.near_end = False, near
         boxed = False
         if partial:
             fh, fw, r0, c0, r1, c1 = self.fh, self.fw, self.r0, self.c0, self.r1, self.c1
-            seen = np.flatnonzero(np.isfinite(dist[:n]))
+            seen = reached[:np.searchsorted(reached, n)]
             if len(seen):
                 rr, cc = self.cells_of(seen)
                 boxed = bool(((rr < stride) | (rr >= fh - stride) | (cc < stride) | (cc >= fw - stride)).any())
@@ -4304,7 +4840,8 @@ class Search:
                 if boxed:
                     break
                 L = b["layers"]
-                fin = np.flatnonzero(np.isfinite(dist[off:off + len(L.nodes)]))
+                lo, hi = np.searchsorted(reached, (off, off + len(L.nodes)))
+                fin = reached[lo:hi] - off
                 if len(fin):
                     wn, ww = L.world(L.nodes[fin, 0], L.nodes[fin, 1])
                     rr, cc = (CORNER - np.asarray(wn)) // CELL, (CORNER - np.asarray(ww)) // CELL
@@ -4359,6 +4896,24 @@ class Search:
             j += 1
         return climbs, drops
 
+    def precise(self, chain, climbs, drops):
+        kinds = ({"drop"} if drops else set()) | ({"climb"} if climbs else set())
+        nodes = np.asarray(chain, np.int64)
+        floors = nodes[nodes >= self.n]
+        if len(floors):
+            owner = np.searchsorted(np.asarray(self.offsets, np.int64), floors, side="right") - 1
+            first, last = (int(owner[0]) if nodes[0] >= self.n else None), (int(owner[-1]) if nodes[-1] >= self.n else None)
+            kinds |= {"start floor" if k == first else "goal floor" if k == last else "floor" for k in owner.tolist()}
+        land = nodes[nodes < self.n]
+        if len(land):
+            rr, cc = self.cells_of(land)
+            around = np.arange(-TIGHT_CELLS, TIGHT_CELLS + 1)
+            r = np.clip(np.asarray(rr, np.int64)[:, None] + around, 0, self.fh - 1)
+            c = np.clip(np.asarray(cc, np.int64)[:, None] + around, 0, self.fw - 1)
+            if (self.passable[r[:, :, None], c[:, None, :]].sum(axis=(1, 2)) * 2 < len(around) ** 2).any():
+                kinds.add("tight")
+        return sorted(kinds)
+
     def way(self, to_goal=True):
         start, goal, goal_z, n, stride, end, partial = self.start, self.goal, self.goal_z, self.n, self.stride, self.end, self.partial
         blds, offsets, cells_of, fine, ground, r0, c0 = self.blds, self.offsets, self.cells_of, self.fine, self.ground, self.r0, self.c0
@@ -4393,18 +4948,18 @@ class Search:
                     spots[0] = tuple(start[:2])
                 if j == len(chain) - 1 and at_goal and clear(goal):
                     spots[-1] = tuple(goal[:2])
-                walls = (lambda a, b, spots=spots: crosses(spots[a], spots[b])) if crosses else None
-                cells = self.paths.straighten(cells, ok_moves, self.fh, self.fw, self.weights, self.mobs_at, walls)
+                cells = straightened(cells, ok_moves, self.fh, self.fw, self.weights, self.mobs_at, crosses, yards, spots)
                 pts += [[*world_of(r0 + r, c0 + c), *surface(r, c)] for r, c in cells]
                 ground_cells += cells
             else:
                 L, off = blds[k]["layers"], offsets[k]
-                for v in wmonav.straighten(L, blds[k]["graph"], [v - off for v in run], self.hots[k]):
+                for v in floor_straightened(L, blds[k]["graph"], [v - off for v in run], self.hots[k]):
                     r, c, l = L.nodes[v]
                     pts.append([*L.world(r, c), float(L.heights[r, c, l])])
                     ground_cells.append(None)
             i = j + 1
         climbs, drops = self.tricky(pts, ground_cells)
+        precise = self.precise(chain, climbs, drops) if BANDED.get() else []
         on_ground = lambda a, b: len(pts) > 1 and ground_cells[a] is not None and ground_cells[b] is not None
         if clear(start) and on_ground(0, 1) and crosses(start, pts[1]):
             climbs, drops = [c + 1 for c in climbs], [d + 1 for d in drops]
@@ -4478,6 +5033,8 @@ class Search:
             out["fall"] = round(self.fallen, 2)
             if any(f["kind"] != "hurt" for f in self.falls):
                 out["falls"] = self.falls
+        if precise:
+            out["precise"] = precise
         if self.degraded:
             out["degraded"] = True
         if near_goal:

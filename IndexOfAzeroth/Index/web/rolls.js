@@ -5,12 +5,12 @@ const ROLL_INV_NAME = { 1: "Head", 2: "Neck", 3: "Shoulder", 5: "Chest", 20: "Ch
   9: "Wrist", 10: "Hands", 11: "Finger", 12: "Trinket", 13: "One-Hand", 14: "Off Hand", 15: "Ranged", 16: "Back",
   17: "Two-Hand", 21: "Main Hand", 22: "Off Hand", 23: "Held In Off-hand", 25: "Thrown", 26: "Ranged", 28: "Relic" };
 const RANGED_INV = new Set([15, 25, 26]);
-const rollCard = { list: [], at: 0, sig: "", names: {}, asked: new Set(), key: "", timer: null };
+const rollCard = { list: [], sig: "", names: {}, asked: new Set(), key: "", timer: null };
 
 function applyRolls(snap) {
   const list = snap.rolls?.rolls || [];
   const sig = JSON.stringify(list);
-  if (sig !== rollCard.sig) { rollCard.sig = sig; rollCard.list = list; rollCard.at = Date.now(); }
+  if (sig !== rollCard.sig) { rollCard.sig = sig; rollCard.list = list; }
   renderRolls();
 }
 
@@ -25,7 +25,7 @@ function rollNames(ids) {
   }, () => need.forEach((id) => rollCard.asked.delete(id)));
 }
 
-const rollLeft = (r) => Math.max(0, r.left - (Date.now() - rollCard.at) / 1000);
+const rollLeft = (r) => Math.max(0, r.ends - Date.now() / 1000);
 const rollKey = (r) => r.key ?? r.item;
 
 function rollVerdict(r) {
@@ -34,8 +34,9 @@ function rollVerdict(r) {
   if (u.use === "yes" && r.usable === false) u = { use: "never" };
   const stats = statCache[rollKey(r)];
   const mine = stats && RANGED_INV.has(r.inv) ? { ...stats, st: asRanged(stats.st) } : stats;
-  const { known, against, againstId, slot } = replaced(r.inv), usable = u.use === "yes" || u.use === "train";
-  const cmp = usable && mine?.st && known ? compareGear({ ...mine, st: inSlot(mine.st, slot) }, against) : null;
+  const where = replaced(r.inv, mine?.st), { known, against, againstId, slot } = where, usable = u.use === "yes" || u.use === "train";
+  const got = usable && mine?.st && known ? compareGear({ ...mine, st: inSlot(mine.st, slot) }, against) : null;
+  const cmp = got && { ...got, hand: handWords(where, mine.st) };
   const up = usable && (cmp ? !!cmp.kind : isUpgrade(it));
   return { u, it, up, cmp, against, againstId, mine, known };
 }
@@ -95,6 +96,7 @@ function renderRolls(force) {
     return;
   }
   const ids = open.map((r) => r.item), keys = open.map(rollKey);
+  loadStatWeights();
   rollNames(ids);
   const need = keys.filter((id) => !(id in statCache));
   if (need.length) loadStats(need)?.then(() => renderRolls(true));

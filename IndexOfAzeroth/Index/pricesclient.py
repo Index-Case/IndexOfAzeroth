@@ -25,6 +25,7 @@ PATH = os.path.join(ROOT, "data", "prices.json")
 SETTING = "cc.serverPrices"
 ASK_EVERY = 300
 LOOK_EVERY = 60
+ASK_PLAYING = 50
 TIMEOUT = 60
 BACKOFF_FIRST = 300
 BACKOFF_MOST = 6 * 3600
@@ -93,8 +94,11 @@ class Prices:
             self.data.update(key=d["key"], secret=d["secret"])
             self.save()
 
-    def ask(self, region, ruleset, house, fresh=False):
-        query = urllib.parse.urlencode({"region": region, "ruleset": int(ruleset), "house": int(house)})
+    def ask(self, region, ruleset, house, fresh=False, playing=False):
+        query = {"region": region, "ruleset": int(ruleset), "house": int(house)}
+        if playing:
+            query["playing"] = 1
+        query = urllib.parse.urlencode(query)
         path = f"/v1/prices?{query}"
         headers = self._signed(path)
         etag = (self.data["houses"].get(house_id(region, ruleset, house)) or {}).get("etag")
@@ -159,16 +163,16 @@ class Prices:
         with self.lock:
             return self.now() >= ((self.data["houses"].get(hid) or {}).get("next") or 0)
 
-    def note(self, hid, answer=None, refused=None):
+    def note(self, hid, answer=None, refused=None, every=ASK_EVERY):
         now = self.now()
         with self.lock:
             mine = self.data["houses"].setdefault(hid, {})
             mine["asked"] = now
             if refused is None:
-                mine.update(next=now + ASK_EVERY, fails=0, error=None, answered=now)
+                mine.update(next=now + every, fails=0, error=None, answered=now)
                 if isinstance(answer, dict):
                     mine.update(etag=answer.get("etag"), modified=answer.get("modified"), name=answer.get("name"),
-                                credit=answer.get("credit") or CREDIT)
+                                credit=answer.get("credit") or CREDIT, nextSnapshot=answer.get("nextSnapshot"))
             else:
                 fails = mine.get("fails", 0) + 1
                 wait = refused.wait or min(BACKOFF_MOST, BACKOFF_FIRST * 2 ** (fails - 1))
@@ -227,14 +231,14 @@ class Prices:
         if not self.due(hid):
             return None
         try:
-            got = self.ask(region, ruleset, house)
+            got = self.ask(region, ruleset, house, playing=True)
         except Refused as e:
             self.note(hid, refused=e)
             return None
         except (ValueError, KeyError, TypeError, AttributeError, EOFError) as e:
             self.note(hid, refused=Refused(f"an answer that can't be read: {e}"))
             return None
-        self.note(hid, got)
+        self.note(hid, got, every=ASK_PLAYING)
         return got if isinstance(got, dict) else None
 
 

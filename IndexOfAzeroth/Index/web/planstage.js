@@ -15,12 +15,13 @@ function planStageOf(said) {
 
 function planStageCount(stage, said) {
   if (stage === "ways") return said.of ? word("page.planning.count.way", { k: Math.min((said.done || 0) + 1, said.of), n: said.of }) : "";
+  if (said.rounds && stage === "tours") return word("page.planning.count.tour", { n: said.rounds.n });
   if (said.rounds) return word("page.planning.count.step", { n: said.rounds.n, of: said.rounds.of });
   if (said.at) return word("page.planning.count.stop", { k: said.at.k, n: said.at.n });
   return "";
 }
 
-const planStageName = (stage, said) => (stage !== "ways" && PLAN_PASS_WORDS[said.rounds?.n]) || PLAN_STAGE_WORDS[stage];
+const planStageName = (stage, said) => (stage !== "ways" && stage !== "tours" && PLAN_PASS_WORDS[said.rounds?.n]) || PLAN_STAGE_WORDS[stage];
 
 function planStageLine(stage, said) {
   const name = planStageName(stage, said), count = planStageCount(stage, said);

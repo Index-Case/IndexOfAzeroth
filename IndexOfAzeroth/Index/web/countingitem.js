@@ -86,8 +86,9 @@ function ctiPriceLine(d) {
   const facts = [esc(wordCount("page.counting.item.price.scans", p.scans)), p.gap ? esc(ctiW("price.gap", { span: roughSpan(p.gap) })) : "",
     esc(cthRestsOn(ctiW, "price.newest", p.newest, now))].filter(Boolean).join(", ");
   const few = p.scans < 3 ? `<p class="muted cti-note">${esc(ctiW("price.few"))}</p>` : "";
+  const doubt = d.doubt ? `<p class="cti-note">${ctmDoubt(d.doubt)}</p>` : "";
   return `<p class="cti-line">${ctiFact(ctiW("price"), `<b class="cti-price">${ctiGold(p.price)}</b> <span class="cti-range">${range}</span>`, ctiW("price.tip"))}
-    ${conf}<span class="cti-dim">${facts}</span></p>${few}`;
+    ${conf}<span class="cti-dim">${facts}</span></p>${doubt}${few}`;
 }
 
 function ctiFactsLine(d) {

@@ -16,15 +16,17 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 MAPS = datafiles.load(os.path.join(ROOT, "data", "maps.json"), {}).get("maps", {})
 HIGHLIGHTS = {m["highlight"] for m in MAPS.values() if m.get("highlight")}
 AREAS = datafiles.load(os.path.join(ROOT, "data", "cities.json"), {}).get("cities", {})
+CONTINENT_AREAS = datafiles.load(os.path.join(ROOT, "data", "zones.json"), {}).get("zones", {})
 CITY_REACH = layers.AGGRO_RANGE[1]
 REACH_CELL = 4.0
 
 
 def reload_maps():
-    global MAPS, HIGHLIGHTS, AREAS
+    global MAPS, HIGHLIGHTS, AREAS, CONTINENT_AREAS
     MAPS = datafiles.load(os.path.join(ROOT, "data", "maps.json"), {}).get("maps", {})
     HIGHLIGHTS = {m["highlight"] for m in MAPS.values() if m.get("highlight")}
     AREAS = datafiles.load(os.path.join(ROOT, "data", "cities.json"), {}).get("cities", {})
+    CONTINENT_AREAS = datafiles.load(os.path.join(ROOT, "data", "zones.json"), {}).get("zones", {})
     _area_cells.clear()
 
 
@@ -32,7 +34,7 @@ _area_cells = {}
 
 
 def area_zone(map_id, instance, north, west):
-    g, m = AREAS.get(str(map_id)), MAPS.get(str(map_id)) or {}
+    g, m = AREAS.get(str(map_id)) or CONTINENT_AREAS.get(str(map_id)), MAPS.get(str(map_id)) or {}
     w = m.get("world")
     if not g or not w or m.get("instance") != instance:
         return None
@@ -53,6 +55,10 @@ def zone_of_area(instance, north, west):
         if z == int(k):
             return z
         other = other or z
+    for k in CONTINENT_AREAS if other is None else ():
+        other = area_zone(int(k), instance, north, west)
+        if other is not None:
+            break
     return other
 
 
@@ -481,24 +487,49 @@ def city_reach(caps, people, reach=CITY_REACH, cell=REACH_CELL):
     return out
 
 
+CITY_PEOPLE = "city_people.json"
+CITY_PEOPLE_VERSION = 1
+
+
 def city_people(hub):
+    import hashlib
     import struct
-    by_inst, ground_at = {}, getattr(getattr(hub, "paths", None), "ground_at", None)
+    import jsontext
+    import nav
+    import store
+    paths = getattr(hub, "paths", None)
+    ground_at, ground_stamp = getattr(paths, "ground_at", None), getattr(paths, "ground_stamp", None)
+    by_inst = {}
     for sv in getattr(hub.world, "services", None) or () if ground_at else ():
         for area, pts in sv["s"].items():
             for x, y in pts:
                 w = hub.world.geo.area_to_world(area, x, y)
                 if w:
                     by_inst.setdefault(w[2], []).append((w[0], w[1], sv.get("z"), sv.get("fr", 0), sv.get("en", 0)))
-    out = []
+    folder = nav.ways_folder() if ground_stamp else None
+    path = os.path.join(folder, CITY_PEOPLE) if folder else None
+    kept = store.load_json(path, {}) if path else {}
+    kept = kept.get("maps", {}) if kept.get("version") == CITY_PEOPLE_VERSION else {}
+    keep, out, under = {}, [], ground_stamp() if path else None
     for inst, group in by_inst.items():
-        try:
-            area, ground = ground_at(inst,np.array([g[0] for g in group], np.float64),
-                                               np.array([g[1] for g in group], np.float64))
-        except (OSError, ValueError, KeyError, struct.error):
-            continue
-        out += [(inst, n, w, np.nan if z is None else z, float(gz), int(a), fr, en)
-                for (n, w, z, fr, en), a, gz in zip(group, area.tolist(), ground.tolist())]
+        north = np.array([g[0] for g in group], np.float64)
+        west = np.array([g[1] for g in group], np.float64)
+        made_of = hashlib.blake2b(jsontext.dumps([group, under]).encode("utf-8"),
+                                  digest_size=16).hexdigest() if path else None
+        got = kept.get(str(inst))
+        if got and got["of"] == made_of:
+            rows = [tuple(r) for r in got["rows"]]
+        else:
+            try:
+                area, ground = ground_at(inst, north, west)
+            except (OSError, ValueError, KeyError, struct.error):
+                continue
+            rows = [(inst, n, w, np.nan if z is None else z, float(gz), int(a), fr, en)
+                    for (n, w, z, fr, en), a, gz in zip(group, area.tolist(), ground.tolist())]
+        keep[str(inst)] = {"of": made_of, "rows": rows}
+        out += rows
+    if path and {k: v["of"] for k, v in keep.items()} != {k: v["of"] for k, v in kept.items()}:
+        store.save_json(path, {"version": CITY_PEOPLE_VERSION, "maps": keep}, indent=None)
     return out
 
 
@@ -592,9 +623,10 @@ def set_zone_tables(hub):
             rows = client.rows("AreaTable", stored=True)
             hub.zone_pvp = zone_pvp(MAPS, rows)
             hub.city_areas = city_areas(rows, barred)
-            capitals = capital_table(rows, barred, city_people(hub))
+            people = city_people(hub)
+            capitals = capital_table(rows, barred, people)
             hub.paths.set_tables(zone_levels=walk_levels, capitals=capitals)
-            hub.world.set_cities(capitals, hub.paths.cities_at)
+            hub.world.set_cities(capitals, people)
         except Exception:
             log_error("zone levels")
         finally:

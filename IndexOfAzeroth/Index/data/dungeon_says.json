@@ -1,0 +1,136 @@
+{
+  "says": {
+    "ragefirechasm": [
+      "rfc"
+    ],
+    "hallofthanes": [
+      "thanes"
+    ],
+    "ruinsoflordaeron": [
+      "ruins"
+    ],
+    "wailingcaverns": [
+      "wc"
+    ],
+    "deadmines": [
+      "dm",
+      "deadmines"
+    ],
+    "shadowfangkeep": [
+      "sfk"
+    ],
+    "blackfathomdeeps": [
+      "bfd"
+    ],
+    "stockade": [
+      "stocks",
+      "stockade",
+      "stockades"
+    ],
+    "excavationsitewetlands": [
+      "excavation",
+      "excavation site"
+    ],
+    "cityofdalaran": [
+      "dalaran"
+    ],
+    "gnomeregan": [
+      "gnomer",
+      "gnome"
+    ],
+    "razorfenkraul": [
+      "rfk"
+    ],
+    "scarletmonasterygraveyard": [
+      "gy",
+      "sm gy",
+      "smgy",
+      "graveyard"
+    ],
+    "scarletmonasterylibrary": [
+      "lib",
+      "sm lib",
+      "smlib",
+      "library"
+    ],
+    "drownedcity": [
+      "drowned city",
+      "drowned"
+    ],
+    "scarletmonasteryarmory": [
+      "arm",
+      "sm arm",
+      "smarm",
+      "armory",
+      "armoury"
+    ],
+    "razorfendowns": [
+      "rfd"
+    ],
+    "scarletmonasterycathedral": [
+      "cath",
+      "sm cath",
+      "smcath",
+      "cathedral"
+    ],
+    "kroldokstronghold": [
+      "kroldok",
+      "krol dok"
+    ],
+    "uldaman": [
+      "ulda",
+      "uld"
+    ],
+    "zulfarrak": [
+      "zf"
+    ],
+    "maraudon": [
+      "mara"
+    ],
+    "alcazprison": [
+      "alcaz"
+    ],
+    "templeofatalhakkar": [
+      "st",
+      "sunken temple",
+      "temple"
+    ],
+    "blackrockdepths": [
+      "brd"
+    ],
+    "diremauleast": [
+      "dme",
+      "dm east"
+    ],
+    "blackmawhold": [
+      "blackmaw"
+    ],
+    "lowerblackrockspire": [
+      "lbrs"
+    ],
+    "diremaulnorth": [
+      "dmn",
+      "dm north",
+      "tribute"
+    ],
+    "diremaulwest": [
+      "dmw",
+      "dm west"
+    ],
+    "scholomance": [
+      "scholo",
+      "scholomance"
+    ],
+    "stratholme": [
+      "strat",
+      "strath"
+    ],
+    "shapersterrace": [
+      "shapers terrace",
+      "terrace"
+    ],
+    "upperblackrockspire": [
+      "ubrs"
+    ]
+  }
+}

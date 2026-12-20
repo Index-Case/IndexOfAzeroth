@@ -11,27 +11,32 @@ const CCR_TABLE_MOST = 300;
 const CCR_NODE = 260;
 const CCR_LINK = 56;
 const CCR_LINE = 15;
+const CCR_AGAIN_MS = 3000;
 const ccr = { data: null, asked: null, failed: false, every: false, picked: null };
 
 const ccrMoney = (c) => `${c < 0 ? "−" : ""}${moneyText(Math.abs(Math.round(c)))}`;
-const ccrShort = (c, up) => ccrMoney(Math.abs(c) >= 10000 ? Math[up ? "ceil" : "floor"](c / 10000) * 10000 : c);
 function ccrFigure(f, r) {
   if (!f) return ccrMissing(r);
-  return `${ckGold(f.mid, true)}<small class="cti-range ctm-under">${esc(ccrW("cell.range", { low: ccrShort(f.low, false), high: ccrShort(f.high, true) }))}</small>`;
+  return `${ckGold(f.mid, true)}${f.bad === f.mid ? "" : `<small class="cti-range ctm-under">${esc(ccrW("cell.bad", { coins: ccrMoney(f.bad) }))}</small>`}`;
 }
 function ccrSpikeMark(why, since, coins, now) {
   if (!why) return "";
   const tip = ccrW(`cell.${why}.tip`, { ago: since ? ckAgeText(now - since) : "", coins: ccrMoney(coins) });
   return ` <small class="muted" title="${esc(tip)}">${esc(ccrW(`cell.${why}`))}</small>`;
 }
-const ccrSpike = (r, now) => ccrSpikeMark(r.product?.why, r.product?.since, r.product?.worth, now);
+const ccrSpike = (r, now) => ccrSpikeMark(r.product?.why, r.product?.since, r.product?.before, now);
 function ccrMissing(r) {
   const why = r.missing.map((m) => {
-    if (m === "product") return ccrW("cell.missing.product");
-    const g = r.reagents.find((x) => x.item === m);
-    return ccrW(g?.way == null ? "cell.missing.way" : "cell.missing.sell", { item: g?.name || m });
+    const name = m.why === "product" ? r.itemName || r.name : r.reagents.find((x) => x.item === m.item)?.name || m.item;
+    return ccrW(`cell.missing.${m.why}`, { item: name, n: num(m.listed ?? 0) });
   });
   return `<span class="muted" title="${esc(why.join("\n"))}">${esc(ccrW("cell.missing"))}</span>`;
+}
+function ccrSaleTip(r) {
+  const p = r.product;
+  if (p?.way === "vendor") return ccrW("value.vendor.tip");
+  if (p?.way !== "house") return "";
+  return ccrW("value.tip", { n: num(p.post), each: ccrMoney(p.price), p: Math.round(p.sells * 100), span: roughSpan(p.hold[0] * p.hold[1] * 3600) });
 }
 
 
@@ -39,12 +44,17 @@ function ccrLoad(force = false) {
   if (!cth.data) return;
   const asked = `house=${encodeURIComponent(cth.data.house || "")}${ccr.every ? "&all=1" : ""}`, kept = cthShow();
   if (!cthAsks(ccr, asked, force, kept)) return;
+  clearTimeout(ccr.again);
+  const again = () => {
+    if (cthAnswered(ccr, asked, kept)) ccr.again = setTimeout(() => { if (cth.open) ccrLoad(true); else ccr.asked = null; }, CCR_AGAIN_MS);
+  };
   getJson(`/api/counting/craft?${asked}&${kept}`, { key: "/api/counting/craft", force: true })?.then((d) => {
     if (!cthAnswered(ccr, asked, kept)) return;
     ccr.data = d;
     ccr.failed = false;
+    if (d.working) again();
     renderCounting();
-  }, () => { ccr.failed = true; renderCounting(); });
+  }, () => { ccr.failed = true; again(); renderCounting(); });
 }
 
 function ccrPicked(d) {
@@ -56,20 +66,25 @@ function ccrPicked(d) {
 function ccrBarsSvg(d, w) {
   const rows = d.recipes.filter((r) => r.versus).sort((a, b) => b.versus.mid - a.versus.mid);
   const shown = rows.length > CCR_BARS_MOST ? [...rows.slice(0, CCR_BARS_MOST / 2), ...rows.slice(-CCR_BARS_MOST / 2)] : rows;
-  const legend = [{ look: "tone-gain", name: ccrW("legend.gain") }, { look: "tone-loss", name: ccrW("legend.loss") }, { look: "whisker", name: ckW("legend.range") }];
+  const legend = [{ look: "tone-gain", name: ccrW("legend.gain") }, { look: "tone-loss", name: ccrW("legend.loss") }, { look: "whisker", name: ccrW("legend.bad") }];
   return ckHBarsSvg({ id: "ccr-bars", width: w, two: true, label: ccrMoney, legend, rows: shown.map((r) => ({ name: r.name, v: r.versus.mid,
-    lo: r.versus.low, hi: r.versus.high, tone: r.versus.mid >= 0 ? "gain" : "loss", key: `r:${r.spell}`, tip: r.item,
-    title: ccrW("chart.row", { name: r.name, coins: ccrMoney(r.versus.mid), low: ccrMoney(r.versus.low), high: ccrMoney(r.versus.high) }) })) });
+    lo: r.versus.bad === r.versus.mid ? null : Math.min(r.versus.bad, r.versus.mid), hi: r.versus.bad === r.versus.mid ? null : Math.max(r.versus.bad, r.versus.mid),
+    tone: r.versus.mid >= 0 ? "gain" : "loss", key: `r:${r.spell}`, tip: r.item,
+    title: ccrW("chart.row", { name: r.name, coins: ccrMoney(r.versus.mid), bad: ccrMoney(r.versus.bad) }) })) });
 }
 
-function ccrTreeSvg(r, w, now) {
+function ccrTreeSvg(r, w) {
   const node = Math.min(CCR_NODE, Math.floor(w * 0.35)), x = node + CCR_LINK, room = Math.floor((w - x - 8) / TC_LABEL_CHAR);
   const cut = (s) => (s.length > room ? `${s.slice(0, Math.max(1, room - 1))}…` : s);
   const lines = r.reagents.map((g) => {
-    const way = g.way === "vendor" ? ccrW("diagram.vendor", { each: ccrMoney(g.unit) })
-      : g.way === "auction" && g.why ? ccrW(`diagram.auction.${g.why}`, { each: ccrMoney(g.unit), ago: g.since ? ckAgeText(now - g.since) : "" })
-      : g.way === "auction" ? ccrW("diagram.auction", { each: ccrMoney(g.unit), low: ccrMoney(g.low), high: ccrMoney(g.high) }) : ccrW("diagram.no-way");
-    return [`${num(g.count)} × ${g.name}`, way, g.sell === "vendor" ? ccrW("diagram.sell.vendor", { each: ccrMoney(g.sellUnit) }) : null].filter(Boolean);
+    const thin = r.missing.find((m) => m.item === g.item && m.why === "thin");
+    const way = thin ? ccrW("diagram.thin", { n: num(thin.listed) })
+      : g.way === "vendor" ? ccrW("diagram.vendor", { each: ccrMoney(g.unit) })
+      : g.way === "auction" ? ccrW("diagram.auction", { n: num(g.units), coins: ccrMoney(g.spend), each: ccrMoney(g.unit) }) : ccrW("diagram.no-way");
+    const spare = g.spare > 0 && !thin ? ccrW("diagram.spare", { n: num(g.spare), coins: ccrMoney(g.spareGold) }) : null;
+    const sell = g.sell === "vendor" ? ccrW("diagram.sell.vendor", { coins: ccrMoney(g.sellGold) })
+      : g.sell === "house" ? ccrW("diagram.sell", { coins: ccrMoney(g.sellGold) }) : ccrW("diagram.sell.none");
+    return [`${num(g.count)} × ${g.name}`, way, spare, sell].filter(Boolean);
   });
   const tools = r.tools.map((t) => [ccrW("diagram.tool", { item: t.name })]);
   let y = 6;
@@ -93,7 +108,7 @@ function ccrTreeSvg(r, w, now) {
 }
 
 function ccrColumns(d) {
-  const now = d.now, before = !d.fees;
+  const now = d.now;
   const name = (r) => `${ckItemHtml({ ...r, key: r.item }, { open: `data-ccr-recipe="${r.spell}"` })}${
     r.makes > 1 ? ` <small class="muted">${esc(ccrW("cell.makes", { count: num(r.makes) }))}</small>` : ""}`;
   const who = (r) => `<small class="cti-range ctm-under"${r.who.length ? "" : ` title="${esc(ccrW("col.who.none.tip"))}"`}>${
@@ -108,21 +123,30 @@ function ccrColumns(d) {
     const v = r.versus;
     if (!v) return ccrMissing(r);
     const craft = v.mid >= 0, m = ccrMoney;
-    const lines = craft ? [ccrW("rec.craft.tip", { coins: m(v.mid), low: m(v.low), high: m(v.high) }), v.low < 0 && ccrW("rec.craft.loss", { coins: m(-v.low) })]
-      : [ccrW("rec.sell.tip", { coins: m(-v.mid), low: m(-v.high), high: m(-v.low) }), v.high > 0 && ccrW("rec.sell.loss", { coins: m(v.high) })];
+    const lines = craft ? [ccrW("rec.craft.tip", { coins: m(v.mid) }), v.bad < 0 && ccrW("rec.craft.loss", { coins: m(-v.bad) })]
+      : [ccrW("rec.sell.tip", { coins: m(-v.mid) })];
     return `<span title="${esc(lines.filter(Boolean).join("\n"))}">${esc(ccrW(craft ? "rec.craft" : "rec.sell"))}</span>`;
+  };
+  const order = { low: 0, medium: 1, high: 2 };
+  const word = (r) => {
+    const p = r.product, age = r.scanned ? `<span class="ctm-under">${ckAgeTag(r.scanned, now)}</span>` : "";
+    if (p?.way === "vendor") return `${esc(ccrW("word.vendor"))}${age}`;
+    if (!r.word) return age;
+    const tip = p?.seen != null ? ccrW("word.tip", { n: num(Math.round(p.seen)) }) : "";
+    return `<span title="${esc(tip)}">${esc(ccrW(`word.${r.word}`))}</span>${age}`;
   };
   return [
     { key: "recipe", label: ccrW("col.recipe"), value: (r) => r.name.toLowerCase(), cell: (r) => `${name(r)}${who(r)}` },
     { key: "cost", label: ccrW("col.cost"), tip: ccrW("col.cost.tip"), num: true, value: by("cost"), cell: (r) => ccrFigure(r.cost, r) },
-    { key: "value", label: ccrW("col.value"), tip: ccrW("col.value.tip"), num: true, value: by("value"), cell: (r) => `${ccrFigure(r.value, r)}${ccrSpike(r, now)}` },
-    { key: "profit", label: ccrW(before ? "col.profit.before" : "col.profit"), tip: ccrW("col.profit.tip"), num: true, value: by("margin"), cell: (r) => ccrFigure(r.margin, r) },
+    { key: "value", label: ccrW("col.value"), tip: ccrW("col.value.tip"), num: true, value: by("value"),
+      cell: (r) => `<span title="${esc(ccrSaleTip(r))}">${ccrFigure(r.value, r)}</span>${ccrSpike(r, now)}` },
+    { key: "profit", label: ccrW("col.profit"), tip: ccrW("col.profit.tip"), num: true, value: by("margin"), cell: (r) => ccrFigure(r.margin, r) },
     { key: "reagents", label: ccrW("col.reagents"), tip: ccrW("col.reagents.tip"), num: true, value: by("reagentsValue"), cell: (r) => ccrFigure(r.reagentsValue, r) },
     { key: "gain", label: ccrW("col.gain"), tip: ccrW("col.gain.tip"), num: true, value: by("versus"), cell: (r) => ccrFigure(r.versus, r) },
     { key: "rec", label: ccrW("col.rec"), tip: ccrW("col.rec.tip"), value: (r) => (r.versus ? (r.versus.mid >= 0 ? 1 : 0) : null), cell: rec },
     { key: "sold", label: ccrW("col.sold"), tip: ccrW("col.sold.tip"), num: true, value: (r) => r.product?.day ?? null, cell: sold },
-    { key: "confidence", label: ccrW("col.confidence"), tip: ccrW("col.confidence.tip"), value: (r) => r.steps,
-      cell: (r) => (r.steps != null ? `${ckConfidence({ steps: r.steps, scans: r.scans, newest: r.seen }, now)}${r.seen ? `<span class="ctm-under">${ckAgeTag(r.seen, now)}</span>` : ""}` : "") },
+    { key: "confidence", label: ccrW("col.confidence"), tip: ccrW("col.confidence.tip"),
+      value: (r) => (r.product?.way === "vendor" ? 3 : order[r.word] ?? null), cell: word },
   ];
 }
 
@@ -134,8 +158,8 @@ function ccrKeysHtml() {
 }
 
 function ccrNotesHtml(d) {
-  const fees = d.fees ? ccrW("fees.after", { cut: `${Math.round(d.fees.cut * 1000) / 10}%` }) : ccrW("fees.before");
-  return `<div class="ctm-notes"><p>${esc(fees)}</p><p>${esc(ccrW("odds"))}</p><p class="muted">${esc(ccrW("ranges"))}</p><p class="muted">${esc(ccrW("prices"))}</p><p class="muted">${esc(ccrW("spikes"))}</p></div>`;
+  const fees = ccrW(d.fees.read ? "fees" : "fees.usual", { cut: `${Math.round(d.fees.cut * 1000) / 10}%` });
+  return `<div class="ctm-notes"><p>${esc(fees)}</p><p>${esc(ccrW("odds"))}</p><p class="muted">${esc(ccrW("bad"))}</p><p class="muted">${esc(ccrW("prices"))}</p><p class="muted">${esc(ccrW("spikes"))}</p></div>`;
 }
 
 function ccrPanelHtml() {
@@ -143,6 +167,7 @@ function ccrPanelHtml() {
   const d = ccr.data;
   let body, views = [], latest = "", view = null;
   if (!d) body = `<p class="muted">${esc(ccr.failed ? cthW("failed") : ccrW("loading"))}</p>`;
+  else if (!d.made && d.working) body = `<p class="cth-empty">${esc(ccrW("working"))}</p><p class="muted cth-flavour">${esc(ccrW("working.flavour"))}</p>`;
   else if (!d.made) body = `<p class="cth-empty">${esc(ccrW("none"))}</p><p class="muted cth-flavour">${esc(ccrW("none.flavour"))}</p>`;
   else if (!d.recipes.length) {
     body = `${ccrKeysHtml()}<p class="cth-empty">${esc(ccrW(d.every ? "empty.all" : "empty.known"))}</p>${
@@ -165,7 +190,8 @@ function ccrPanelHtml() {
       shown = !n ? `<p class="muted">${esc(ccrW("chart.none"))}</p>` : `<h4 class="cth-sub">${esc(ccrW("chart"))}</h4><div class="ctm-plot" data-ccr-plot="bars"></div>
         <p class="ck-legend">${esc(ccrW("chart.key"))}</p>${n > CCR_BARS_MOST ? `<p class="muted cti-note">${esc(ccrW("chart.more", { n: CCR_BARS_MOST }))}</p>` : ""}`;
     }
-    body = `${ccrKeysHtml()}${shown}${ccrNotesHtml(d)}`;
+    const again = d.working ? `<p class="muted cti-note">${esc(ccrW("working.again", { ago: ckAgeText(d.now - d.newest) }))}</p>` : "";
+    body = `${ccrKeysHtml()}${again}${shown}${ccrNotesHtml(d)}`;
   }
   return ckPanelHtml({ id: CCR_PANEL, icon: CCR_ICON, title: ccrW("title"), latest, views, view, body });
 }
@@ -175,7 +201,7 @@ function ccrDraw() {
   if (!d?.recipes?.length) return;
   for (const host of $("counting").querySelectorAll("[data-ccr-plot]")) {
     const w = Math.max(320, Math.floor(host.clientWidth));
-    setHtml(host, host.dataset.ccrPlot === "bars" ? ccrBarsSvg(d, w) : ccrTreeSvg(ccrPicked(d), w, d.now));
+    setHtml(host, host.dataset.ccrPlot === "bars" ? ccrBarsSvg(d, w) : ccrTreeSvg(ccrPicked(d), w));
   }
 }
 

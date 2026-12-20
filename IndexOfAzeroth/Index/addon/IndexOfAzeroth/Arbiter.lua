@@ -318,14 +318,20 @@ end
 
 function A.Arrived() A.landed = true end
 function A.Look(g, H)
-  local G, event = ns.GUIDE, nil
+  local G, event, accepted = ns.GUIDE, nil, nil
   local done, ready, first = {}, {}, not A.looked
   A.looked = true
   for i, s in ipairs(g.steps) do
     local key = A.Key(s)
     if g.state[i] == G.DONE then
       done[key] = true
-      if not first and not A.done[key] then event = event or (s.kind == "T" and "handed_in" or "objective_done") end
+      if not first and not A.done[key] then
+        event = event or (s.kind == "T" and "handed_in" or "objective_done")
+        if s.kind == "P" and InLog(s.ids[1]) then
+          accepted = accepted or {}
+          accepted[s.ids[1]] = s
+        end
+      end
     elseif s.kind == "T" and s.ids[1] and H.Ready(s.ids[1]) then
       ready[s.ids[1]] = true
       if not first and not A.ready[s.ids[1]] then event = event or "quest_done" end
@@ -336,11 +342,11 @@ function A.Look(g, H)
   if A.fighting and not fighting then event = event or "fight_over" end
   A.fighting = fighting
   if A.landed then event, A.landed = event or "arrived", false end
-  return event
+  return event, accepted
 end
 
 function A.Open(H, s, st, base)
-  return st ~= ns.GUIDE.PARKED and (s.kind == "T" or s.kind == "P") and not s.maybe and not s.group and not s.limit
+  return st ~= ns.GUIDE.PARKED and (s.kind == "T" or s.kind == "P") and not s.maybe and not s.group and not s.ac
     and H.Takes(s, st, base) and true or false
 end
 
@@ -621,6 +627,7 @@ function A.Next(g, H, putOff)
   local N, firstChore, chores, wait = nil, nil, {}, nil
   local continent, px, py = ns.PlayerWorldPos()
   local back, away, near = nil, nil, {}
+  local far, farD = nil, nil
   local function Reaches()
     if not back then
       local run = ns.Trace.Stretch(g, wait)
@@ -648,12 +655,18 @@ function A.Next(g, H, putOff)
       end
     elseif not N then
       if A.ToDo(g, H, i) then
-        if Close(i) then N = i end
+        if Close(i) then
+          N = i
+        else
+          local d = From(s, continent, px, py)
+          if d and (not farD or d < farD) then far, farD = i, d end
+        end
       elseif not wait and ns.GuideWall(s, g.state[i], g) then
         wait = i
       end
     end
   end
+  if not N and not firstChore then N = far end
   local pick = N or firstChore
   g.near = (pick and near[pick]) and A.Key(g.steps[pick]) or nil
   if wait and A.main then
@@ -670,17 +683,46 @@ function A.Next(g, H, putOff)
   return N, firstChore, chores
 end
 
+local function LocalWork(w, accepted, continent, px, py)
+  if A.chosen or A.timed or A.focus or w.plan.kind == "progress" then return nil end
+  local held = A.localWork and w.byKey[A.localWork]
+  if held and held.kind == "progress" then return held end
+  if A.Safe() then return nil end
+  local function here(c)
+    if c.s.kind ~= "O" or c.s.inst ~= continent or not c.s.wx then return false end
+    local d = math.max(0, (A.FromArea(c.s, px, py)))
+    if A.localWork == A.Key(c.s) then return d <= A.Reach("area") end
+    local giver = accepted and accepted[c.s.ids[1]]
+    if not giver or giver.inst ~= continent or not giver.wx or Dist(giver.wx, giver.wy, px, py) > A.Reach("giver") then
+      return false
+    end
+    if d > A.Reach("way") then return false end
+    for _, other in ipairs(w.offs) do
+      if other.takes and other.walk < d then return false end
+    end
+    return c == w.plan or d < w.plan.walk
+  end
+  if here(w.plan) then return w.plan end
+  if w.plan.s.kind == "P" then
+    for _, c in ipairs(w.near) do
+      if here(c) then return c end
+    end
+  end
+end
+
 function A.Lead(g, H)
   local G = ns.GUIDE
   A.H = H
   local continent, px, py = ns.PlayerWorldPos()
-  local event = A.Look(g, H)
+  if Plain(Call(UnitOnTaxi, "player")) then continent, px, py = nil, nil, nil end
+  local event, accepted = A.Look(g, H)
   A.PutOffLook(g, continent, px, py)
   A.AwayLook(g)
   local putOff = A.PutOff()
   local N, firstChore, chores = A.Next(g, H, putOff)
   A.givers = {}
   if not N and not firstChore then
+    A.localWork = nil
     g.choresDue = chores
     return nil
   end
@@ -717,6 +759,14 @@ function A.Lead(g, H)
   A.focus = A.Focusing(g, H)
   local leading = A.last and A.last.key
   local w = A.Weigh(g, H, P, px, py, continent, putOff, A.held, leading, nil, nil, event, now)
+  local work = (accepted or A.localWork) and LocalWork(w, accepted, continent, px, py)
+  if work and work ~= w.plan then
+    work.takes = true
+    if not work.key then
+      work.key = A.Key(work.s)
+      w.byKey[work.key], w.all[#w.all + 1] = work, work
+    end
+  end
   event = w.event
   if w.gone then event = event or "walked_away" end
   if ns.Camps and not w.camped then ns.Camps.Look(nil, nil, false, now) end
@@ -732,6 +782,8 @@ function A.Lead(g, H)
   local F = not best and A.focus and w.byKey[A.focus.key] or nil
   if F then
     best = F
+  elseif not best and work then
+    best = work
   elseif not best and w.plan.kind ~= "progress" then
     local held = A.off and w.byKey[A.off]
     local sP = g.steps[P]
@@ -749,6 +801,8 @@ function A.Lead(g, H)
     end
   end
   best = best or w.plan
+  best.localWork = best == work or (best.key == A.localWork and A.Safe())
+  A.localWork = best.localWork and best.key or nil
   local key, fill, other = A.Reason(best, w.plan, w)
   if fill and fill.same then key, fill, other = nil, nil, nil end
   local bk, bf, bo = A.BusyLine(g, H, best, continent, putOff)
@@ -898,6 +952,8 @@ function A.Weigh(g, H, P, px, py, continent, putOff, keep, leading, skip, opened
     return Add(nil, c)
   end
   w.plan = w.byKey[A.Key(g.steps[P])] or Goes(P, true)
+  local arriving = leading == w.plan.key and w.plan.s.kind == "T" and w.plan.s.inst == continent
+    and w.plan.s.wx and w.plan.walk <= reach.giver
   for _, c in ipairs(w.offs) do
     if c.key == taken then
       c.takes = true
@@ -906,7 +962,7 @@ function A.Weigh(g, H, P, px, py, continent, putOff, keep, leading, skip, opened
     elseif c.train then
       c.takes = (c.i or 0) < P or c.s.cameBack == true or (not c.s.trip and Rules.Apart(c, w.plan))
     elseif c.open then
-      c.takes = Rules.Apart(c, w.plan)
+      c.takes = not arriving and Rules.Apart(c, w.plan)
     end
   end
   if leading and not skip and not w.byKey[leading] and A.Safe() then
@@ -956,6 +1012,7 @@ function A.Settle(s)
 end
 
 function A.Reset()
+  A.localWork = nil
   A.last, A.held, A.done, A.ready, A.kept, A.decision, A.run, A.main = nil, {}, {}, {}, nil, nil, nil, nil
   A.passSaid, A.out, A.chosen, A.givers, A.escort, A.off, A.walkedOff = {}, {}, nil, {}, {}, nil, {}
   A.timed, A.clocks, A.focus = nil, nil, nil

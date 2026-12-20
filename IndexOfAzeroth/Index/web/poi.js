@@ -22,6 +22,7 @@ const POI_GROUPS = [
     ["stable", "Stable master", "ability_hunter_beasttaming", ""],
     ["guild", "Guild master", "inv_shirt_guildtabard_01", "guild charters and tabards"],
     ["barber", "Barber", "inv_misc_comb_01", ""],
+    ["transmog", word("page.places.kind.transmog"), "tracking_transmogrifier", ""],
     ["battlemaster", "Battlemaster", null, ""],
     ["spirit", "Spirit healer", "spell_holy_resurrection", "where a ghost comes back to life"],
   ]],
@@ -36,6 +37,7 @@ const POI_GROUPS = [
     ["bags", "Bags and quivers", "inv_misc_bag_07", ""],
     ["weaponvendor", "Weapons", "inv_axe_09", ""],
     ["armor", "Armor", "inv_chest_chain_05", ""],
+    ["mounts", word("page.places.kind.mounts"), "mountjournalportrait", ""],
   ]],
   ["Trainers", [
     ["class", "Class trainer", null, "for the character's class"],

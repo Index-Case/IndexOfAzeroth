@@ -126,7 +126,9 @@ class Network:
 
     def __init__(self, points, links, dungeon_inside, door_points, places=None):
         self.points, self.dungeon_inside, self.door_points = points, dungeon_inside, door_points
-        self.places = places or {}
+        self.places, self.stops = places or {}, {}
+        for point, town in self.places.items():
+            self.stops.setdefault(town, set()).add(point)
         self.links_from = [[] for _ in points]
         for link, (i, j, cost, leg) in enumerate(links):
             self.links_from[i].append((j, cost, leg, link))
@@ -232,6 +234,10 @@ class Routes:
                 sides[kind].setdefault(i, set()).update(served_sides(ride))
             for k in range(len(at) if len(at) > 2 else 1):
                 link(net, at[k], at[(k + 1) % len(at)])
+            for k, crossing in enumerate(ride.get("crossings", ())):
+                net.setdefault("crossings", []).append({**crossing, "from": at[k], "to": at[(k + 1) % len(at)],
+                                                        "line": ride["name"], "port": k,
+                                                        "period": round(ride_stops(ride)[k][2] * 60)})
         net, index = out["flight"], {}
         nodes = {n["id"]: n for n in self.data.get("flights", {}).get("nodes", ())}
         for n in nodes.values():
@@ -380,7 +386,7 @@ class Routes:
     def network(self, side=None, taxi=None, hearth=None, speed=RUN, ghost=False, race=0, spells=None, bags=None,
                 done=None, skills=None, level=None):
         means = {"spells": spells, "bags": bags, "done": done, "skills": skills, "level": level}
-        inn = hearth and not ghost and self.inn(hearth)
+        inn = hearth and not ghost and self.inn(hearth[0] if isinstance(hearth, tuple) else hearth)
         ports = [] if ghost else self.castable(side, race, **means)
         known = set() if ghost else self.known_flights(taxi, side)
         doors = self.extra_doors()
@@ -409,19 +415,25 @@ class Routes:
             places.update((first + k, name) for k, (name, _, _) in enumerate(stops))
             points += [(name, at) for name, at, _ in stops]
             wait = sum(s[2] for s in stops) / 2
+            periods = [round(s[2] * 60) for s in stops]
             kind = RIDE_WORDS.get(ride["kind"], "Boat")
             for i in range(len(stops)):
                 crossing = 0.0
                 for step in range(1, len(stops)):
                     crossing += stops[(i + step - 1) % len(stops)][2]
                     j = (i + step) % len(stops)
+                    calls = ride.get("crossings", ())
+                    dwell = periods[j - 1] - calls[j - 1]["seconds"] if len(calls) == len(stops) else 0
                     links.append((first + i, first + j, (crossing + wait) * 60 * speed,
                                   {"kind": "ride", "name": f"{kind} to {stops[j][0]}", "minutes": round(crossing, 1), "vehicle": ride["kind"],
-                                   "line": ride["name"]}))
+                                   "line": ride["name"], "port": i, "ports": periods, "dwell": dwell,
+                                   "sail": round(crossing * 60) - dwell}))
         if inn:
+            hearth, remaining, worth = hearth if isinstance(hearth, tuple) else (hearth, 0, HEARTH_WORTH)
             points.append((hearth, (inn["map"], *inn["at"])))
-            links.append((0, len(points) - 1, (HEARTH_COST + HEARTH_WORTH) * speed,
-                          {"kind": "hearth", "name": f"Hearthstone to {hearth}", "minutes": HEARTH_COST / 60, "worth": HEARTH_WORTH}))
+            links.append((0, len(points) - 1, (HEARTH_COST + remaining + worth) * speed,
+                          {"kind": "hearth", "name": f"Hearthstone to {hearth}", "minutes": (HEARTH_COST + remaining) / 60,
+                           "worth": worth, **({"wait": remaining} if remaining else {})}))
         for port in ports:
             worth = HEARTH_WORTH * min(1.0, port.get("cooldown", 0) / HEARTH_COOLDOWN)
             points.append((port["name"], tuple(port["to"])))
@@ -543,13 +555,26 @@ class Routes:
 
     @staticmethod
     def pointless(steps, places=None):
-        been = [steps[0][0]] + [s[1] for s in steps]
-        rides = [s[3] for s in steps]
-        if len(set(been)) < len(been) or any(a and b and a.get("line") and a.get("line") == b.get("line")
-                                             for a, b in zip(rides, rides[1:])):
-            return True
-        towns = [t for t, _ in itertools.groupby(t for t in map((places or {}).get, been) if t is not None)]
-        return len(set(towns)) < len(towns)
+        return Routes.travelled(steps, places)[0]
+
+    @staticmethod
+    def travelled(steps, places=None):
+        places = places or {}
+        at = steps[0][0] if steps else None
+        been, town, line, nowhere = {at}, places.get(at), None, None
+        towns = {town} - {None}
+        for n, (_, at, _, leg, _) in enumerate(steps, 1):
+            ride = leg.get("line") if leg else None
+            here = places.get(at)
+            if nowhere is None and (at in been or ride and ride == line
+                                    or here is not None and here != town and here in towns):
+                nowhere = n
+            been.add(at)
+            line = ride
+            if here is not None:
+                towns.add(here)
+                town = here
+        return nowhere, been, towns - {town}
 
     @staticmethod
     def legs_of(points, steps, goal_name):
@@ -599,9 +624,9 @@ class Routes:
 
     def ways(self, start, goal, goal_name="", side=None, taxi=None, hearth=None, speed=RUN, ghost=False, race=0,
              spells=None, bags=None, allow=frozenset(), cuts=None, wait=False, done=None, skills=None, level=None,
-             floor=None, weighed=None):
+             floor=None, weighed=None, clocks=None):
         return Ways(self, start, goal, goal_name, speed, ghost, allow, cuts, wait, floor, weighed,
-                    self.graph(start, goal, side, taxi, hearth, speed, ghost, race, spells, bags, done, skills, level))
+                    self.graph(start, goal, side, taxi, hearth, speed, ghost, race, spells, bags, done, skills, level), clocks)
 
     def plan(self, start, goal, goal_name="", side=None, taxi=None, hearth=None, speed=RUN, race=0, spells=None, bags=None,
              done=None, skills=None, level=None):
@@ -614,11 +639,13 @@ class Routes:
 
 class Ways:
 
-    def __init__(self, routes, start, goal, goal_name, speed, ghost, allow, cuts, wait, floor, weighed, graph):
+    def __init__(self, routes, start, goal, goal_name, speed, ghost, allow, cuts, wait, floor, weighed, graph, clocks=None):
+        self.clocks = clocks
         self.start, self.goal_name, self.speed, self.cuts = start, goal_name, speed, cuts
         self.weighed = {} if weighed is None else weighed
         self.points, self.adj = graph
-        self.places = getattr(getattr(self.adj, "network", None), "places", None)
+        network = getattr(self.adj, "network", None)
+        self.places, self.stops = getattr(network, "places", None), getattr(network, "stops", None) or {}
         self.walkable, self.cut = routes.walkable(self.points, ghost, allow, wait), set()
         self.floor, self.floors, self.pairs, self.learned = floor, {}, {}, 0
         self.same, self.plain = start[0] == goal[0], None
@@ -631,6 +658,8 @@ class Ways:
             cuts.append(Routes.walk_of(self.points, 0, 1))
 
     def weight(self, i, j, cost, leg):
+        if self.clocks and leg and "sail" in leg and leg.get("line") in self.clocks:
+            return leg["sail"] * self.speed
         if leg is not None or self.floor is None:
             return cost
         got = self.floors.get((i, j))
@@ -691,11 +720,13 @@ class Ways:
                     found = root + tuple(got[1])
                     heapq.heappush(queue, (self.floor_of(found), next(order), found, root, banned, avoid))
                 continue
-            ids = tuple(map(R.step_id, steps))
+            ids, nowhere = tuple(map(R.step_id, steps)), R.pointless(steps, self.places)
             split(key, root, banned | {ids[len(root)]}, avoid)
-            for m in range(len(root) + 1, len(steps)):
-                split(key, steps[:m], frozenset({ids[m]}), frozenset(s[0] for s in steps[:m]))
-            if not any(s[4] is not None for s in steps) or R.pointless(steps, self.places):
+            for m in range(len(root) + 1, nowhere or len(steps)):
+                _, been, left = R.travelled(steps[:m], self.places)
+                split(key, steps[:m], frozenset({ids[m]}),
+                      frozenset(been.union(*(self.stops.get(town, ()) for town in left))))
+            if nowhere or not any(s[4] is not None for s in steps):
                 continue
             legs, walks = R.legs_of(self.points, steps, self.goal_name)
             way = way_of(self.start, legs)

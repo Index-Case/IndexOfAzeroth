@@ -220,9 +220,14 @@ function beginEpic(d, label) {
 }
 
 let epicSig = "", epicAgain = false;
+const planWorked = (t) => app.plan?.progress?.key === t.key;
 function refreshEpic(force) {
   const t = app.tracks.epic;
   if (!t) return;
+  if (t.waiting && planWorked(t)) {
+    t.waiting = null;
+    askNow("epic");
+  }
   const sig = JSON.stringify([t.key, app.character, app.quests?.log, app.quests?.done, app.state?.level, app.plan?.version]);
   const changed = !!force || sig !== epicSig;
   if (!changed && !epicAgain) return;
@@ -247,7 +252,7 @@ function refreshEpic(force) {
   }, (e) => {
     epicAgain = true;
     if (app.tracks.epic !== t) return;
-    t.waiting = e.waiting || null;
+    t.waiting = (!planWorked(t) && e.waiting) || null;
     renderTracks();
   });
 }
@@ -380,11 +385,13 @@ function newerOf(p, version, loaded, advice) {
   if (a) return { ...p, rating: a.rating, reasons: a.reasons };
   return p.rating === "minor" || p.against === loaded ? p : { ...p, rating: "minor", reasons: [] };
 }
-function newerPlanHtml(p) {
-  if (p.rating !== "minor") return "";
-  const why = planReasons(p.reasons || []);
-  return `<div class="guide-line plan-minor"${why.tip ? ` title="${esc(why.tip)}"` : ""}>${
-    why.text ? word("page.epic.newer.why", { why: esc(why.text) }) : word("page.epic.newer")}</div>`;
+const reloadAsksNewer = (p) => p.rating === "start" || (p.rating !== "minor" && directorAllows("reload", p.rating === "needed"));
+function newerPlanHtml(p, runs = false) {
+  if (reloadAsksNewer(p)) return "";
+  const why = planReasons(p.reasons || []), fill = { why: esc(why.text) };
+  const said = runs ? (why.text ? word("page.epic.newer.runs.why", fill) : word("page.epic.newer.runs"))
+    : why.text ? word("page.epic.newer.why", fill) : word("page.epic.newer");
+  return `<div class="guide-line plan-minor"${why.tip ? ` title="${esc(why.tip)}"` : ""}>${said}</div>`;
 }
 const startedHereSince = (t, at) => !!t?.startedAt && t.startedAt > (at || 0) * 1000;
 function syncEpicWithGame() {
@@ -701,6 +708,28 @@ function speedEtaHtml(p) {
   if (!p?.speed?.eta || (app.state?.level || 0) >= speedUpTo(p)) return "";
   return `<div class="guide-line">${esc(word("both.speed.eta", { time: roughSpan(p.speed.eta), to: speedUpTo(p) }))}</div>`;
 }
+function speedStartHtml(p) {
+  const s = p?.speed?.start;
+  if (!s || s.map == null) return "";
+  return `<div class="guide-line">${esc(word("both.speed.start", { zone: mapName(s.map), time: roughSpan(s.sec || 0) }))}</div>`;
+}
+function speedWaysHtml(p, t) {
+  const w = p?.speed?.ways;
+  if (!w || !w.grind || !w.quests) return "";
+  const [base, back = ""] = (t?.key || "").split("+");
+  const ids = [...new Set([...back.split(".").filter(Boolean), ...(w.ids || []).map(String)])].join(".");
+  const take = w.kept === "grind" && ids && base ? ` <button class="key small" data-later-back="${esc(`${base}+${ids}`)}" title="${
+    esc(word("page.epic.speed.ways.take.tip"))}">${word("page.epic.speed.ways.take")}</button>` : "";
+  const line = w.kept === "quests" && w.dull && w.grind < w.quests ? "page.epic.speed.ways.dull" : "page.epic.speed.ways";
+  return `<div class="guide-line">${esc(word(line, { to: (app.state?.level || 0) + 1,
+    quests: roughSpan(w.quests), grind: roughSpan(w.grind) }))}${take}</div>`;
+}
+function speedAreasHtml(p) {
+  const rows = (p?.shares || []).flatMap((s) => s.areas || []).filter((a, k, all) => !k || a[0] !== all[k - 1][0])
+    .map(([zone, level, low, high]) => `<div class="guide-line">${esc(low == null ? word("page.epic.speed.area.plain", {
+      zone: mapName(zone), level }) : word("page.epic.speed.area", { zone: mapName(zone), level, low, high }))}</div>`);
+  return p?.speed && rows.length ? foldHtml("epic:areas", word("page.epic.speed.areas"), rows) : "";
+}
 function speedGrindHtml(p) {
   const g = p?.speed?.grind;
   if (!g || (app.state?.level || 0) >= speedUpTo(p)) return "";
@@ -980,14 +1009,22 @@ function alongHtml(steps, from, states, at) {
     `<div class="plan-along-list">${rows.join("")}</div>`, LIST_TIP) : "";
 }
 
+function failedInLog(ps) {
+  const id = ps.ids?.[0];
+  return ["P", "O", "T"].includes(ps.k) && (app.questlog?.entries || []).some((e) => e.id === id && e.failed);
+}
+function failedState(ps, plan) {
+  if (ps.k === "P") return "todo";
+  return (plan?.steps || []).some((t) => t.k === "P" && t.ids?.[0] === ps.ids?.[0]) ? "wait" : "blocked";
+}
 function parkedWait(ps, live, plan = null) {
   const id = ps.ids?.[0];
+  if (failedInLog(ps)) return failedState(ps, plan) === "wait" ? whySaid("failed") : null;
   if (ps.k === "P") {
     if (live?.notOffered?.includes(id)) return null;
     const w = plan && waitsOn(ps, plan);
     return w ? afterWords(w) : (ps.min || 0) > (app.state?.level || 0) ? whySaid("level", { level: ps.min }) : null;
   }
-  if ((app.questlog?.entries || []).some((e) => e.id === id && e.failed)) return null;
   const held = (app.quests?.log || []).find((q) => q.id === id);
   if (!held) return whySaid("pickup");
   const skill = skillShort(ps);
@@ -1057,6 +1094,7 @@ function stepWhy(ps, state, live, plan = null) {
     return ps.k !== "P" ? whySaid("failed") : ps.npc ? whySaid("not-offered", { npc: ps.npc }) : whySaid("not-offered.giver");
   }
   if (plan?.putOff?.has(ps)) return { key: null, text: DirectorRules.back("words", "put_off", putOffWhere(ps)) || "" };
+  if ((state === "todo" || state === "wait") && failedInLog(ps)) return whySaid("failed");
   if (state !== "wait") return null;
   if (ps.k === "P") {
     const w = plan && waitsOn(ps, plan);
@@ -1460,7 +1498,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
     next.push(nextLine(steps[k]));
   }
   const level = levelInText(steps, cur, states, live?.pace, live?.play);
-  const over = !s && done >= all;
+  const over = !s && done >= all && !(p?.speed?.grind && (app.state?.level || 0) < speedUpTo(p));
   const leading = !!cur && i === cur;
   const tag = s && !extra ? stepShownTag(s, state, leading) : "";
   const before = stage === "prep" && d ? states.slice(0, d - 1).filter((x) => x !== "done" && x !== "skipped").length : 0;
@@ -1472,7 +1510,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
     word("page.epic.count", { n: done, of: all })}</span>${before ? `<span>${esc(wordCount("page.epic.before", before))}</span>` : ""}${
     level ? `<span>${level}</span>` : ""}${tag}</div>${reachesLine(p)}${walksLine(p)}${epicWorking(t)}
     ${live?.cardHidden ? `<div class="guide-line muted">${word("page.epic.card.hidden")}</div>` : ""}
-    ${newer ? newerPlanHtml(newer) : ""}
+    ${newer ? newerPlanHtml(newer, !inspect) : ""}
     ${inspect ? "" : directorLeftHtml()}
     ${waysLine(t)}${unbuiltLine(t)}
     ${d ? `<div class="plan-stages">${stages}</div>` : ""}
@@ -1497,7 +1535,8 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
       ${tripHtml(s)}
       ${objs}
       ${stepMoreHtml(s)}`
-      : done >= all ? `<div class="guide-line"><b>${word("page.epic.all-done.line")}</b></div>${nextChainsHtml(p)}`
+      : over ? `<div class="guide-line"><b>${word("page.epic.all-done.line")}</b></div>${nextChainsHtml(p)}`
+      : p?.speed?.grind ? ""
       : `<div class="guide-line muted">${word("page.epic.nothing")}</div>`}
     ${timersHtml(steps)}
     ${s ? alongHtml(steps, i, states, at) : ""}
@@ -1506,7 +1545,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
     ${over ? "" : `${grindLine(grindWords(steps, states, cur, live))}
     ${missingLine(p.missing)}
     ${errandNotesLine(p.notes, p.hidden)}`}
-    ${speedEtaHtml(p)}${speedGrindHtml(p)}${speedNextHtml(p)}
+    ${speedEtaHtml(p)}${speedStartHtml(p)}${speedWaysHtml(p, t)}${speedAreasHtml(p)}${speedGrindHtml(p)}${speedNextHtml(p)}
     ${laterHtml(p.later)}
     ${materialsHtml(t)}
     ${live ? parkedHtml(plan) : ""}
@@ -1793,9 +1832,17 @@ REPLANS.epic = {
 };
 function replanParked(t) {
   const g = gameGuide(), lp = loadedPlan()?.epic;
-  if (!t || !g?.states || lp?.key !== t.key) return [];
-  const { steps, states } = runOrder(planSteps(), g.states, g.cur || 0, g.moves, g.chores);
-  return parkedQuests({ steps, states, live: g });
+  if (!t || !g?.parked?.length || lp?.key !== t.key) return [];
+  const { steps, states } = g.states ? runOrder(planSteps(), g.states, g.cur || 0, g.moves, g.chores)
+    : { steps: planSteps(), states: [] };
+  const out = parkedQuests({ steps, states, live: g }), named = new Set(out.map((q) => q.id));
+  const later = app.plan?.key === t.key ? app.plan.later || [] : [];
+  for (const id of g.parked) {
+    if (named.has(id)) continue;
+    named.add(id);
+    out.push({ id, name: later.find((e) => e.id === id)?.quest || `quest ${id}` });
+  }
+  return out;
 }
 
 

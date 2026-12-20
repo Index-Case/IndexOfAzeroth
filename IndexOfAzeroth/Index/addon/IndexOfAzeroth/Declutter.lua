@@ -129,18 +129,14 @@ local function Build()
   win.list:SetPoint("TOPLEFT", 12, -HEAD_H - 36)
   win.list:SetPoint("BOTTOMRIGHT", -12, 92)
   win.rows = {}
+  win.sure = ui.TickBox(win)
+  win.sure:SetScript("OnClick", function()
+    if review then review.agreed = not review.agreed; Draw() end
+  end)
+  win.sure:SetScript("OnEnter", function(self) self:Lit(true) end)
+  win.sure:SetScript("OnLeave", function(self) self:Lit(false) end)
   win.line = ui.Text(win, "GameFontHighlightSmall", C.ivory)
-  win.line:SetPoint("BOTTOMLEFT", 12, 62)
-  win.line:SetWidth(W - 24)
-  win.typed = ui.Skin(CreateFrame("EditBox", nil, win, "BackdropTemplate"), C.row, C.edge)
-  win.typed:SetSize(160, 22)
-  win.typed:SetPoint("BOTTOMLEFT", 12, 14)
-  win.typed:SetFontObject(ChatFontNormal)
-  win.typed:SetTextInsets(6, 6, 0, 0)
-  win.typed:SetAutoFocus(false)
-  win.typed:SetScript("OnEscapePressed", function() win:Hide() end)
-  win.typed:SetScript("OnTextChanged", function() Draw() end)
-  win.typed:SetScript("OnEnterPressed", function() D.Click() end)
+  win.line:SetJustifyV("TOP")
   win.key = ui.FlatButton(win, Word("game.declutter.abandon"), 120, function() D.Click() end)
   win.key:SetPoint("BOTTOMRIGHT", -12, 12)
 end
@@ -216,17 +212,25 @@ Draw = function()
   end
   for k = shown + 1, #win.rows do win.rows[k]:Hide(); win.rows[k].quest = nil end
   win.list:Fit(shown * ROW_H)
-  local ticked, word = 0, Word("game.declutter.word")
+  local ticked = 0
   for _, q in ipairs(review.quests) do if q.ticked and not q.gone and not q.sent then ticked = ticked + 1 end end
   local ready
+  win.line:ClearAllPoints()
+  win.sure:ClearAllPoints()
   if review.sure then
-    win.typed:Hide()
+    win.sure:Hide()
+    win.line:SetPoint("BOTTOMLEFT", 12, 62)
+    win.line:SetWidth(W - 24)
     win.line:SetText(review.clicked and ticked > 0 and ns.Count("game.declutter.left", ticked) or "")
     ready = ticked > 0
   else
-    win.typed:Show()
-    win.line:SetText(ns.Count("game.declutter.type", ticked, { word = word }))
-    ready = ticked > 0 and strtrim(win.typed:GetText() or "") == word
+    win.sure:Show()
+    win.sure:SetTicked(review.agreed == true)
+    win.sure:SetPoint("TOPLEFT", win, "BOTTOMLEFT", 12, 88)
+    win.line:SetPoint("TOPLEFT", win, "BOTTOMLEFT", 36, 87)
+    win.line:SetWidth(W - 48)
+    win.line:SetText(ns.Count("game.declutter.sure", ticked))
+    ready = ticked > 0 and review.agreed == true
   end
   win.key.off = not ready
   win.key:SetEnabled(ready)
@@ -268,7 +272,6 @@ function D.Review(zone, colours)
   win:Hide()
   review = { zone = zone, quests = quests }
   win.title:SetText(Word("game.declutter.title", { zone = zone }))
-  win.typed:SetText("")
   win:Show()
   win.list:Reset(#quests * ROW_H)
   Draw()

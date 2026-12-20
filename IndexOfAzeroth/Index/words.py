@@ -69,7 +69,7 @@ def parse(text, where):
 
 def table(folder=FOLDER):
     folder = os.path.abspath(folder)
-    stamps = files(folder)
+    stamps = store.paced(("words", folder), lambda: files(folder))
     hit = _kept.get(folder)
     if hit and hit[0] == stamps:
         return hit[1]

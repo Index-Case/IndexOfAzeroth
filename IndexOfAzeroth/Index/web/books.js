@@ -101,7 +101,7 @@ function closeBooks() {
 function rewardRow(id) {
   const [name, q, icon] = books.data.items[id] || [word("page.books.item", { n: id }), 1, null];
   const it = statCache[id], u = it ? usability(it) : null;
-  const r = it?.inv ? replaced(it.inv) : null, cmp = r?.known && u.use !== "never" ? compareGear({ ...it, st: inSlot(it.st, r.slot) }, r.against) : null;
+  const r = it?.inv ? replaced(it.inv, it.st) : null, cmp = r?.known && u.use !== "never" ? compareGear({ ...it, st: inSlot(it.st, r.slot) }, r.against) : null;
   const words = !it ? "" : u.use === "never" ? word("page.books.never") : cmp && !cmp.kind ? word("page.books.no-upgrade") : "";
   return itemRowHtml({ id, icon: `/icon/${esc(icon || "inv_misc_questionmark")}.jpg`, q, name, line: esc(words),
     after: cmp?.kind ? upgradeTag(it, u, true, cmp) : "" });

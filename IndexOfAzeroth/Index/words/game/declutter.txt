@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: zone, n, level, quest, word
+# placeholders: zone, n, level, quest
 
 title = Abandon quests in {zone}
 help = Every ticked quest in this list is abandoned when you click Abandon. Untick a quest to keep it. Hover over a reward to see its tooltip.
@@ -9,9 +9,8 @@ no-reward = No money or items
 
 abandon = Abandon
 
-word = ABANDON
-type = Type {word} in the box and click Abandon to abandon the {n} ticked quests.
-type.one = Type {word} in the box and click Abandon to abandon the ticked quest.
+sure = I understand that the {n} ticked quests are abandoned, that I have to pick them up again to do them and that the game destroys their quest items in my bags.
+sure.one = I understand that the ticked quest is abandoned, that I have to pick it up again to do it and that the game destroys its quest items in my bags.
 
 left = {n} ticked quests are left. Click Abandon to abandon the next one.
 left.one = One ticked quest is left. Click Abandon to abandon it.

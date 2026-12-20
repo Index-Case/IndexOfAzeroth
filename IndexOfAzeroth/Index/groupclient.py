@@ -11,6 +11,7 @@ import threading
 import time
 
 import groupplan
+import sailings
 import store
 import storedonly
 from groupserver import groupwire as wire
@@ -386,6 +387,7 @@ class Group:
 
     def __init__(self, hub=None, path=None, opener=None, now=time.monotonic):
         self.hub, self.path, self.now = hub, path or PATH, now
+        self.sailing_version = 0
         self.opener = opener
         self.lock = threading.Lock()
         self.settings = load(self.path)
@@ -536,7 +538,7 @@ class Group:
                     "you": self.you, "status": self.settings["status"], "rate": self.rate,
                     "statusShown": shown_status(self.settings["status"], getattr(self.hub, "state", None)),
                     "inGame": presence(self.hub) != "gone",
-                    "members": members, "pins": pins,
+                    "members": members, "pins": pins, "sailingVersion": self.sailing_version,
                     "lines": list(self.lines), "bothFactions": self.both}
 
     def kept_tracks(self):
@@ -682,15 +684,17 @@ class Group:
                 self.members[m["id"]] = m
             self.version += 1
         self.publish(force=True)
-        self.loop(line, me["guid"], stop, status)
+        rides = getattr(getattr(self.hub, "routes", None), "data", {}).get("rides", ())
+        exchange = sailings.Exchange(me["realm"], rides, os.path.join(os.path.dirname(self.path), "sailings.json"))
+        self.loop(line, me["guid"], stop, status, exchange)
 
-    def loop(self, line, guid, stop, status="online"):
+    def loop(self, line, guid, stop, status="online", exchange=None):
         last = {"status": {"t": "status", "status": status}}
         sent_at, heard_at, sheet_at, pos_at = self.now(), self.now(), -SHEET_EVERY, -1.0
         while not stop.is_set() and self.wanted:
             now = self.now()
             who = identity(self.hub)
-            if who and who["guid"] != guid:
+            if who and (who["guid"] != guid or (exchange and who["realm"] != exchange.realm)):
                 raise Refused("lost")
             news, where = [], presence(self.hub)
             if now - pos_at >= 1 / self.rate:
@@ -702,6 +706,12 @@ class Group:
                 picked = self.settings["status"]
             news.append({"t": "status", "status": shown_status(picked, self.hub.state if self.hub else None, where)})
             news += [roster_of(self.hub), quests_of(self.hub), progress_of(self.hub, self.saying)]
+            if exchange:
+                try:
+                    news.append(exchange.news())
+                except OSError:
+                    log_error("reading transport times")
+                    exchange = None
             if now - sheet_at >= SHEET_EVERY:
                 news.append(sheet_of(self.hub))
             for msg in news:
@@ -731,7 +741,14 @@ class Group:
             while (got := line.frame()) is not None:
                 msg = self.take(wire.unpack(*got, line.session, line.got))
                 line.got += 1
-                if msg is not None:
+                if msg is not None and msg["t"] == "sailings":
+                    try:
+                        if exchange and exchange.receive(msg["lines"]):
+                            self.sailing_version += 1
+                            self.changed()
+                    except OSError:
+                        log_error("saving transport times")
+                elif msg is not None:
                     self.heard(msg)
             if self.now() - heard_at > QUIET_MOST:
                 raise Refused("lost")

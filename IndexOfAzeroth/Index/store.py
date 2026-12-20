@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -60,6 +61,7 @@ def write_bytes(path, data):
     for attempt in range(SWAP_TRIES):
         try:
             os.replace(part, path)
+            forget_kept(path)
             return
         except PermissionError:
             if attempt == SWAP_TRIES - 1:
@@ -111,14 +113,94 @@ def digest(path):
     return h.hexdigest()
 
 
-def load_json(path, default, hook=None):
+_kept = {}
+
+
+def kept(path, read, missing=None, how=None):
+    with _lock:
+        held = _kept.setdefault((path, read if how is None else how), [threading.Lock(), None, None])
+    with held[0]:
+        now = stamp(path)
+        if now is None:
+            held[1] = held[2] = None
+            return missing
+        if held[1] != now:
+            held[2], held[1] = read(path), now
+        return held[2]
+
+
+def kept_json(path, default, shape=None):
+    def shaped(p):
+        got = load_json(p, default, pieces=True)
+        return got if shape is None or got is default else shape(got)
+    if storewriter.waiting(path) is not None:
+        return shaped(path)
+    return kept(path, shaped, default, ("json", shape))
+
+
+def forget_kept(path):
+    with _lock:
+        for key in [k for k in _kept if k[0] == path]:
+            del _kept[key]
+    with _paced_lock:
+        _paced.pop(path, None)
+
+
+PACE = 1.0
+PACE_IDLE = 60.0
+_paced = {}
+_paced_lock = threading.Lock()
+_looker = []
+
+
+def paced(key, look):
+    if PACE <= 0:
+        return look()
+    now = time.monotonic()
+    with _paced_lock:
+        got = _paced.get(key)
+        if got is not None and now - got[1] < 3 * PACE:
+            got[2] = now
+            return got[0]
+    answer = look()
+    with _paced_lock:
+        _paced[key] = [answer, now, now, look]
+        if not _looker:
+            from serverlog import start_thread
+            _looker.append(start_thread("file looks", _look_again))
+    return answer
+
+
+def _look_again():
+    while True:
+        time.sleep(PACE or 1.0)
+        now = time.monotonic()
+        with _paced_lock:
+            for key in [k for k, v in _paced.items() if now - v[2] > PACE_IDLE]:
+                del _paced[key]
+            due = [(k, v[3]) for k, v in _paced.items() if now - v[1] >= PACE]
+        for key, look in due:
+            try:
+                answer = look()
+            except Exception:
+                continue
+            with _paced_lock:
+                if key in _paced:
+                    _paced[key][0], _paced[key][1] = answer, time.monotonic()
+
+
+def load_json(path, default, hook=None, pieces=False):
+    def decode(text):
+        if hook is None and (pieces or len(text) >= BATCH_THRESHOLD):
+            return decode_pieces(text, pieces)
+        return json.loads(text, object_hook=hook)
     waiting = storewriter.waiting(path)
     if waiting is not None:
-        return json.loads(waiting, object_hook=hook)
+        return decode(waiting)
     for attempt in range(SWAP_TRIES):
         try:
             with open(path, encoding="utf-8") as f:
-                return json.load(f, object_hook=hook)
+                return decode(f.read())
         except FileNotFoundError:
             return default
         except PermissionError:
@@ -133,6 +215,95 @@ def load_json(path, default, hook=None):
             except OSError:
                 pass
             return default
+
+
+_SPACE = re.compile(r"[ \t\n\r]*")
+_MEMBER = json.JSONDecoder()
+PIECES_DEPTH = 2
+BATCH_THRESHOLD = 1024 * 1024
+YIELD_CHARS = 256 * 1024
+
+
+def _batches(text):
+    if len(text) < BATCH_THRESHOLD:
+        return {}
+    import native
+    try:
+        runs = native.call("json_batches", text)
+    except UnicodeEncodeError:
+        return {}
+    return {i: end for start, end in runs or () if (i := _SPACE.match(text, start).end()) < end}
+
+
+def decode_pieces(text, pieces=True):
+    if isinstance(text, (bytes, bytearray)):
+        text = text.decode(json.detect_encoding(text), "surrogatepass")
+    if text.startswith("\ufeff"):
+        return json.loads(text)
+    batches = _batches(text)
+    if not batches and not pieces:
+        return json.loads(text)
+    try:
+        value, end = _piece(text, _SPACE.match(text).end(), PIECES_DEPTH, batches)
+        if _SPACE.match(text, end).end() != len(text):
+            raise ValueError("extra data")
+        return value
+    except (ValueError, IndexError, RecursionError):
+        return json.loads(text)
+
+
+def _batch(text, start, end, opening, closing):
+    if start // YIELD_CHARS != end // YIELD_CHARS:
+        time.sleep(1e-6)
+    return json.loads(opening + text[start:end] + closing)
+
+
+def _piece(s, i, depth, batches):
+    c = s[i:i + 1]
+    if (depth > 0 or batches) and c == "{":
+        out = {}
+        i = _SPACE.match(s, i + 1).end()
+        if s[i:i + 1] == "}":
+            return out, i + 1
+        while True:
+            end = batches.get(i)
+            if end is not None:
+                out.update(_batch(s, i, end, "{", "}"))
+                i = end
+            else:
+                if s[i:i + 1] != '"':
+                    raise ValueError("expecting a key")
+                key, i = json.decoder.scanstring(s, i + 1, True)
+                i = _SPACE.match(s, i).end()
+                if s[i:i + 1] != ":":
+                    raise ValueError("expecting a colon")
+                out[key], i = _piece(s, _SPACE.match(s, i + 1).end(), depth - 1, batches)
+            i = _SPACE.match(s, i).end()
+            if s[i:i + 1] == "}":
+                return out, i + 1
+            if s[i:i + 1] != ",":
+                raise ValueError("expecting a comma")
+            i = _SPACE.match(s, i + 1).end()
+    if (depth > 0 or batches) and c == "[":
+        out = []
+        i = _SPACE.match(s, i + 1).end()
+        if s[i:i + 1] == "]":
+            return out, i + 1
+        while True:
+            end = batches.get(i)
+            if end is not None:
+                out.extend(_batch(s, i, end, "[", "]"))
+                i = end
+            else:
+                value, i = _piece(s, i, depth - 1, batches)
+                out.append(value)
+            i = _SPACE.match(s, i).end()
+            if s[i:i + 1] == "]":
+                return out, i + 1
+            if s[i:i + 1] != ",":
+                raise ValueError("expecting a comma")
+            i = _SPACE.match(s, i + 1).end()
+    return _MEMBER.raw_decode(s, i)
 
 
 def _marks():

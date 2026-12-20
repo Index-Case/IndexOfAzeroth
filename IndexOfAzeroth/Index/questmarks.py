@@ -1,5 +1,7 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 from epic import unavailable
+from geo import MapGeometry
+import native
 import questplan
 
 KINDS = ("ready", "take", "open", "done")
@@ -7,9 +9,45 @@ SHAPE = {"ready": "?", "take": "!", "open": "?"}
 QUESTS_NAMED = 8
 
 
-def quest_kinds(book, me, done, log, level, cap, spells=None):
-    out = {}
+def point_index(book, geo):
+    groups = {}
     for qid, q in book.quests.items():
+        for field in ("start", "end"):
+            for spot in q.get(field) or ():
+                if spot.get("map") is None or spot.get("inside"):
+                    continue
+                if spot.get("x") is None or spot.get("y") is None:
+                    return None
+                at = geo.to_world(spot["map"], spot["x"] / 100, spot["y"] / 100)
+                if at:
+                    north, west, instance = at
+                    groups.setdefault(instance, []).append((qid, north, west))
+    return {instance: native.call("quest_points", rows) for instance, rows in groups.items()}
+
+
+def visible_quests(book, geo, map_id, margin):
+    if not native.available("visible_quests") or type(geo) is not MapGeometry or type(book) is not questplan.QuestBook:
+        return None
+    target = geo.maps.get(map_id) or {}
+    w = target.get("world")
+    if not w or w["left"] == w["right"] or w["top"] == w["bottom"]:
+        return None
+    cached = getattr(book, "_mark_points", None)
+    if cached is None or cached[0] is not geo:
+        cached = book._mark_points = (geo, point_index(book, geo))
+    points = cached[1]
+    if points is None:
+        return None
+    if target["instance"] not in points:
+        return []
+    bounds = (w["left"], w["right"], w["top"], w["bottom"])
+    return native.call("visible_quests", points[target["instance"]], bounds, margin)
+
+
+def quest_kinds(book, me, done, log, level, cap, spells=None, ids=None):
+    out = {}
+    rows = book.quests.items() if ids is None else ((i, book.quests[i]) for i in ids)
+    for qid, q in rows:
         starts, ends = [("!", g) for g in q.get("start") or ()], [("?", g) for g in q.get("end") or ()]
         if qid in log:
             out[qid] = ("ready" if log[qid] else "open", ends)

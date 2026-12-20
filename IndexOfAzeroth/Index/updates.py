@@ -107,7 +107,7 @@ class Updates:
 
     def note_status(self, nums):
         seconds = nums.get("sessionSeconds")
-        if seconds:
+        if isinstance(seconds, (int, float)):
             at = time.time() - seconds
             if self.loaded_at is None or abs(at - self.loaded_at) > SLACK:
                 self.loaded_at = at

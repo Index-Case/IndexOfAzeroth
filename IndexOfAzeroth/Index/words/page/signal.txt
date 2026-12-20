@@ -1,0 +1,5 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+busy = Index busy
+busy.tip = The Index is busy and slow to answer. The page keeps what it showed last until the Index answers again.

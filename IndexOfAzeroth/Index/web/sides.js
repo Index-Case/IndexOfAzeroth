@@ -111,9 +111,9 @@ function sideHtml(p) {
   if (sidePlanning(p.key)) return `${head}<div class="side-quip">${esc(sideQuip(p.key))}</div>`;
   const live = sideLive(p), plan = live ? sidePlan(p, live) : p, newer = newerSide(p);
   const reload = live ? "" : `<div class="guide-line">${esc(word("page.craft.side.reload", said))}</div>`;
-  const minor = newer?.rating === "minor" ? newerPlanHtml(newer) : "";
+  const quiet = newer ? newerPlanHtml(newer, true) : "";
   const steps = plan ? sideStepsHtml(plan.steps || [], live?.states || [], live?.cur) : "";
-  return `${head}${reload}${minor}${steps}${materialsHtml(sideTrack(p.key))}`;
+  return `${head}${reload}${quiet}${steps}${materialsHtml(sideTrack(p.key))}`;
 }
 const sideLive = (p) => (app.sidesLive?.sides || []).find((s) => s.key === p.key && s.running) || null;
 function newerSide(p) {

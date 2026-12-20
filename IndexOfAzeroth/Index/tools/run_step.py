@@ -1,4 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+import json
 import os
 import subprocess
 import sys
@@ -9,6 +10,7 @@ ROOT = os.path.dirname(TOOLS)
 sys.path.insert(0, ROOT)
 import thispc
 thispc.answer()
+import rebuild
 import store
 import workers
 
@@ -59,8 +61,13 @@ def wait(proc, limit, waits=None, poll=None, clock=time.time):
 
 
 def main(argv):
-    result, limit, script, args = argv[0], float(argv[1]), argv[2], argv[3:]
+    result, limit, rest = argv[0], float(argv[1]), argv[2:]
+    ask = None
+    if rest[:1] == ["--prints"]:
+        ask, rest = json.loads(rest[1]), rest[2:]
+    script, args = rest[0], rest[1:]
     path = script if os.path.isabs(script) else os.path.join(TOOLS, script)
+    before = rebuild.outputs_print(ask["step"], ask["names"], ask["data"]) if ask and ask.get("before") else None
     began = time.time()
     proc = subprocess.Popen([sys.executable, path, *args], cwd=ROOT, stdout=sys.stdout or subprocess.DEVNULL, stderr=subprocess.STDOUT,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -70,9 +77,9 @@ def main(argv):
         stop_tree(proc, job)
         proc.wait()
         print(f"-- {os.path.basename(script)} stopped after {limit:g} s", flush=True)
-        store.save_json(result, {"stopped": limit})
+        store.save_json(result, rebuild.printed({"stopped": limit}, ask, before))
         return 1
-    store.save_json(result, {"code": code})
+    store.save_json(result, rebuild.printed({"code": code}, ask, before))
     return code
 
 

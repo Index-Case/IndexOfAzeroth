@@ -206,7 +206,7 @@ function durabilityItem(n) {
   if (!id) return "";
   wantItemInfo([id], () => renderStatus());
   const name = app.itemInfo?.[id]?.n;
-  return name ? ` <small class="st-item" data-tip="${id}">(${esc(name)})</small>` : "";
+  return name ? ` <small class="st-item" data-tip="${id}">(${esc(name)})</small>${copyKeyHtml(name)}` : "";
 }
 
 const BAR_START = tintRgb("low");
@@ -543,7 +543,7 @@ function renderStatus() {
   const zeroKeys = new Set(Object.keys(st.nums).filter((k) => st.nums[k] === 0 && !ZERO_IS_FINE.has(k)));
   const help = helpButton("status"), party = statusRowShown("party", "all") ? partySection(help) : "";
   const finder = statusRowShown("finder", "all") ? queueLineHtml() : "";
-  const html = finder + party + shownSections(sections(st, app.state)).map((sec, i) => {
+  const html = finder + noticesHtml() + party + shownSections(sections(st, app.state)).map((sec, i) => {
     const mine = !party && i === 0 ? help : "";
     const head = sec.classColor
       ? `<div class="st-head class" style="color:${sec.classColor}">${stIcon(`classicon_${(st.className || "").toLowerCase()}`, "st-hic")}${esc(sec.title)}${mine}</div>`

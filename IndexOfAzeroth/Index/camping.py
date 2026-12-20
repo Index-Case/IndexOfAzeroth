@@ -188,6 +188,17 @@ class CampData:
     def stocked(self, item):
         return {n for n in self.sellers(item) if self.limit(n, item) is None}
 
+    def always_sold(self, item):
+        out = set()
+        for n in self.stocked(item):
+            v = (self.data.get("vendors") or {}).get(str(n)) or {}
+            stated = isinstance(((v.get(A) or {}).get("sells") or {}), dict) and str(item) in ((v.get(A) or {}).get("sells") or {})
+            priced = any(isinstance(((v.get(part) or {}).get("sells") or {}), dict)
+                         and isinstance(((v.get(part) or {}).get("sells") or {}).get(str(item)), dict) for part in PRICED)
+            if stated or priced:
+                out.add(n)
+        return out
+
     def buy_need(self, npc, counts):
         limited = [i for i, _ in counts if self.limit(npc, i)]
         return {"items": [[i, n] for i, n in counts], **({"limited": limited} if limited else {})}

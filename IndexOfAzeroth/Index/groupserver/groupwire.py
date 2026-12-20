@@ -337,7 +337,10 @@ PART_CHARS = 48000
 PART = {"part": INT(0, PARTS_MOST - 1), "parts": INT(1, PARTS_MOST), "data": STR(PART_CHARS, r"[A-Za-z0-9+/]*={0,2}")}
 STANCE = OPEN(None, "keep", "solo", "back", "replan")
 
+SAILINGS = OBJ({"lines": LIST(32, OBJ({"line": STR(96), "stop": INT(0, 15), "time": NUM(1, 10**11),
+                                      "cycle": ANY(EXACT(0), NUM(30, 7200))}))})
 CLIENT = {
+    "sailings": SAILINGS,
     "login": OBJ({"proto": INT(0, 1000), "planFormat": INT(0, 1000), "release": STR(32), "cnonce": HEX16,
                   "proof": HEX32, "me": ME, "status": SAID}),
     "pos": OBJ({}, {"m": MAP, "x": U16, "y": U16, "f": U16, "h": HEALTH, "s": FLAGS, "in": BIG}),
@@ -361,6 +364,7 @@ CLIENT = {
 
 WHY = ENUM("password", "version", "full", "busy", "bad", "slow", "quiet", "replaced", "stopping", "rate")
 SERVER = {
+    "sailings": SAILINGS,
     "hello": OBJ({"proto": INT(0, 1000), "salt": HEX16, "nonce": HEX16, "name": STR(64)}),
     "refused": OBJ({"why": WHY}, {"proto": INT(0, 1000)}),
     "welcome": OBJ({"proof": HEX32, "you": ID, "members": LIST(100000, MEMBER), "rate": NUM(0.1, 10),

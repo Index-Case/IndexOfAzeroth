@@ -52,7 +52,7 @@ function levelAskHtml(p) {
   const ways = Object.entries(LEVEL_WAYS).map(([way, says]) => `<button class="key small" data-prof-way="${way}"${levelAsk.way === way
     ? ' aria-pressed="true"' : ""} title="${esc(says.tip())}">${esc(says.label())}</button>`).join("");
   return `<div class="prof-ask"><label class="guide-line">${esc(word("page.profepics.level", { skill: p.name }))}
-      <input type="number" id="prof-to-${p.line}" min="${(p.skill || 0) + 1}" max="${levelTop(p)}" value="${esc(to)}"></label>
+      <input type="text" inputmode="numeric" id="prof-to-${p.line}" value="${esc(to)}"></label>
     <div class="guide-cmd">${ways}</div>
     <div class="guide-cmd"><button class="key small" data-prof-go="${p.line}">${esc(word("page.profepics.start", { skill: p.name }))}</button></div></div>`;
 }

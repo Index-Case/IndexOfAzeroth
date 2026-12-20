@@ -13,7 +13,7 @@ import quip_lines
 _REPORT = contextvars.ContextVar("plan_report", default=None)
 _CARRIED_BY = carried
 
-STAGE_OF = {"choose": "offers", "trial": "order", "reorder": "order", "nearby": "chores", "settle": "chores"}
+STAGE_OF = {"choose": "offers", "tours": "offers", "trial": "order", "reorder": "order", "nearby": "chores", "settle": "chores"}
 
 _ORDERING = contextvars.ContextVar("plan_ordering", default="order")
 

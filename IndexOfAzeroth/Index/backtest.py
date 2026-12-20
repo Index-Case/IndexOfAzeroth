@@ -22,9 +22,10 @@ BINS_MOST = 10
 FAIL_SHARE = 0.10
 FIT_DAYS = ad.FIT_DAYS
 BACKTEST = "backtest.json"
-WALKED = "backtest_walk.json.gz"
+SCORED = "backtest_scored.json"
+WALKED ="backtest_walk.json.gz"
 CHAIN_MARK = 10
-SCORE_MARK = 9
+SCORE_MARK = 10
 PRICE_FIELDS = ("t", "item", "hours", "gap", "kind", "word", "shown", "next", "error", "sd")
 SALES_FIELDS = ("t", "item", "hours", "word", "from", "rate", "shown", "next", "day", "seen", "pred", "gone", "sold", "pairs",
                 "kind", "pit")
@@ -349,7 +350,10 @@ def answer_of(history, walked):
                        "sales": [[round(t), rate, kind, round(pit, 5)] for t, rate, kind, pit in keep(walked["pits"])]}}
 
 
-def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=()):
+SAVE_SECONDS = 600
+
+
+def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=(), save=None):
     from counting import state_answer, steps_of
     import auctionpicks as ap
     book = book if book is not None else book_of()
@@ -366,6 +370,7 @@ def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=
         scored, pits = list(kept["scored"]), list(kept["pits"])
         skipped = kept.get("skipped") or 0
         first = len(kept["scans"]) - 1
+    saved = time.time()
     for j in range(first, len(scans) - 1):
         t, nxt = scans[j], scans[j + 1]
         known = history.upto(t)
@@ -437,6 +442,10 @@ def walk_chain(history, breaks, classes, kept=None, hold=None, book=None, goods=
                               "kind": fig["kind"], "pit": am.pit_of(fig, hours, fit, sold)})
         scored += [(t, r["sd"], r["gap"], r["kind"], abs(r["error"]) / r["sd"]) for r in price if r["t"] == t]
         pits += [(t, am.rate_class(r["day"]), r["kind"], r["pit"]) for r in sales if r["t"] == t]
+        if save and j + 2 < len(scans) and time.time() - saved >= SAVE_SECONDS:
+            save({"price": price, "sales": sales, "states": states, "picks": picks, "sell": sell, "skipped": skipped,
+                  "scored": scored, "pits": pits}, j + 2)
+            saved = time.time()
     return {"price": price, "sales": sales, "states": states, "picks": picks, "sell": sell, "skipped": skipped,
             "scored": scored, "pits": pits}
 
@@ -450,16 +459,16 @@ def hold_of_house(side=None, fees=None):
 def kept_answers(house):
     import auctionpicks as ap
     folder = getattr(house, "folder", None)
-    kept = ap.read_kept(folder, ap.ANSWERS) if folder else {}
-    return [v[1] for v in kept.values() if isinstance(v, list) and len(v) == 2 and isinstance(v[1], dict)]
+    kept = ap.panel_answers(folder) if folder else {}
+    return [v[1] for v in kept.values() if isinstance(v[1], dict)]
 
 
-def answer_fees(house, answers=None):
+def answer_fees(house, answers=None, rules=None):
     answers = kept_answers(house) if answers is None else answers
     shown = [a for a in answers if a.get("fees")]
     if shown:
         return max(shown, key=lambda a: a.get("made") or 0)["fees"]
-    return am.fees_of(getattr(house, "faction", None), money_rules(house))
+    return am.fees_of(getattr(house, "faction", None), money_rules(house) if rules is None else rules)
 
 
 def held_of(house, answers=None):
@@ -471,9 +480,13 @@ def held_of(house, answers=None):
 
 
 def money_rules(house):
+    return (money_view(house) or {}).get("rules") or {}
+
+
+def money_view(house):
     key = getattr(house, "key", None)
     if not key or "|" not in key:
-        return {}
+        return None
     try:
         import gamedata
         import ledger
@@ -483,9 +496,9 @@ def money_rules(house):
         board = store.load_json(mainstores.standing(os.path.join(root, "data", "characters.json")), {})
         chars = {k: {"name": c.get("name"), "realm": c.get("realm"), "faction": c.get("faction")}
                  for k, c in (board.get("chars") or {}).items()}
-        return trades.Trades(ledger.Ledger(), lambda: chars, vendor=gamedata.item_sell_price).view(key).get("rules") or {}
+        return trades.Trades(ledger.Ledger(), lambda: chars, vendor=gamedata.item_sell_price).view(key)
     except Exception:
-        return {}
+        return None
 
 
 def replay_picks(known, t, sid, hold, parts, edge, fit, evs, priors, house_pairs, classes, book, model, breaks,
@@ -677,7 +690,7 @@ def buy_of(shared, item):
     return {"item": k, "kind": step["kind"], "plan": step["plan"], "units": step["units"], "auctions": step["k"],
             "upTo": round(step["upTo"], 2), "listAt": round(step["price"], 2),
             "level": level_of(step["price"], full["floor"]), "mean": float(step["mean"]),
-            "sells": float(top["p"]) if house else None, "one": float(full["oneRaw"]) if house else None,
+            "sells": float(top["raw"]) if house else None, "one": float(full["oneRaw"]) if house else None,
             "gold": [step["price"] * (1 - fees["cut"]) - vendor, step["units"] * vendor - step["cost"],
                      max(dep["least"], dep["share"] * vendor * step["units"])] if house else None}
 
@@ -723,7 +736,7 @@ def settle_picks(history, picks):
 RECORD_ENDS = {"sold": 1, "partly": 0, "expired": 0, "removed": 0}
 
 
-def record_checks(history, auctions, ladder_at, durations, rules, classes):
+def record_checks(history, auctions, ladder_at, durations, rules, classes, kept=None):
     import auctionpicks as ap
     scans = [t for t, _ in history.scans]
     fits, out = {}, []
@@ -732,6 +745,11 @@ def record_checks(history, auctions, ladder_at, durations, rules, classes):
         key, posted, unit = a.get("itemKey"), a.get("posted"), a.get("unit")
         hours = (durations or {}).get(a.get("duration"))
         if o is None or a.get("sure") == "guess" or not key or posted is None or not unit or not hours:
+            continue
+        at = a.get("soldAt") or a.get("ended") or posted + hours
+        was = (kept or {}).get(a.get("key"))
+        if was and (was["t"], was["item"], was["units"], was["unit"]) == (posted, key, a["units"], unit):
+            out.append({**was, "o": o, "at": at})
             continue
         j = bisect.bisect_right(scans, posted) - 1
         if j < 0:
@@ -745,16 +763,54 @@ def record_checks(history, auctions, ladder_at, durations, rules, classes):
             fits.clear()
             fits[t] = (fit, evs, am.priors_of(evs, classes), max((ev["pairs"] for ev in evs.values()), default=0))
         fit, evs, priors, pairs = fits[t]
+        kind = ad.kind_of(key, classes)
         fig = am.sales_figure(evs.get(key) or am.evidence([], t, fit), priors.get(am.subclass_of(classes, key), am.PRIOR_LEAST),
-                              pairs, fit, ad.kind_of(key))
+                              pairs, fit, kind)
         steps = ladder_at(sid, key)
         if not fig or fig.get("a") is None or steps is None:
             continue
         front = ap.ahead(steps, unit, ap.newest_first(rules, key))
-        demand, _, before = ap.queue(fig, fit, hours / ad.HOUR, 1, key, (posted - t) / ad.HOUR)
+        demand, _, before = ap.queue(ap.demand_at(fig, unit), fit, hours / ad.HOUR, 1, key, (posted - t) / ad.HOUR)
         p = float((ap.sold_by(demand, front, before)[:, 0] >= a["units"]).mean())
-        out.append({"t": posted, "item": key, "units": a["units"], "p": p, "o": o})
+        out.append({"key": a.get("key"), "t": posted, "at": at, "item": key, "kind": kind, "units": a["units"],
+                    "unit": unit, "p": round(p, 4), "o": o})
     return out
+
+
+KINDS = ("single", "pooled")
+RECORD_PRIOR = (1.0, 1.0)
+
+
+def record_scores(checks, now):
+    out = {"score": score(checks)}
+    for kind in KINDS:
+        mine = [c for c in checks if c.get("kind") == kind]
+        sold = sum(c["o"] for c in mine)
+        fitted = len(mine) >= N_LEAST
+        out[kind] = {**target_of(mine, now), "n": len(mine), "sold": sold,
+                     "cap": None if fitted else round((sold + RECORD_PRIOR[0]) / (len(mine) + sum(RECORD_PRIOR)), 4)}
+    return out
+
+
+def record_of(history, view, book, classes, before=None):
+    import auctionpicks as ap
+    kept = ((before or {}).get("picks") or {}).get("record") or {}
+    kept = {c["key"]: c for c in kept.get("checks") or () if c.get("key")} if kept.get("marks") == walk_marks() else {}
+    at = {sid: t for t, sid in history.scans}
+    ladders = {}
+
+    def ladder_at(sid, key):
+        if sid not in ladders:
+            got = book["ladder"](sid, set(history.known(at[sid]))) if book.get("ladder") and sid in at else None
+            ladders.clear()
+            ladders[sid] = None if got is None else {k: ap.ladder_of(v) for k, v in got.items()}
+        got = ladders[sid]
+        return None if got is None else got.get(key, [])
+    view = view or {}
+    checks = record_checks(history, view.get("auctions") or (), ladder_at, (view.get("rules") or {}).get("durations"),
+                           book.get("rules"), classes, kept)
+    now = history.scans[-1][0] if history.scans else None
+    return {**record_scores(checks, now), "checks": checks, "marks": walk_marks()}
 
 
 def unchecked_of(target):
@@ -768,28 +824,20 @@ def pairs_seen(history, item, t, end, price=None):
     rows = history.readings(item, t)
     ts = [s for s, _ in rows]
     i = bisect.bisect_right(ts, t)
-    out, before, older = [], t, rows[i - 1][1] if i else None
+    out, before = [], t
     for s, r in rows[i:bisect.bisect_right(ts, end)]:
         part = ad.sales_of(r)
         if part:
-            out.append((max(before, s - part[ad.S_HOURS] * ad.HOUR), s, sold_at(part, price, older)))
-        before, older = s, r
+            out.append((max(before, s - part[ad.S_HOURS] * ad.HOUR), s, sold_at(part, price)))
+        before = s
     return out
 
 
-def floor_seen(r):
-    front, bait = (r[ad.R_FRONT] or [], r[ad.R_BAIT] or 0) if r else ([], 0)
-    return front[bait][1] / front[bait][0] if bait < len(front) else None
-
-
-def sold_at(part, price, older):
-    if price is None or len(part) <= ad.S_PRICES:
+def sold_at(part, price):
+    if price is None or len(part) <= ad.S_PRICES or part[ad.S_PRICES] is None:
         return part[ad.S_SOLD]
-    floor = floor_seen(older)
-    place = round(price / floor, ad.PLACE_DIGITS) if floor else math.inf
-    if place <= 1:
-        return part[ad.S_SOLD]
-    return sum(u for x, u in part[ad.S_PRICES] if x >= place)
+    at = round(price, ad.PLACE_DIGITS)
+    return sum(u for x, u in part[ad.S_PRICES] if x >= at)
 
 
 
@@ -973,10 +1021,12 @@ def kept_walk(folder, history, breaks, classes, hold=None):
     return kept if same else None
 
 
-def walk_kept(history, walked, breaks, classes, hold=None):
-    last = history.scans[-1][0] if history.scans else 0
+def walk_kept(history, walked, breaks, classes, hold=None, upto=None):
+    upto = len(history.scans) if upto is None else upto
+    scans = history.scans[:upto]
+    last = scans[-1][0] if scans else 0
     keep = lambda rows: [list(x) for x in rows if x[0] >= last - FIT_DAYS * ad.DAY]
-    return {"scans": [t for t, _ in history.scans], "read": walk_read(history, breaks, classes, len(history.scans), hold),
+    return {"scans": [t for t, _ in scans], "read": walk_read(history, breaks, classes, upto, hold),
             "skipped": walked.get("skipped") or 0,
             "records": {name: columns(walked[name], fields) for name, fields in RECORDS},
             "scored": keep(walked["scored"]), "pits": keep(walked["pits"])}
@@ -1045,20 +1095,32 @@ def run(house, files=None, now=time.time):
     history = History(files, house.pool)
     breaks, classes = ad.item_breaks(ad.known_builds()), gamedata.item_classes()
     answers = kept_answers(house)
-    fees = answer_fees(house, answers)
+    view = money_view(house)
+    fees = answer_fees(house, answers, (view or {}).get("rules") or {})
     book = book_of(house, fees)
     hold = hold_of_house(getattr(house, "faction", None), fees)
     held = held_of(house, answers)
     kept = kept_walk(house.folder, history, breaks, classes, hold) if house.keep else None
-    walked = walk_chain(history, breaks, classes, kept, hold, book, held)
+
+    def save(walked, upto):
+        store.write_bytes(os.path.join(house.folder, WALKED), gzip.compress(jsontext.dumps(
+            walk_kept(history, walked, breaks, classes, hold, upto)).encode("utf-8"), 6))
+    walked = walk_chain(history, breaks, classes, kept, hold, book, held, save if house.keep else None)
     out = {"made": now(), "newest": history.scans[-1][1] if history.scans else None, "marks": marks(),
            "kept": len(kept["scans"]) if kept else 0, **answer_of(history, walked)}
+    out["picks"]["record"] = record_of(history, view, book, classes, load(house.folder) if house.keep else None)
     if house.keep:
         os.makedirs(house.folder, exist_ok=True)
         store.write_bytes(os.path.join(house.folder, WALKED),
                           gzip.compress(jsontext.dumps(walk_kept(history, walked, breaks, classes, hold)).encode("utf-8"), 6))
-        store.write_bytes(os.path.join(house.folder, BACKTEST), jsontext.dumps(out).encode("utf-8"))
+        write(house.folder, out)
     return out
+
+
+def write(folder, out):
+    store.write_bytes(os.path.join(folder, SCORED),
+                      jsontext.dumps({"made": out["made"], "scored": out["scored"]}).encode("utf-8"))
+    store.write_bytes(os.path.join(folder, BACKTEST), jsontext.dumps(unscored(out)).encode("utf-8"))
 
 
 def book_of(house=None, fees=None):
@@ -1104,4 +1166,19 @@ def due(house):
 
 def load(folder):
     import playerstores
-    return store.load_json(playerstores.standing(os.path.join(folder, BACKTEST)), None)
+    return store.kept_json(playerstores.standing(os.path.join(folder, BACKTEST)), None, unscored)
+
+
+def unscored(tested):
+    return {k: v for k, v in tested.items() if k != "scored"}
+
+
+def scored(folder):
+    import playerstores
+    tested = load(folder)
+    if tested is None:
+        return {}
+    got = store.load_json(playerstores.standing(os.path.join(folder, SCORED)), None)
+    if isinstance(got, dict) and got.get("made") == tested.get("made"):
+        return got.get("scored") or {}
+    return (store.load_json(playerstores.standing(os.path.join(folder, BACKTEST)), None) or {}).get("scored") or {}

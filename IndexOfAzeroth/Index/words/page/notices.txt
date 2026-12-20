@@ -1,0 +1,21 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: seller, channel, item, dungeon, n, price, total, ah, roles, role, spec, age, what
+
+title.trade = Trade find
+title.lfm = Looking for more
+trade.each = {seller} sells {item} in {channel} for {price} each. The auction house price is {ah}.
+trade.lot = {seller} sells {n} {item} in {channel} for {total}, which is {price} each. The auction house price is {ah}.
+lfm = {seller} looks for more players for {dungeon} in {channel} and wants a {roles}.
+lfm.note = {seller} looks for more players for {dungeon} in {channel} and wants a {role}. You are in {spec}.
+more = To whisper them, click the exclamation mark on the add-on button in the game.
+ok = OK
+item = item {n}
+
+head = Notices
+row = {what}, {seller}, {age}
+age.seconds = {n} s ago
+age.minutes = {n} min ago
+role.tank = tank
+role.healer = healer
+role.damage = damage dealer
+roles.or = {roles} or {role}

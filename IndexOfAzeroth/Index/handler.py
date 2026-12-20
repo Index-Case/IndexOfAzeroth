@@ -56,6 +56,7 @@ import pictures
 import questplan
 import questtext
 import pagesettings
+import notices
 import jsontext
 import streams
 import updates
@@ -63,9 +64,12 @@ import updatenews
 import upgrades
 import talentplan
 import youtube
+import walksahead
+import wayoverlay
 from serverlog import log_error, log_note
 from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, mend, save_todo, spell_facts, spell_icons, stat_weights, statistics, stored_icon, todo_answer, todo_lock
-from planning import (NoRoom, asked_epic, open_saved, saved_plans, planning_busy, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
+import sailings
+from planning import (me_record, NoRoom, asked_epic, last_ask, open_asks, open_saved, saved_plans, planning_why, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
                       profession_summary, quest_marks, quest_zones, quests_done, round_or_through, start_fresh, wanted, way_danger, weigh_route, camp_opens,
                       camp_state, class_chains, planned_blind, quest_levels_of, route_travel, skips_held, speed_offer, your_spec, UNDER_ROCK,
                       quest_epic, dungeons_out_of, quest_colours_of, Playing)
@@ -192,7 +196,7 @@ def get_maps(h, hub):
     for mid, kind in hub.zone_pvp.items():
         if mid in maps["maps"]:
             maps["maps"][mid]["pvp"] = kind
-    for mid, areas in mapzones.AREAS.items():
+    for mid, areas in (*mapzones.AREAS.items(), *mapzones.CONTINENT_AREAS.items()):
         if mid in maps["maps"]:
             maps["maps"][mid]["areas"] = areas
     for mid in UNDER_ROCK:
@@ -435,12 +439,41 @@ def get_shared_progress(h, hub):
 
 @serves("GET", "/api/activity")
 def get_activity(h, hub):
-    return h.send_json({**nav.ACTIVITY.now(), "asked": planning_busy(hub)})
+    busy = planning_why(hub)
+    watch = getattr(hub, "watch", None)
+    return h.send_json({**nav.ACTIVITY.now(), "asked": bool(busy), "busy": busy, "asks": open_asks(), "lastAsk": last_ask(),
+                        "replanned": getattr(watch, "replanned", None)})
 
 
 @serves("GET", "/api/navfill")
 def get_navfill(h, hub):
     return h.send_json(hub.navfill.snapshot())
+
+
+@serves("GET", "/api/ahead")
+def get_ahead(h, hub):
+    return h.send_json(walksahead.summary_read())
+
+
+@serves("GET", "/api/ahead/found")
+def get_ahead_found(h, hub):
+    return h.send_json(walksahead.FOUND.since(whole(h.query().get("from")) or 0))
+
+
+@serves("GET", "/api/ahead/tiles")
+def get_ahead_tiles(h, hub):
+    q = h.query()
+    return h.send_json({"tiles": wayoverlay.OVERLAY.tiles(whole(q.get("i")), wayoverlay.parse_keys(q.get("t")))})
+
+
+@serves("GET", "/api/ahead/tile")
+def get_ahead_tile(h, hub):
+    q = h.query()
+    keys = wayoverlay.parse_keys(q.get("t"))
+    path = keys and wayoverlay.OVERLAY.path(whole(q.get("i")), *keys[0])
+    if not path or not os.path.isfile(path):
+        return h.send_error(404)
+    return h.send_file(path, cache=True)
 
 
 @serves("GET", "/api/route")
@@ -454,12 +487,15 @@ def get_route(h, hub):
     indoor_flag = {"1": True, "0": False}.get(q.get("indoors"))
     ghost = q.get("ghost") == "1"
     taxi = None if ghost else hub.characters.known_taxi()
+    bind = None if ghost else q.get("hearth") or None
+    if bind and ("cooldown" in q or "reserve" in q):
+        bind = (bind, min(3600, whole(q.get("cooldown"))), min(3600, whole(q.get("reserve"), 300)))
     ask, shared = whole(q.get("ask")), hub.shared
     told = planreport.reporting(lambda *said: shared.route_report(ask, *said)) if ask and shared else contextlib.nullcontext()
     try:
         with told:
             plan = weigh_route(hub, start, goal, q.get("name", ""), q.get("side") or None, taxi,
-                               None if ghost else q.get("hearth") or None, ghost=ghost, **indoors_kw(indoor_flag))
+                               bind, ghost=ghost, **indoors_kw(indoor_flag))
     finally:
         if ask and shared:
             shared.route_done(ask)
@@ -522,7 +558,7 @@ def get_counting_craft(h, hub):
 @serves("GET", "/api/counting/professions")
 def get_counting_professions(h, hub):
     q = h.query()
-    return h.send_json(profearn.answer(hub, q.get("house") or None, q.get("prof") or None))
+    return h.send_json(profearn.answer(hub, q.get("house") or None, q.get("prof") or None, q.get("effort") or None))
 
 
 @serves("GET", "/api/counting/auctions")
@@ -548,17 +584,22 @@ def get_counting_record(h, hub):
     return h.send_json(counting.record(hub, q.get("house") or None, show_of(q)))
 
 
+def picks_options(q):
+    return show_of(q), q.get("vendor") == "1", risk_of(q)
+
+
 @serves("GET", "/api/counting/picks")
 def get_counting_picks(h, hub):
     q = h.query()
-    return h.send_json(counting.picks(hub, q.get("house") or None, show_of(q), q.get("vendor") == "1", risk_of(q)))
+    return h.send_json(counting.picks(hub, q.get("house") or None, *picks_options(q)))
 
 
 @serves("GET", "/api/counting/picks/steps")
 def get_counting_picks_steps(h, hub):
     q = h.query()
     folder = hub.auction.house_of(q.get("house") or None)["folder"]
-    got = picksreport.since(folder, show_of(q), whole(q.get("from")))
+    key = counting.picks_name(hub, *picks_options(q))
+    got = picksreport.since(folder, key, whole(q.get("from")))
     if not got:
         return h.send_json({"run": None})
     keys = {s["i"] for s in got["steps"] if s.get("i")} | {k for s in got["steps"] for k in s.get("order", ())} | set(got["next"])
@@ -840,7 +881,32 @@ def get_itemsources(h, hub):
 @serves("GET", "/api/nextupgrades")
 def get_nextupgrades(h, hub):
     kind = h.query().get("kind")
-    return h.send_json(nextupgrades.answer(hub, kind if kind in ("dungeon", "raid") else None))
+    if kind in ("dungeon", "raid"):
+        return h.send_json(nextupgrades.answer(hub, kind))
+    finds = getattr(hub, "finds", None)
+    return h.send_json(finds.read() if finds else {**nextupgrades.answer(hub), "ready": True})
+
+
+@serves("POST", "/api/upgradefinds")
+def post_upgradefinds(h, hub, body):
+    key, finds = hub.characters.current, getattr(hub, "finds", None)
+    if not key or not finds:
+        return h.send_error(404)
+    body = body if isinstance(body, dict) else {}
+    kept = finds.kept
+    ok = (kept.seen(key, body["seen"]) if "seen" in body else kept.dismiss(key, body["dismiss"]) if "dismiss" in body
+          else kept.popped(key, body["popped"]) if "popped" in body else False)
+    return h.send_json(finds.tell()) if ok else h.send_error(400)
+
+
+@serves("POST", "/api/snipefinds")
+def post_snipefinds(h, hub, body):
+    key, snipes = hub.characters.current, getattr(hub, "snipes", None)
+    if not key or not snipes:
+        return h.send_error(404)
+    body = body if isinstance(body, dict) else {}
+    ok = snipes.told(key, body.get("told"), body.get("scan"))
+    return h.send_json(snipes.look()) if ok else h.send_error(400)
 
 
 @serves("GET", "/api/profupgrades")
@@ -1431,8 +1497,16 @@ def get_settings(h, hub):
 
 @serves("POST", "/api/settings")
 def post_settings(h, hub, body):
-    kept = pagesettings.change(body.get("set") if isinstance(body, dict) else None)
-    return h.send_error(400) if kept is None else h.send_json(kept)
+    changes = body.get("set") if isinstance(body, dict) else None
+    kept = pagesettings.change(changes)
+    if kept is None:
+        return h.send_error(400)
+    if notices.touches(changes):
+        try:
+            notices.write(hub)
+        except OSError:
+            log_error("the notices' switches into Shared.lua")
+    return h.send_json(kept)
 
 
 
@@ -1553,6 +1627,24 @@ def get_poi(h, hub):
 @serves("GET", "/api/travel")
 def get_travel(h, hub):
     return h.send_json(hub.routes.networks(h.query().get("faction") or None))
+
+
+@serves("GET", "/api/sailings")
+def get_sailings(h, hub):
+    realm = me_record(hub).get("realm")
+    return h.send_json({"realm": realm, "lines": sailings.clocks(realm)})
+
+
+@serves("POST", "/api/sailings")
+def post_sailings(h, hub, body):
+    realm = me_record(hub).get("realm")
+    ride = next((r for r in hub.routes.data["rides"] if r["name"] == body.get("line")), None)
+    port, stamp = body.get("port"), body.get("time")
+    if (not realm or realm != body.get("realm") or not ride or type(port) is not int
+            or type(stamp) not in (int, float) or not 0 <= port < len(ride.get("crossings", ()))
+            or not time.time() - 180 <= stamp <= time.time() + 2):
+        return h.send_error(400)
+    return h.send_json({"clock": sailings.observe(realm, ride, port, stamp, body.get("missed") is True)})
 
 
 @serves("GET", "/api/nearest")
@@ -1688,12 +1780,13 @@ def get_render_tiles(h, hub):
         out["version"] += f".{int(os.path.getmtime(dungeons))}"
     for rid, entry in renders.items():
         own, on = list(entry.get("keys") or ()), entry.get("on")
-        out["instances"][rid] = own + ([] if on is None else [k for k in index["instances"].get(str(on), ()) if k not in set(own)])
+        covered = set(own)
+        out["instances"][rid] = own + ([] if on is None else [k for k in index["instances"].get(str(on), ()) if k not in covered])
         out["shape"][rid] = on is None or bool(out["shape"].get(str(on)))
         if entry.get("picture", "jpg") != "jpg":
             out["pictures"][rid] = entry["picture"]
         if on is not None and str(on) in masks:
-            masks[rid] = [k for k in masks[str(on)] if k not in set(own)]
+            masks[rid] = [k for k in masks[str(on)] if k not in covered]
     return h.send_json({**out, "masks": masks})
 
 

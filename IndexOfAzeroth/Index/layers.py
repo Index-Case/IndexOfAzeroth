@@ -3,6 +3,8 @@ import functools
 import math
 import re
 import statistics
+import sys
+import threading
 import time
 import os
 
@@ -46,6 +48,11 @@ def limited_for(sv, kind, ammo=None, goods=()):
     limited = {int(i) for i in sv.get("limited") or ()}
     wanted = [int(i) for i in goods] or ([r[2] for r in ammo_rows(sv, ammo)] if kind == "ammo" else [])
     return bool(wanted) and all(i in limited for i in wanted)
+
+
+def pvp_for(sv, goods=()):
+    pvp = {int(i) for i in sv.get("pvp") or ()}
+    return bool(goods) and all(int(i) in pvp for i in goods)
 
 
 WALKER_REACH = 50.0
@@ -187,6 +194,10 @@ def fights_from(mob_level, above=FIGHT_ABOVE):
     return max(1, math.ceil(mob_level - above))
 
 
+def walk_round(rank, mob_level, level):
+    return (3.0 if rank in STRONG_RANKS else 1.0) * (1 + max(0.0, mob_level - level) / 3)
+
+
 ATTACKS = ("weapon", "spell")
 
 
@@ -245,7 +256,7 @@ class XpMeasure:
         self.samples, self.inside, self.grouped = (kept.get(k, []) for k in ("samples", "inside", "grouped"))
         self.rules = XP_RULES if rules is None else rules
         self.build = build or client_build
-        self.noted = len(self.samples)
+        self.noted = max(len(self.samples), int(kept.get("noted") or 0))
         self.version = self.noted // 10
         self.shares = {}
 
@@ -273,7 +284,8 @@ class XpMeasure:
             self.noted += 1
             self.version = self.noted // 10
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        storewriter.save_json_later(self.path, {"samples": self.samples, "inside": self.inside, "grouped": self.grouped}, indent=None)
+        storewriter.save_json_later(self.path, {"samples": self.samples, "inside": self.inside, "grouped": self.grouped,
+                                                "noted": self.noted}, indent=None)
         return True
 
     @staticmethod
@@ -378,10 +390,12 @@ class PaceMeasure:
 
     def __init__(self, path=None):
         self.path = path or os.path.join(ROOT, "data", "pace.json")
-        self.samples = [s for s in store.load_json(self.path, {}).get("samples", []) if "f" in s]
+        kept = store.load_json(self.path, {})
+        self.samples = [s for s in kept.get("samples", []) if "f" in s]
         self.current = None
-        self.noted = len(self.samples)
+        self.noted = max(len(self.samples), int(kept.get("noted") or 0))
         self.version = self.noted // 10
+        self.parts_kept = None
 
     def note(self, char, sample, now=None):
         if not char or not sample or not sample.get("k"):
@@ -390,33 +404,44 @@ class PaceMeasure:
         self.samples = (self.samples + [{"c": char, **sample, "at": round(now or time.time())}])[-self.KEEP:]
         self.noted += 1
         self.version = self.noted // 10
-        storewriter.save_json_later(self.path, {"samples": self.samples}, indent=None)
+        storewriter.save_json_later(self.path, {"samples": self.samples, "noted": self.noted}, indent=None)
         return True
 
     def move(self, old, new):
         if not old or not new or old == new:
             return False
-        moved = False
-        for s in self.samples:
-            if s.get("c") == old:
-                s["c"] = new
-                moved = True
+        moved = any(s.get("c") == old for s in self.samples)
+        if moved:
+            self.samples = [{**s, "c": new} if s.get("c") == old else s for s in self.samples]
         if self.current == old:
             self.current = new
         if moved:
-            storewriter.save_json_later(self.path, {"samples": self.samples}, indent=None)
+            storewriter.save_json_later(self.path, {"samples": self.samples, "noted": self.noted}, indent=None)
         return moved
 
     def used(self):
-        mine = [s for s in self.samples if s["c"] == self.current]
-        return mine if len(mine) >= self.MIN else self.samples if len(self.samples) >= self.MIN else []
+        return self.use_of(self.samples, self.current)
+
+    @classmethod
+    def use_of(cls, samples, current):
+        mine = [s for s in samples if s["c"] == current]
+        return mine if len(mine) >= cls.MIN else []
 
     def parts(self):
-        use = self.used()
+        samples, current = self.samples, self.current
+        got = self.parts_kept
+        if got is None or got[0] is not samples or got[1] != current:
+            got = self.parts_kept = (samples, current, self.measured(samples, current))
+        if got[2] is not None:
+            return got[2]
+        import director_rules
+        p = director_rules.PACE
+        return p["fight"].value, p["still"].value, p["yards"].value, RUN_SPEED
+
+    def measured(self, samples, current):
+        use = self.use_of(samples, current)
         if not use:
-            import director_rules
-            p = director_rules.PACE
-            return p["fight"].value, p["still"].value, p["yards"].value, RUN_SPEED
+            return None
         k, walk = sum(s["k"] for s in use), sum(s["w"] for s in use)
         yards = sum(s["y"] for s in use)
         return (sum(s["f"] for s in use) / k, sum(s["s"] for s in use) / k, yards / k,
@@ -1150,12 +1175,16 @@ def camp_timing(block):
 
 
 def camp_hourly(block):
+    return sum(p[8] * k for p, k in zip(block, camp_kills(block)))
+
+
+def camp_kills(block):
     cycle = camp_cycle(block)
-    return sum(p[8] * p[11] * min(1.0, cycle / p[7]) for p in block) * 3600 / cycle
+    return [p[11] * min(1.0, cycle / p[7]) * 3600 / cycle for p in block]
 
 
 def camp_cycle(block):
-    return max(camp_timing(block)[0], statistics.median(p[7] for p in block), 1.0)
+    return max(camp_timing(block)[0], CAMP_MARGIN * statistics.median(p[7] for p in block), 1.0)
 
 
 def camp_walked(figure, block, detour):
@@ -1494,7 +1523,25 @@ def lone_levels(rows):
 POPULATED_CELL = 32.0
 POPULATED_REACH = 120.0
 
-CACHE_MOST = 32
+CACHE_BYTES = 256 * 2 ** 20
+_keeping = threading.Lock()
+
+
+def held_bytes(o, seen=None):
+    seen = set() if seen is None else seen
+    if id(o) in seen:
+        return 0
+    seen.add(id(o))
+    n = sys.getsizeof(o)
+    if isinstance(o, dict):
+        n += sum(held_bytes(k, seen) + held_bytes(v, seen) for k, v in o.items())
+    elif isinstance(o, (list, tuple, set, frozenset)):
+        n += sum(held_bytes(v, seen) for v in o)
+    return n
+WORLD_READS = tuple(os.path.join(ROOT, "data", name) for name in (
+    "world.json", "maps.json", "respawns.json", "drops.json", "rares.json", "patrols.npz", "professions.json",
+    "escorts.json", "giver_walks.json")) + tuple(os.path.join(ROOT, name) for name in (
+        "layers.py", "geo.py", "facts.py", "director_rules.py"))
 CAMPS_KEPT = 64
 
 
@@ -1540,6 +1587,40 @@ def service_names(services):
     return sorted({sv["n"] for sv in services if sv.get("n") and int(sv.get("id") or 0) > 0})
 
 
+SAME_SPOT = 5.0
+
+
+def one_spot_each(nodes, to_world, yards=SAME_SPOT):
+    import numpy as np
+    from scipy.spatial import cKDTree
+    out = {}
+    for layer, listed in nodes.items():
+        named = {}
+        for node in listed:
+            named.setdefault(node["n"], []).append(node)
+        kept = {}
+        for same in named.values():
+            if len(same) < 2:
+                continue
+            taken = {}
+            for node in sorted(same, key=lambda n: -sum(len(p) for p in n["s"].values())):
+                trees = {inst: cKDTree(np.array(pts)) for inst, pts in taken.items()}
+                spots, odds, there = {}, {}, node.get("o") or {}
+                for area, pts in node["s"].items():
+                    for i, (x, y) in enumerate(pts):
+                        at = to_world(area, x, y)
+                        if at and at[2] in trees and trees[at[2]].query_ball_point(at[:2], yards):
+                            continue
+                        spots.setdefault(area, []).append(pts[i])
+                        if area in there and i < len(there[area]):
+                            odds.setdefault(area, []).append(there[area][i])
+                        if at:
+                            taken.setdefault(at[2], []).append(at[:2])
+                kept[id(node)] = {**node, "s": spots, **({"o": odds} if "o" in node else {})}
+        out[layer] = [kept.get(id(node), node) for node in listed]
+    return out
+
+
 def lay_gathered(world, seen):
     return start_thread("gathered", lambda: world.apply_gathered(seen()), again=True)
 
@@ -1547,13 +1628,16 @@ def lay_gathered(world, seen):
 class WorldLayers:
     def __init__(self):
         import datafiles
+        self.read_stamps = {p: store.stamp(p) for p in WORLD_READS}
+        self.mark_kept = None
         path = os.path.join(ROOT, "data", "world.json")
         self.ok = os.path.exists(path)
         data = datafiles.load(path, {})
-        self.mobs, self.spawns, self.nodes = data.get("mobs", {}), data.get("mobSpawns", {}), data.get("nodes", {})
+        self.mobs, self.spawns = data.get("mobs", {}), data.get("mobSpawns", {})
+        self.geo = MapGeometry()
+        self.nodes = one_spot_each(data.get("nodes", {}), self.geo.area_to_world)
         self.nodes_est, self.nodes_version = self.nodes, 0
         self.nodes_full, self.emptied = self.nodes, lambda: ()
-        self.geo = MapGeometry()
         profs = datafiles.load(PROFESSIONS, {})
         self.services = with_trainers(data.get("services", []), profs, self.geo)
         self.waters = profs.get("fishing") or {}
@@ -1564,6 +1648,7 @@ class WorldLayers:
         self.sources = data.get("sources", {})
         self.detection_usual = data.get("detectionUsual")
         self.cache = {}
+        self.cache_sizes = {}
         both = load_patrols(shares=True)
         self.patrols = {c: [r[:2] for r in rs] for c, rs in both.items()}
         self.patrol_shares = {c: [r[2] for r in rs] for c, rs in both.items()}
@@ -1599,11 +1684,37 @@ class WorldLayers:
         self.spawn_counts = load_spawn_counts()
         self.spawn_ups = load_spawn_ups()
         self.creature_ups, self.map_spawns = load_creature_ups()
-        import threading
         self.gathered_lock = threading.Lock()
 
+    def data_mark(self):
+        got = self.mark_kept
+        if got is None:
+            if any(store.stamp(p) != s for p, s in self.read_stamps.items()):
+                return None
+            got = self.mark_kept = tuple(store.digest(p) for p in self.read_stamps)
+        return got
+
+    def measures(self, off=None):
+        off = self.off_events() if off is None else off
+        return (self.xp.version, self.pace.version, self.pace.current, self.attack_kind(), self.level_cap(),
+                tuple(sorted(off)))
+
     def keep(self, key, out):
-        return kept.keep(self.cache, key, out, CACHE_MOST)
+        size = held_bytes(out)
+        if size > CACHE_BYTES:
+            return out
+        with _keeping:
+            cache, sizes = self.cache, vars(self).setdefault("cache_sizes", {})
+            for k in [k for k in sizes if k not in cache]:
+                del sizes[k]
+            total = sum(sizes.get(k, 0) for k in list(cache)) + size
+            for k in list(cache):
+                if total <= CACHE_BYTES:
+                    break
+                total -= sizes.pop(k, 0)
+                cache.pop(k, None)
+            cache[key], sizes[key] = out, size
+        return out
 
     def ah_book(self):
         stamp, prices = self.ah_prices()
@@ -1717,9 +1828,9 @@ class WorldLayers:
             got = self.walks_kept = (self.services, self.patrols, walks(self.services, self.patrols, self.geo))
         return got[2]
 
-    def set_cities(self, capitals, cities_at):
-        import struct
+    def set_cities(self, capitals, people):
         import numpy as np
+        under = {(p[0], p[1], p[2]): (p[4], p[5]) for p in people}
         services, by_inst = self.services, {}
         for sv in services:
             for area, pts in sv["s"].items():
@@ -1729,14 +1840,14 @@ class WorldLayers:
                         by_inst.setdefault(w[2], []).append(((sv.get("id"), w[2], w[0], w[1]), sv.get("z")))
         found = {}
         for inst, group in by_inst.items():
-            z = np.array([np.nan if h is None else h for _, h in group], np.float64)
-            try:
-                got = cities_at(inst, np.array([k[2] for k, _ in group], np.float64),
-                                np.array([k[3] for k, _ in group], np.float64), z)
-            except (OSError, ValueError, KeyError, struct.error):
+            read = [under.get(k[1:]) for k, _ in group]
+            if None in read:
                 continue
-            if got is not None:
-                found.update({k: int(c) for (k, _), c in zip(group, got.tolist()) if c})
+            z = np.array([np.nan if h is None else h for _, h in group], np.float64)
+            got = capitals.at(inst, np.array([k[2] for k, _ in group], np.float64),
+                              np.array([k[3] for k, _ in group], np.float64), z,
+                              np.array([g for g, _ in read], np.float64), np.array([a for _, a in read], np.int64))
+            found.update({k: int(c) for (k, _), c in zip(group, got.tolist()) if c})
         self.cities = (services, capitals, found, {})
 
     def walled(self, faction):
@@ -1773,7 +1884,8 @@ class WorldLayers:
                 if inst == instance and yards < best.get(few, (math.inf,))[0]:
                     zone = self.geo.maps[self.geo.area_map[str(area)]]["name"]
                     best[few] = (yards, {"name": sv["n"], "sub": sv["sub"], "cat": kind, "zone": zone, "wx": north,
-                                         "wy": west, "wz": sv.get("z"), "yards": round(yards), **({"limited": True} if few else {})})
+                                         "wy": west, "wz": sv.get("z"), "yards": round(yards), **({"limited": True} if few else {}),
+                                         **({"pvp": True} if pvp_for(sv, ids) else {})})
         if False in best and (True not in best or best[False][0] <= LIMITED_DETOUR * best[True][0]):
             return best[False][1]
         return best[True][1] if True in best else None
@@ -1868,7 +1980,7 @@ class WorldLayers:
                 continue
             hostile = self.attacks(mob_id, faction_bit)
             mob_level = (lo + hi) / 2
-            radius = min(max(self.aggro(m) + mob_level - level, AGGRO_RANGE[0]), AGGRO_RANGE[1])
+            radius = self.notices(m, mob_level, level)
             strong = rank in STRONG_RANKS or fights_from(mob_level) > level
             worth = not strong and rank not in RARE_RANKS
             spots = [s for s in self.mob_spots().get(mob_id, ()) if s[0][2] == instance]
@@ -1876,7 +1988,7 @@ class WorldLayers:
             if fight and worth:
                 weight = -min(1.5, max(0.2, kill_xp(level, mob_level, cap) / max(1, kill_xp(level, level, cap))))
             elif hostile and (strong or not fight):
-                weight = (3.0 if rank in STRONG_RANKS else 1.0) * (1 + max(0.0, mob_level - level) / 3)
+                weight = walk_round(rank, mob_level, level)
             else:
                 continue
             rows = []
@@ -1892,12 +2004,228 @@ class WorldLayers:
                         mark = share * (shares[k] if k < len(shares) else 1.0)
                         rows += [(float(x), float(y), radius, mark, math.nan) for x, y in along(route, PATROL_STEP)]
             if rows or wanted is not None:
-                parts.append((mob_id, rows_of(rows), wanted))
+                parts.append((mob_id, rows_of(rows), wanted, len(spots) if weight > 0 else 0))
         return self.keep(key, parts)
+
+    def stand(self, instance, level, faction):
+        import numpy as np
+        import nav
+        cap, off = self.level_cap(), self.off_events()
+        key = ("stand", instance, level, faction, cap, tuple(sorted(off)))
+        got = self.cache.get(key)
+        if got is None:
+            rows, levels = [], []
+            for mob_id, part, _, fixed in self.threat_parts(instance, level, faction, False, cap, off):
+                m = self.mobs.get(mob_id)
+                if part is None or not fixed or not m:
+                    continue
+                mob_level = (m[1] + m[2]) / 2
+                spawns = part[:fixed]
+                whole = spawns[spawns[:, 3] >= walk_round(m[3], mob_level, level) * (1 - 1e-4)]
+                rows.append(whole)
+                levels.append(np.full(len(whole), mob_level))
+            rows = np.concatenate(rows) if rows else np.zeros((0, 5), np.float32)
+            if len(rows):
+                from scipy.spatial import cKDTree
+                got = (cKDTree(rows[:, :2].astype(np.float64)), rows, np.concatenate(levels), float(rows[:, 2].max()))
+            else:
+                got = ()
+            got = self.keep(key, got)
+        if not got:
+            return lambda spot: 0.0
+        tree, rows, levels, most = got
+
+        def at(spot):
+            near = np.asarray(tree.query_ball_point((spot[1], spot[2]), most), int)
+            if not len(near):
+                return 0.0
+            hit = np.hypot(rows[near, 0] - spot[1], rows[near, 1] - spot[2]) <= rows[near, 2]
+            z = spot[3] if len(spot) > 3 else None
+            if z is not None and math.isfinite(z):
+                hit &= ~(np.isfinite(rows[near, 4]) & (np.abs(rows[near, 4] - z) > nav.FLOOR_MOB_Z))
+            return float(levels[near][hit].max()) if hit.any() else 0.0
+        return at
+
+    def crowd(self, level, faction, ranged=None, many=1.0):
+        table, cost = self.joiners(level, faction, ranged, many)
+        spots = self.mob_spots()
+
+        def pull(work, inst, n, w, mob):
+            mates, rest, others, joined = 0.0, 0.0, {}, []
+            for k, ids, share in self.joining(table, inst, n, w, mob, keyed=True):
+                if ids in work:
+                    mates += share
+                    rest += share * cost(ids, work)
+                    joined.append((ids, share))
+                else:
+                    others[(inst, k)] = (ids, share)
+            return rest / (1.0 + mates), others, (inst, n, w), (mob, joined)
+
+        import director_rules
+        likely = director_rules.CAPACITY["joiner_likely"].value
+
+        def count_of(p):
+            _, joined = p[3]
+            return 1 + sum(1 for _, s in joined if s >= likely) + sum(1 for _, s in p[1].values() if s >= likely)
+
+        def at(mobs, kills, spawns=None, count=False):
+            work = {str(m) for m in mobs}
+            where = [(inst, n, w, m) for m in sorted(work) for (n, w, inst), _ in spots.get(m, ())] if spawns is None \
+                else [(s[0], s[1], s[2], work) for s in spawns]
+            pulls = [pull(work, *p) for p in where]
+            if not pulls:
+                return 0.0
+            if spawns is None:
+                alone = lambda p: p[0] + sum(share * cost(ids, work) for ids, share in p[1].values())
+                pulls.sort(key=lambda p: (alone(p), p[2]))
+                pulls = pulls[:max(1, min(len(pulls), math.ceil(kills or 1)))]
+            if count:
+                return sum(count_of(p) for p in pulls) / len(pulls)
+            met = {}
+            for _, others, _, _ in pulls:
+                met.update(others)
+            fought = sum(share * cost(ids, work) for ids, share in met.values())
+            return (sum(p[0] for p in pulls) + fought) / len(pulls)
+        return at
+
+    def fights(self, level, faction, ranged=None):
+        table, cost = self.joiners(level, faction, ranged)
+
+        def at(spots, count=1, there=None):
+            def row(s):
+                got = {k: (ids, share) for k, ids, share in self.joining(table, s[0], s[1], s[2], None, keyed=True)}
+                return sum(share * cost(ids, ()) for ids, share in got.values()), got
+            rows = sorted((row(s) for s in spots or ()), key=lambda r: r[0])
+            if there is not None:
+                rows = [row(there)] + rows
+            met = {}
+            for _, got in rows[:max(1, int(count or 1))]:
+                met.update(got)
+            return sum(share * cost(ids, ()) for ids, share in met.values())
+        return at
+
+    def joining(self, table, instance, north, west, mob=None, keyed=False):
+        import nav
+        got = table(instance)
+        if not got:
+            return []
+        tree, rows, ids, most = got
+        mobs = () if mob is None else (mob,) if isinstance(mob, str) else sorted(mob)
+        z = next((h for m in mobs for h in self.spot_heights(m, instance, [(north, west)]) if math.isfinite(h)), math.nan)
+        out = []
+        for k in tree.query_ball_point((north, west), most):
+            d = math.hypot(rows[k, 0] - north, rows[k, 1] - west)
+            if (mobs and d < 1.0) or d > rows[k, 2]:
+                continue
+            if math.isfinite(z) and math.isfinite(rows[k, 4]) and abs(rows[k, 4] - z) > nav.FLOOR_MOB_Z:
+                continue
+            out.append((k, ids[k], rows[k, 3]) if keyed else (ids[k], rows[k, 3]))
+        return out
+
+    def joiners(self, level, faction, ranged=None, many=1.0):
+        import numpy as np
+        import director_rules
+        cap, off = self.level_cap(), self.off_events()
+        key = ("crowd", level, faction, cap, tuple(sorted(off)))
+        built = self.cache.get(key)
+        if built is None:
+            built = self.keep(key, {})
+        fight, still = self.pace.parts()[:2]
+        heavy = director_rules.CROWD["ranged"].value
+
+        def table(instance):
+            if instance in built:
+                return built[instance]
+            rows, ids = [], []
+            for mob_id, part, _, fixed in self.threat_parts(instance, level, faction, False, cap, off):
+                m = self.mobs.get(mob_id)
+                if part is None or not m:
+                    continue
+                mob_level = (m[1] + m[2]) / 2
+                got = np.array(part, np.float64)
+                got[:, 3] /= walk_round(m[3], mob_level, level)
+                have = self.spawn_heights.get(mob_id)
+                here = have[have[:, 0] == instance] if have is not None else ()
+                if len(got) > fixed and len(here):
+                    d = np.hypot(got[fixed:, None, 0] - here[None, :, 1], got[fixed:, None, 1] - here[None, :, 2])
+                    got[fixed:, 4] = here[d.argmin(1), 3]
+                rows.append(got)
+                ids += [mob_id] * len(got)
+            if not rows:
+                built[instance] = ()
+                return ()
+            rows = np.concatenate(rows)
+            from scipy.spatial import cKDTree
+            built[instance] = (cKDTree(rows[:, :2]), rows, ids, float(rows[:, 2].max()))
+            return built[instance]
+
+        def cost(mob_id, work):
+            m = self.mobs[mob_id]
+            whole = self.kill_seconds(level, (m[4] + m[5]) / 2, (m[1] + m[2]) / 2, spacing=0)
+            sec = still if mob_id in work else whole
+            return sec * (heavy if ranged and ranged(mob_id) else 1.0) * many
+        return table, cost
 
     def aggro(self, mob):
         detect = (mob[MOB_DETECTION] if len(mob) > MOB_DETECTION else None) or self.detection_usual
         return detect + AGGRO_MARGIN if detect else AGGRO
+
+    def notices(self, mob, mob_level, level):
+        return min(max(self.aggro(mob) + mob_level - level, AGGRO_RANGE[0]), AGGRO_RANGE[1])
+
+    def ground(self, instance, level, faction, sneak=None):
+        import numpy as np
+        import director_rules
+        cap, off = self.level_cap(), self.off_events()
+        key = ("ground", instance, level, faction, cap, tuple(sorted(off)))
+        got = self.cache.get(key)
+        if got is None:
+            g = {k: v.value for k, v in director_rules.GROUND.items()}
+            pts, reach, hid, price, ids = [], [], [], [], []
+            for mob_id, rows, *_ in self.threat_parts(instance, level, faction, False, cap, off):
+                m = self.mobs.get(mob_id)
+                mob_level = (m[1] + m[2]) / 2 if m else 0
+                if rows is None or not (m[3] in STRONG_RANKS or mob_level >= level + g["above"]):
+                    continue
+                radius = self.notices(m, mob_level, level)
+                health = (m[4] + m[5]) / 2 if m[4] > 0 else self.typical_health(int(round(mob_level)))
+                fight = self.kill_seconds(level, health, mob_level, spacing=0)
+                seen = g["stealth_yards"] * (g["stealth_start"] + g["stealth_mob"] * (mob_level - 1)
+                                             - g["stealth_level"] * level)
+                pts.append(rows[:, :2])
+                reach.append(rows[:, 2])
+                hid.append(rows[:, 2] - radius + min(max(seen, 0.0), radius))
+                price.append(rows[:, 3] / walk_round(m[3], mob_level, level) * fight)
+                ids.append(np.full(len(rows), int(mob_id)))
+            if pts:
+                from scipy.spatial import cKDTree
+                at = np.concatenate(pts).astype(np.float64)
+                got = (cKDTree(at), at, np.concatenate(reach), np.concatenate(hid), np.concatenate(price),
+                       np.concatenate(ids))
+            else:
+                got = ()
+            got = self.keep(key, got)
+        if not got:
+            return lambda a, b, seconds=0.0, own=(): 0.0
+        tree, at, reach, hid, price, ids = got
+        most = float(reach.max())
+
+        def along(a, b, seconds=0.0, own=()):
+            a, b = np.asarray(a[:2], np.float64), np.asarray(b[:2], np.float64)
+            d = b - a
+            span = float(np.hypot(*d))
+            near = np.asarray(tree.query_ball_point((a + b) / 2, span / 2 + most), int)
+            if own and len(near):
+                near = near[~np.isin(ids[near], [int(i) for i in own])]
+            if not len(near):
+                return 0.0
+            p = at[near]
+            gap = np.minimum(np.hypot(*(p - a).T), np.hypot(*(p - b).T))
+            open_ = float(price[near][gap < reach[near]].sum())
+            if sneak is None or sneak >= 1:
+                return open_
+            return min(open_, float(price[near][gap < hid[near]].sum()) + seconds * sneak / (1 - sneak))
+        return along
 
     def mob_spots(self):
         table = getattr(self, "_mob_spots", None)
@@ -1977,10 +2305,12 @@ class WorldLayers:
         near = min(self._health, key=lambda lvl: abs(lvl - level))
         return self._health[near]
 
-    def kill_seconds(self, level, health, mob=None, spacing=None):
+    def kill_seconds(self, level, health, mob=None, spacing=None, rise=1.0):
         fight, still = self.pace.parts()[:2]
-        fight *= health / self.typical_health(level) * fight_factor(level, mob, self.attack_kind())
-        return fight + still + self.walk_seconds(level, spacing)
+        return fight * self.fight_share(level, health, mob, rise) + still + self.walk_seconds(level, spacing)
+
+    def fight_share(self, level, health, mob=None, rise=1.0):
+        return health / self.typical_health(level) * (1 + (fight_factor(level, mob, self.attack_kind()) - 1) * rise)
 
     def walk_seconds(self, level, spacing=None):
         yards, speed = self.pace.parts()[2:]
@@ -2013,9 +2343,8 @@ class WorldLayers:
     def zone_scores(self, instance, level, faction, all_levels=False, skin=0, ah=False, skinning=0, leathers=()):
         book = self.ah_book() if ah else None
         leathers, off = tuple(sorted(leathers)), self.off_events()
-        key = ("zones", instance, level, faction, self.xp.version, self.pace.version, self.pace.current, self.attack_kind(),
-               all_levels, skin,
-               book and book[0], ah, skinning, self.level_cap(), leathers, tuple(sorted(off)))
+        key = ("zones", instance, level, faction, self.measures(off), all_levels, skin, book and book[0], ah, skinning,
+               leathers)
         hit = self.cache.get(key)
         if hit is not None:
             return hit

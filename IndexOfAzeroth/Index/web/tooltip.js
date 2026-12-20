@@ -171,10 +171,11 @@ function wornAgainst(id) {
   if (!slots || !app.equipped) return [];
   return slots.map((s) => app.equipped[s - 1]).filter((w) => w && w !== id).filter((w, i, a) => a.indexOf(w) === i);
 }
+const HANDS = { dps: "", ohdps: "oh", rdps: "r" };
+const WEAPON_TRAITS = /^(oh|r)?(dmg\d*|swing)$/;
 function damageAs(st, key) {
   if (!st?.dps || st[key]) return st;
-  const { dps, ...rest } = st;
-  return { ...rest, [key]: dps };
+  return Object.fromEntries(Object.entries(st).map(([k, v]) => [k === "dps" || WEAPON_TRAITS.test(k) ? HANDS[key] + k : k, v]));
 }
 const asRanged = (st) => damageAs(st, "rdps");
 const statsOf = (id) => {

@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, quest, vendor, auctioneer, n, mob, kills, what, node, level, zone, from, chance, layer, skill, water, when
+# placeholders: name, quest, vendor, auctioneer, n, mob, kills, what, node, level, zone, from, chance, layer, skill, water, when, item, gains, price, moved, fair
 
 title = Items and gear
 price.now = Buyout, scanned {when}
@@ -74,6 +74,7 @@ up.way.quest = Quest {quest}
 up.way.chain = Quest {quest}, after {n} quests before it
 up.way.chain.one = Quest {quest}, after 1 quest before it
 up.way.vendor = Sold by {vendor}
+up.way.vendor.pvp = Sold by {vendor} for an honor rank or battleground reputation, which the Index can't read yet
 up.way.auction = Auction house
 up.way.drop = Drops from {mob}, about 1 in {kills} kills
 up.way.once = Drops from {mob}, about 1 in {kills} kills. After a kill, {mob} respawns in {n} minutes
@@ -89,6 +90,39 @@ up.where = in {zone}
 up.time = {n} minutes away
 up.time.one = a minute away
 up.time.far = on another continent
+up.time.unplaced = place not known, counted as far
+up.short = {n} gold short
+up.short.one = 1 gold short
+up.short.silver = {n} silver short
+up.short.silver.one = 1 silver short
+up.dear = Overpriced, fair price {price}
+up.good = Good price, under the fair price of {price}
 up.need.one = Needs level {level}
 up.need.more = Needs {n} more levels
 up.apart = Needs a level up
+up.source.quest = Quest
+up.source.vendor = Vendor
+up.source.pvpvendor = PvP vendor
+up.source.auction = Auction house
+up.source.grind = Grind
+up.source.named = Named
+up.source.dungeon = Dungeon
+up.source.raid = Raid
+up.source.profession = Profession
+up.source.gathering = Gathering
+up.colours = Source colours
+up.colours.tip = This colours each upgrade's row by where the item comes from, with the name of that source written large behind the row: Quest, Vendor, PvP vendor, Auction house, Grind, Named, Dungeon, Raid, Profession or Gathering. With this off, the rows show without colours.
+up.find.new = This item just appeared on the auction house
+up.find.over = Replaces {item}: {gains}
+up.find.over.moves = Goes in your main hand, {moved} moves to your off hand and {item} comes off: {gains}
+up.find.over.empty = Fills an empty slot: {gains}
+up.find.dismiss = Dismiss
+up.find.dismiss.tip = This takes the auction house find off the list. The find comes back if its price drops.
+up.ready = The Index is working out your upgrades. The list fills in when it is done.
+up.pop.title = An upgrade on the auction house
+up.pop.title.more = Upgrades on the auction house
+up.pop.text = The auction house lists a clear upgrade for you well under its fair price, and you can afford it.
+up.pop.text.more = The auction house lists clear upgrades for you well under their fair prices, and you can afford each one.
+up.pop.item = Listed for {price}. The fair price is {fair}.
+up.pop.yes = Show me
+up.pop.no = Later

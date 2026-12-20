@@ -81,6 +81,12 @@ function signedMoney(copper) {
   return `<span class="${copper > 0 ? "gain" : "loss"}">${copper > 0 ? "+" : "&minus;"}${money(Math.abs(copper))}</span>`;
 }
 const lineHtml = (line) => (Array.isArray(line) ? line.map((p) => (typeof p === "string" ? esc(p) : money(p.money))).join("") : esc(line));
+function wordMoney(key, moneys, fill) {
+  return Words[key].split(/(\{[A-Za-z0-9]+\})/).filter(Boolean).map((part) => {
+    const name = /^\{([A-Za-z0-9]+)\}$/.exec(part)?.[1];
+    return name && Object.hasOwn(moneys, name) ? { money: moneys[name] } : fillWords(part, fill) ?? part;
+  });
+}
 
 
 function clock(sec) {

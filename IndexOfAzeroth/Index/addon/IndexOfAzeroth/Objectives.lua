@@ -5,7 +5,7 @@ local OBJECTIVE_TYPES = { monster = 1, item = 2, object = 3, event = 4, log = 5,
 
 local Plain = ns.Plain
 
-local QUESTLOG_EVERY = 15
+local QUESTLOG_EVERY = 3
 local QUEST_OBJECTIVES_MOST = 6
 local Call = ns.Call
 
@@ -89,12 +89,10 @@ function ns.QuestLogWants()
     local info = Call(C_QuestLog.GetInfo, i)
     local id = type(info) == "table" and not Plain(info.isHeader) and Plain(info.questID)
     for _, o in ipairs(ns.QuestObjectives(id)) do
-      local text = type(o) == "table" and Plain(o.text)
-      local name = type(text) == "string" and (text:match("^(.-) slain: %d+/%d+$") or text:match("^%d+/%d+ (.-) slain$")
-        or Plain(o.type) == "monster" and text:match("^(.-): %d+/%d+$"))
-      if name and name ~= "" and Plain(o.finished) then
+      local name = ns.KillOf(o)
+      if name and Plain(o.finished) then
         done[name] = true
-      elseif name and name ~= "" and not out[name] then
+      elseif name and not out[name] then
         local left = (Plain(o.numRequired) or 0) - (Plain(o.numFulfilled) or 0)
         out[name] = left > 0 and string.format("%d left", left) or "wanted"
       end

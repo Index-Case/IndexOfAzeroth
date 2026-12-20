@@ -643,11 +643,32 @@ def content_keys(fids, build):
     return None if install is None else install.keys_of(fids)
 
 
+PRINTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "buildcache", "files-prints.json")
+_prints = []
+_prints_lock = threading.Lock()
+
+
 def files_print(fids, build):
+    import store
+    import storewriter
     fids = sorted({int(f) for f in fids})
-    keys = content_keys(fids, build) or {}
-    parts = [f"{f}:{keys[f].hex()}" if f in keys else f"{f}@{build}" for f in fids]
-    return hashlib.sha1("\n".join(parts).encode("utf-8")).hexdigest()[:20]
+    name = ",".join(map(str, fids))
+    with _prints_lock:
+        if not _prints:
+            _prints.append(store.load_json(PRINTS, {}))
+        got = _prints[0].get("prints", {}).get(name) if _prints[0].get("build") == str(build) else None
+    if got is not None and not os.environ.get(OFF):
+        return got
+    keys = content_keys(fids, build)
+    parts = [f"{f}:{keys[f].hex()}" if f in (keys or {}) else f"{f}@{build}" for f in fids]
+    made = hashlib.sha1("\n".join(parts).encode("utf-8")).hexdigest()[:20]
+    if keys is not None:
+        with _prints_lock:
+            if _prints[0].get("build") != str(build):
+                _prints[0] = {"build": str(build), "prints": {}}
+            _prints[0]["prints"][name] = made
+            storewriter.save_json_later(PRINTS, _prints[0], indent=None)
+    return made
 
 
 def read(fid, build):

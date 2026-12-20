@@ -3,6 +3,7 @@ import math
 import os
 import threading
 import time
+import weakref
 from collections import OrderedDict
 from copy import copy, deepcopy
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ from scipy.sparse.csgraph import connected_components, dijkstra
 
 import carried
 import facts
+import native
 import nav
 import navstore
 import wmonav
@@ -20,6 +22,7 @@ from serverlog import log_error, start_thread
 from store import save_json
 
 STRIDE = 4
+GROUND_REACH = 3
 BLOCKS = 128 // STRIDE
 RING = STRIDE
 KEEP_GRAPHS_BYTES = 768 << 20
@@ -714,7 +717,16 @@ class Region:
             self.stitch(store)
         else:
             whole.cut(self)
+        self.index_edges()
         self.movers = self.rides(paths)
+
+    def index_edges(self):
+        groups = self.t_edges, self.f_edges, self.joins
+        dtype = np.int32 if self.n <= np.iinfo(np.int32).max else np.int64
+        self.edges = tuple(np.concatenate([g[k] for g in groups], dtype=dtype) for k in (0, 1))
+        cuts = np.cumsum([len(g[0]) for g in groups[:-1]])
+        parts = zip(*(np.split(edge, cuts) for edge in self.edges))
+        self.t_edges, self.f_edges, self.joins = ((*ends, *g[2:]) for ends, g in zip(parts, groups))
 
     def stitch(self, store):
         inst, tc0, tr0, tc1, tr1 = self.inst, self.tc0, self.tr0, self.tc1, self.tr1
@@ -834,7 +846,7 @@ class Region:
             out[m] = np.where(p >= 0, p + self.offset[(tc, tr)], -1)
         return out
 
-    def ground_node(self, point, reach=3):
+    def ground_node(self, point, reach=GROUND_REACH):
         r, c = nav.cell_of(*point)
         got = int(self.node_of_cells([r * 8192 + c])[0]) if nav.on_grid(r, c) else -1
         if got >= 0:
@@ -861,14 +873,18 @@ class Region:
             self._floor_tree = cKDTree(self.floor_centre[:, :2])
         return self._floor_tree
 
-    def nodes_at(self, point, z=None, reach=3):
+    def nodes_at(self, point, z=None, reach=GROUND_REACH):
         ground = self.ground_node(point, reach)
+        near = self.floor_tree().query_ball_point(point[:2], FLOOR_REACH) if len(self.floor_centre) else ()
+        return self._surface_nodes(point, z, ground, near)
+
+    def _surface_nodes(self, point, z, ground, near):
         out = [ground] if ground >= 0 else []
         beside = self.beside(point, z) if ground >= 0 and self.pocket(ground) else []
         floors = []
         gh = self.ground_height(point) if z is not None else None
         if len(self.floor_centre):
-            near = np.asarray(self.floor_tree().query_ball_point(point[:2], FLOOR_REACH), np.int64)
+            near = np.asarray(near, np.int64)
             fc = self.floor_centre[near]
             d = np.hypot(fc[:, 0] - point[0], fc[:, 1] - point[1])
             if z is None:
@@ -929,16 +945,54 @@ class Region:
                 out.append(node)
         return out
 
-    def node_at(self, point, z=None, reach=3):
+    def node_at(self, point, z=None, reach=GROUND_REACH):
         got = self.nodes_at(point, z, reach)
         return got[0] if got else -1
 
+    def _ride_nodes(self, points):
+        def reference():
+            return [self.node_at(p[:2], p[2]) for p in points]
+
+        if not points or nav.WAYLOOP not in ("rust", "check") or not hasattr(nav.wayloop, "ride_ground"):
+            return reference()
+        cells = [nav.cell_of(*p[:2]) for p in points]
+        radius = GROUND_REACH * STRIDE
+        nearby = {(tc, tr) for r, c in cells
+                  for tr in range((r - radius) // 128, (r + radius) // 128 + 1)
+                  for tc in range((c - radius) // 128, (c + radius) // 128 + 1)}
+        tiles = []
+        for key in nearby.intersection(self.tiles):
+            pieces = self.tiles[key]["piece_of"]
+            if pieces.shape != (128, 128) or pieces.dtype != np.int32:
+                return reference()
+            tiles.append((*key, self.offset[key], np.ascontiguousarray(pieces).ravel()))
+        try:
+            ground = nav.wayloop.ride_ground(cells, tiles, radius)
+        except (TypeError, OverflowError):
+            return reference()
+        except BaseException as e:
+            if not nav.left_to_python(e):
+                raise
+            return reference()
+        floors = self.floor_tree().query_ball_point([p[:2] for p in points], FLOOR_REACH) \
+            if len(self.floor_centre) else [()] * len(points)
+        nodes = []
+        for p, node, near in zip(points, ground, floors, strict=True):
+            if node is None and not len(near):
+                nodes.append(-1)
+                continue
+            ranked = self._surface_nodes(p[:2], p[2], -1 if node is None else node, near)
+            nodes.append(ranked[0] if ranked else -1)
+        if nav.WAYLOOP == "check" and nodes != reference():
+            raise AssertionError("Ride endpoints differ")
+        return nodes
+
     def rides(self, paths):
         out = []
-        for m in paths.movers():
-            if m["map"] != self.inst:
-                continue
-            ends = [self.node_at(p[:2], p[2]) for p in nav.mover_ends(m)]
+        movers = [m for m in paths.movers() if m["map"] == self.inst]
+        nodes = self._ride_nodes([p for m in movers for p in nav.mover_ends(m)])
+        for i, m in enumerate(movers):
+            ends = nodes[2 * i:2 * i + 2]
             if -1 not in ends and ends[0] != ends[1]:
                 cost = nav.ride_yards(m)
                 out.append((ends[0], ends[1], cost, m.get("side")))
@@ -968,7 +1022,10 @@ class Region:
         r, c = self.spot[nodes[land], 0], self.spot[nodes[land], 1]
         n, w = nav.world_of(r, c)
         out[land, 0], out[land, 1] = n, w
-        if self.floors and not land.all():
+        if self.floors and not land.all() and len(nodes) > len(self.floor_centre):
+            spots = np.concatenate([f["spot"] for _, f in self.floors])
+            out[~land] = spots[nodes[~land] - self.terrain_nodes]
+        elif self.floors and not land.all():
             starts = np.array([off for off, _ in self.floors], np.int64)
             which = np.searchsorted(starts, nodes, side="right") - 1
             for k in np.unique(which[~land]).tolist():
@@ -1003,31 +1060,46 @@ class Region:
             oki, okj = (gi >= 0) & (gi < grid.shape[0]), (gj >= 0) & (gj < grid.shape[1])
             near = grid[np.clip(gi, 0, grid.shape[0] - 1)][:, np.clip(gj, 0, grid.shape[1] - 1)]
             g["wild"] = ~(near & oki[:, None] & okj[None, :])
-        weight = nav.cell_weights(g, nav.CELL * STRIDE).ravel()
-        a, b, yards, fall = self.t_edges
-        cost = [yards * (weight[self.block[a]] + weight[self.block[b]]) / 2 + fall * wmonav.DROP_COST]
-        rows, cols = [a], [b]
-        fa, fb, fy, fu, ff = self.f_edges
-        if len(fa):
-            hot = self.floor_danger(profile.rows)
-            k = fa - self.terrain_nodes, fb - self.terrain_nodes
-            danger = 1 + profile.danger_cost * np.minimum((hot[k[0]] + hot[k[1]]) / 2, nav.DANGER_CAP) if hot is not None else 1.0
-            if costly:
-                far = np.isin(self.floor_cities(paths.capitals), list(costly)).astype(np.float64)
-                danger = danger * (1 + (nav.CAPITAL_COST - 1) * (far[k[0]] + far[k[1]]) / 2)
-            cost.append(fy * fu * danger + ff * wmonav.DROP_COST)
-            rows.append(fa); cols.append(fb)
-        ja, jb, jy = self.joins
-        rows.append(ja); cols.append(jb); cost.append(jy)
-        movers = [m[:3] for m in self.movers if nav.rideable(m[3], profile.walker)]
-        if movers:
-            mv = np.array(movers, np.float64)
-            rows.append(mv[:, 0].astype(np.int64)); cols.append(mv[:, 1].astype(np.int64)); cost.append(mv[:, 2])
-        graph = csr_matrix((np.concatenate(cost), (np.concatenate(rows), np.concatenate(cols))), shape=(self.n, self.n))
+        weight = nav.grid_weights(g, nav.CELL * STRIDE).ravel()
+        hot = self.floor_danger(profile.rows) if len(self.f_edges[0]) else None
+        far = np.isin(self.floor_cities(paths.capitals), list(costly)).astype(np.float64) if costly and len(self.f_edges[0]) else None
+        graph = self.price_edges(weight, hot, far, profile)
         swim = nav.on_water(g).ravel()
         over = g["over"].ravel() if "over" in g else np.zeros(h * w, bool)
         zone = g["zone"].ravel() if "zone" in g else np.zeros(h * w, np.int64)
         return graph, weight, swim, over, zone
+
+    def price_edges(self, weight, hot, far, profile):
+        ends, fixed = self.edges, self.joins[2]
+        movers = [m[:3] for m in self.movers if nav.rideable(m[3], profile.walker)]
+        if movers:
+            mv = np.array(movers, np.float64)
+            ends = tuple(np.concatenate((edge, mv[:, i].astype(edge.dtype))) for i, edge in enumerate(ends))
+            fixed = np.concatenate((fixed, mv[:, 2]))
+        prices = None
+        if nav.WAYLOOP in ("rust", "check") and native.available("regional_prices"):
+            floors = (*self.f_edges[2:], hot if hot is not None else np.empty(0, np.float32),
+                      far if far is not None else np.empty(0))
+            rules = wmonav.DROP_COST, nav.DANGER_CAP, profile.danger_cost, nav.CAPITAL_COST
+            prices = native.call("regional_prices", ends, (self.block, weight, *self.t_edges[2:]), floors, fixed, rules)
+        if prices is None or nav.WAYLOOP == "check" or native.MODE == "check":
+            expected = self.edge_costs(weight, hot, far, profile, fixed)
+            if prices is not None and not np.array_equal(prices, expected, equal_nan=True):
+                raise AssertionError("Regional edge costs differ from NumPy")
+            prices = expected
+        return csr_matrix((prices, ends), shape=(self.n, self.n))
+
+    def edge_costs(self, weight, hot, far, profile, fixed):
+        a, b, yards, fall = self.t_edges
+        cost = [yards * (weight[self.block[a]] + weight[self.block[b]]) / 2 + fall * wmonav.DROP_COST]
+        fa, fb, fy, fu, ff = self.f_edges
+        if len(fa):
+            k = fa - self.terrain_nodes, fb - self.terrain_nodes
+            danger = 1 + profile.danger_cost * np.minimum((hot[k[0]] + hot[k[1]]) / 2, nav.DANGER_CAP) if hot is not None else 1.0
+            if far is not None:
+                danger = danger * (1 + (nav.CAPITAL_COST - 1) * (far[k[0]] + far[k[1]]) / 2)
+            cost.append(fy * fu * danger + ff * wmonav.DROP_COST)
+        return np.concatenate([*cost, fixed])
 
     @property
     def dungeon(self):
@@ -1048,11 +1120,19 @@ class Region:
                     & (rows[:, 1] + rows[:, 2] >= fc[:, 1].min()) & (rows[:, 1] - rows[:, 2] <= fc[:, 1].max())]
         if not len(rows):
             return None
+        nearby = self.floor_tree().query_ball_point(rows[:, :2], rows[:, 2])
+        result = None
+        if nav.WAYLOOP in ("rust", "check") and rows.dtype == np.float32 and native.available("regional_danger"):
+            result = native.call("regional_danger", fc[:, 2].copy(), rows[:, 3:5].ravel(), nearby.tolist(), nav.FLOOR_MOB_Z)
+            if result is not None and nav.WAYLOOP != "check" and native.MODE != "check":
+                return result if result.any() else None
         hot = np.zeros(len(fc), np.float32)
-        for (n, w, r, weight, mz), near in zip(rows[:, :5], self.floor_tree().query_ball_point(rows[:, :2], rows[:, 2])):
+        for (n, w, r, weight, mz), near in zip(rows[:, :5], nearby):
             if near:
                 near = np.asarray(near)
                 hot[near[np.abs(fc[near, 2] - mz) <= nav.FLOOR_MOB_Z]] += weight
+        if result is not None and not np.array_equal(hot, result):
+            raise AssertionError("Regional floor danger differs from Python")
         return hot if hot.any() else None
 
 
@@ -1086,7 +1166,7 @@ class Profile:
         return out
 
     def key(self, paths, inst, box):
-        return (self.roads, self.seek, self.gather, self.ghost, self.level, paths.mobs_digest(self.rows),
+        return (self.roads, self.seek, self.gather, self.ghost, paths.level_key(self.level), paths.mobs_digest(self.rows),
                 tuple(self.exempt or ()), self.walker, nav.RINGED.get()) + paths.walk_stamp(inst, box)
 
 
@@ -1192,6 +1272,58 @@ def route_graph(graph, seeds, sinks):
         indices[:base_size], data[:base_size] = graph.indices, graph.data
     indices[base_size:], data[base_size:] = seed_nodes, seed_costs
     return csr_matrix((data, indices, indptr), shape=(nodes + 2, nodes + 2))
+
+
+def regional_reach(graph, src):
+    if nav.WAYLOOP in ("rust", "check") and native.available("regional_reach"):
+        got = native.call("regional_reach", graph.indptr, graph.indices, graph.data, src)
+        if got is not None:
+            if nav.WAYLOOP == "check" or native.MODE == "check":
+                if not np.array_equal(got, np.isfinite(dijkstra(graph, indices=list(src), min_only=True))):
+                    raise AssertionError("Directed reach differs from SciPy")
+            return got
+    return np.isfinite(dijkstra(graph, indices=list(src), min_only=True))
+
+
+def regional_walk(graph, seeds, sinks):
+    src = graph.shape[0]
+    answer = None
+    if nav.WAYLOOP in ("rust", "check") and graph.has_canonical_format and native.available("regional_walk"):
+        answer = native.call("regional_walk", graph.indptr, graph.indices, graph.data,
+                             [(i, v[0]) for i, v in seeds.items()], [(i, v[0]) for i, v in sinks.items()])
+        if answer is not None and nav.WAYLOOP != "check" and native.MODE != "check":
+            return answer
+    expected = dijkstra(route_graph(graph, seeds, sinks), indices=src, return_predecessors=True)
+    if answer is not None:
+        dist, pred = answer
+        if not np.isfinite(expected[0][-1]):
+            if not np.array_equal(dist, expected[0]) or not np.array_equal(pred, expected[1]):
+                raise AssertionError("Regional reach differs from SciPy")
+        else:
+            node = src + 1
+            while node != src:
+                if dist[node] != expected[0][node] or pred[node] != expected[1][node]:
+                    raise AssertionError("Regional path differs from SciPy")
+                node = pred[node]
+        return answer
+    return expected
+
+
+def best_connections(groups, dist):
+    answer = None
+    if groups and nav.WAYLOOP in ("rust", "check") and native.available("best_connections"):
+        nodes, local = groups[0] if len(groups) == 1 else (np.concatenate(part) for part in zip(*groups))
+        answer = native.call("best_connections", nodes, local, dist)
+        if answer is not None and nav.WAYLOOP != "check" and native.MODE != "check":
+            return dict(answer)
+    out = {}
+    for nodes, local in groups:
+        for v, k in zip(nodes.tolist(), local.tolist()):
+            if v >= 0 and (v not in out or dist[k] < out[v][0]):
+                out[v] = (float(dist[k]), k)
+    if answer is not None and answer != list(out.items()):
+        raise AssertionError("Regional endpoint choices differ from Python")
+    return out
 
 
 class TravelGraph:
@@ -1436,7 +1568,8 @@ class TravelGraph:
         if start:
             def work():
                 try:
-                    made = Pieces(self.store, inst)
+                    with nav.one_look(stamp):
+                        made = Pieces(self.store, inst)
                 except Exception:
                     log_error(f"working out map {inst}'s pieces")
                     made = None
@@ -1486,7 +1619,7 @@ class TravelGraph:
             if got is not None:
                 self.costs.move_to_end(ck)
         if got is None:
-            got = np.isfinite(dijkstra(graph.T.tocsr() if reverse else graph, indices=list(src), min_only=True))
+            got = regional_reach(graph.T.tocsr() if reverse else graph, src)
             with self.lock:
                 self.costs[ck] = got
                 while len(self.costs) > KEEP_COSTS:
@@ -1554,15 +1687,13 @@ class TravelGraph:
         return s, dist
 
     def seeds(self, region, s, dist):
-        out = {}
+        groups = []
         reached = np.flatnonzero(np.isfinite(dist))
         land = reached[reached < s.n]
         if len(land):
             rr, cc = s.cells_of(land)
             nodes = region.node_of_cells((s.r0 + rr) * 8192 + s.c0 + cc)
-            for v, k in zip(nodes.tolist(), land.tolist()):
-                if v >= 0 and (v not in out or dist[k] < out[v][0]):
-                    out[v] = (float(dist[k]), k)
+            groups.append((nodes, land))
         floors = [(bi, region.floor_at.get(int(place[1]))) for bi, place in s.big.items()] + \
             [(bi, region.walked_at.get(spot)) for bi, spot in s.areas.items()]
         for bi, got in floors:
@@ -1574,10 +1705,9 @@ class TravelGraph:
             if not len(mine) or len(f["piece_of_node"]) != size:
                 continue
             piece = f["piece_of_node"][mine - off]
-            for v, k in zip((piece[piece >= 0] + off_r).tolist(), mine[piece >= 0].tolist()):
-                if v not in out or dist[k] < out[v][0]:
-                    out[v] = (float(dist[k]), k)
-        return out
+            valid = piece >= 0
+            groups.append((piece[valid].astype(np.int64) + off_r, mine[valid]))
+        return best_connections(groups, dist)
 
     def long_way(self, inst, start, goal, start_z=None, goal_z=None, indoors=None, ghost=False, rows=None, mode="",
                  level=None, margin=REGION_MARGIN, walker=None):
@@ -1587,10 +1717,11 @@ class TravelGraph:
         b = self.end(inst, goal, goal_z, None, profile, reverse=True)
         if a is None or b is None:
             return None
+        sinks = weakref.WeakKeyDictionary()
         def way_from(a):
-            best = self.route(inst, start, goal, margin, profile, a, b)
+            best = self.route(inst, start, goal, margin, profile, a, b, sinks)
             if best is not None and best.partial and margin < REGION_MARGIN * REGION_GROW and self.boxed(best.region, best.reached):
-                best = self.route(inst, start, goal, margin * REGION_GROW, profile, a, b) or best
+                best = self.route(inst, start, goal, margin * REGION_GROW, profile, a, b, sinks) or best
             return best
         best = way_from(a)
         if best is None or best.partial:
@@ -1604,7 +1735,7 @@ class TravelGraph:
                 led.append(None)
                 return False
             again = self.search_end(inst, start, start_z, indoors, profile, False, leads)
-            if again is not None and led[-1] is not None and not led[-1].partial:
+            if again is not None and led and led[-1] is not None and not led[-1].partial:
                 a, best = again, led[-1]
         if best is None:
             return None
@@ -1612,17 +1743,21 @@ class TravelGraph:
         return self.assemble(best.region, profile, inst, start, goal, a[0], b[0], best.seeds, best.sinks, best.chain,
                              best.partial, weight, swim, over, zone)
 
-    def route(self, inst, start, goal, margin, profile, a, b):
+    def route(self, inst, start, goal, margin, profile, a, b, goal_nodes=None):
         key, region = self.region(inst, start, goal, margin)
         _, priced = self.priced(key, region, profile)
         graph = priced[0]
-        seeds, sinks = self.seeds(region, *a), self.seeds(region, *b)
+        seeds = self.seeds(region, *a)
         if not seeds:
             return None
+        sinks = goal_nodes.get(region) if goal_nodes is not None else None
+        if sinks is None:
+            sinks = self.seeds(region, *b)
+            if goal_nodes is not None:
+                goal_nodes[region] = sinks
         n = region.n
         src, dst = n, n + 1
-        aug = route_graph(graph, seeds, sinks)
-        dist, pred = dijkstra(aug, indices=src, return_predecessors=True)
+        dist, pred = regional_walk(graph, seeds, sinks)
         partial = not np.isfinite(dist[dst])
         reached = None
         if partial:
@@ -1655,6 +1790,7 @@ class TravelGraph:
         cost, swum = float(sa.dist[first]), float(head["swum"])
         overs, zones = float(head.get("over", 0)), list(head.get("overZones", []))
         enemy, cities = float(head.get("enemy", 0)), list(head.get("enemyCities", []))
+        precise = nav.precise_within(head, ("start floor",))
         through = {}
 
         def add_zones(piece):
@@ -1681,9 +1817,11 @@ class TravelGraph:
             seg = self.stretch(inst, at[-1], to, profile)
             if seg is None:
                 piece = [[round(float(v), 1) for v in (s[:2] if not np.isfinite(s[2]) else s)] for s in spots[min(was + 1, k):k + 1]]
-                pts, since = self.unspurred(inst, pts, since, piece, profile)
+                pts, since = self.unspurred(inst, pts, since, piece, profile, precise)
+                precise.add("coarse")
             else:
-                pts, since = self.unspurred(inst, pts, since, seg["points"], profile)
+                pts, since = self.unspurred(inst, pts, since, seg["points"], profile, precise)
+                precise |= nav.precise_within(seg)
                 cost += seg["cost"]
                 swum += seg["swum"]
                 overs += seg.get("over", 0)
@@ -1703,7 +1841,8 @@ class TravelGraph:
             sb.sources, sb.others, sb.pocket, sb.indoor_start, sb.under_start = [last], [], False, None, None
             if sb.walk():
                 tail = sb.way()
-                pts, since = self.unspurred(inst, pts, since, tail["points"], profile)
+                pts, since = self.unspurred(inst, pts, since, tail["points"], profile, precise)
+                precise |= nav.precise_within(tail, ("goal floor",))
                 cost += tail["cost"]
                 swum += tail["swum"]
                 overs += tail.get("over", 0)
@@ -1731,6 +1870,8 @@ class TravelGraph:
             out["gap"] = gap
         if near:
             out["near"] = near
+        if precise:
+            out["precise"] = sorted(precise)
         if profile.rows is not None and len(profile.rows):
             rows = profile.rows
             out["mobs"] = nav.mobs_passed(start, pts, rows[rows[:, 3] >= 0])
@@ -1777,7 +1918,7 @@ class TravelGraph:
             todo += [(i, k), (k, j)]
         return sorted(out)
 
-    def unspurred(self, inst, pts, since, piece, profile):
+    def unspurred(self, inst, pts, since, piece, profile, precise):
         if since >= len(pts) or not piece:
             return pts + piece, len(pts)
         last = np.array([p[:2] for p in pts[since:]], np.float64)
@@ -1794,6 +1935,7 @@ class TravelGraph:
         hop = self.stretch(inst, a, b, profile)
         if hop is None or nav.way_length([a] + hop["points"]) >= along[i, j]:
             return pts + piece, len(pts)
+        precise |= nav.precise_within(hop)
         kept = pts[:since + i + 1]
         return kept + hop["points"] + piece[j + 1:], len(kept)
 

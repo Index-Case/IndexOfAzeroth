@@ -41,6 +41,11 @@ from hub import Hub, reload_data, share_nodes, share_prices, share_watch
 from layers import lay_gathered
 import nav
 from navfill import Fill
+import upgradefinds
+import countingcraft
+import profearn
+import grindbar
+import snipefinds
 import walksahead
 import workers
 
@@ -108,6 +113,10 @@ JOBS = {
     "addons read": RELEASE,
     "path warm-up": SERVING,
     "walks ahead": PLAYED,
+    "upgrade finds": SERVING,
+    "crafting ahead": SERVING,
+    "professions ahead": SERVING,
+    "snipe finds": SERVING,
     "NPC book": SERVING,
     "developer's additions": SERVING,
     "auction scans saved": SERVING,
@@ -124,6 +133,10 @@ JOBS = {
     "minimap dots": SERVING,
     "answer watch": SERVING,
 }
+AFTER_ZONES = frozenset({"patch notes", "rebuild", "addon manager", "navigation fill", "client runner", "addons read",
+                         "path warm-up", "walks ahead", "upgrade finds", "crafting ahead", "professions ahead",
+                         "snipe finds", "NPC book", "plan stretches", "auction scans saved", "money record saved",
+                         "level ups saved", "talent ranks saved"})
 PIPELINE_ENV = "DGG_PIPELINE"
 
 
@@ -141,6 +154,23 @@ def start_job(on, job, target, args=(), kwargs=None):
     if job not in on:
         return None
     return start_thread(job, target, args, kwargs)
+
+
+def start_jobs(on, jobs, zones_set):
+    for job in jobs:
+        if job[0] not in AFTER_ZONES:
+            start_job(on, *job)
+    later = [job for job in jobs if job[0] in AFTER_ZONES and job[0] in on]
+
+    def after():
+        began = time.perf_counter()
+        zones_set.wait()
+        for job in later:
+            start_job(on, *job)
+        log_note(f"the jobs after the zone tables started {time.perf_counter() - began:.1f} s after listening: "
+                 + ", ".join(job[0] for job in later))
+    if later:
+        start_thread("jobs after the zone tables", after)
 
 
 def background_work(hub):
@@ -210,6 +240,7 @@ def main():
     on = set() if stand_in else jobs_on(pipeline, release=not dev, played=walksahead.on(), keyed=game.writes_game())
     clock.mark("before the data")
     hub = Hub()
+    workers.freeze_alive()
     clock.mark("the data")
     hub.navfill = Fill(log_error)
     if "navigation fill" in on:
@@ -326,6 +357,16 @@ def main():
         later("plan stretches", storedonly.stored_only()(resume_stretches), (hub,))
         hub.ahead = walksahead.Ahead(hub)
         later("walks ahead", storedonly.stored_only()(hub.ahead.watch))
+        hub.finds = upgradefinds.Finds(hub)
+        later("upgrade finds", storedonly.stored_only()(hub.finds.watch))
+        hub.snipes = snipefinds.Snipes(hub)
+        later("snipe finds", storedonly.stored_only()(hub.snipes.watch))
+        hub.crafting = countingcraft.Ahead(hub)
+        later("crafting ahead", storedonly.stored_only()(hub.crafting.watch))
+        hub.professions = profearn.Ahead(hub)
+        later("professions ahead", storedonly.stored_only()(hub.professions.watch))
+        hub.grindbar = grindbar.Bar(hub)
+        later("grinding bar ahead", storedonly.stored_only()(hub.grindbar.watch))
         later("quest book", questplan.book)
         later("strip reader", storedonly.stored_only()(strip_loop), (hub,))
     storewriter.on_write_error(lambda path: log_error(f"saving {os.path.basename(path)}"))
@@ -333,8 +374,7 @@ def main():
     server.RequestHandlerClass = make_handler(hub)
     server.server_activate()
     clock.mark("listening")
-    for job in jobs:
-        start_job(on, *job)
+    start_jobs(on, jobs, hub.zones_set)
     clock.mark("the background jobs started")
     log_note(clock.line())
     start_job(on, "answer watch", watch_answers, (lambda: appwindow.answers(args.port, 4 * ASK_WAIT),))

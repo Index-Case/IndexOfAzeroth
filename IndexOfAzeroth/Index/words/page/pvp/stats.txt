@@ -61,3 +61,7 @@ school.8 = Nature
 school.16 = Frost
 school.32 = Shadow
 school.64 = Arcane
+
+part.record = Record
+part.breakdown = Matchups and breakdown
+part.tip = Expands or collapses this part of the window.

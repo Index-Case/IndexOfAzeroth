@@ -64,7 +64,7 @@ function recipeRow(r, i, list, p) {
   const craft = r.short ? html`<button type="button" class="mob-go" data-rcp-craft="${at}" title="${word("page.recipes.level.hover", { name: r.name, skill: p.name, need: r.skill })}">${word("page.recipes.level", { need: r.skill })}</button>`
     : html`<button type="button" class="mob-go" data-rcp-craft="${at}" title="${word("page.items.craft", { name: r.name })}">${word("page.items.key.craft")}</button>`;
   return html`<div class="market-row"><span class="market-item" data-tip="${r.item}"><img class="market-ic q${r.q}" src="/icon/${src}" alt=""><span
-    class="market-name q${r.q}">${r.name}<small>${recipeLine(r, p.name)}</small></span></span><span class="market-keys">${guide}${craft}</span></div>`;
+    class="market-name q${r.q}">${r.name}${raw(copyKeyHtml(r.name))}<small>${recipeLine(r, p.name)}</small></span></span><span class="market-keys">${guide}${craft}</span></div>`;
 }
 
 function recipeKeys(p) {

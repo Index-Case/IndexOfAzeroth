@@ -566,6 +566,7 @@ class Epic:
             more = {"pre": (q.get("preAll") or []) + ([q["startsWith"]] if q.get("startsWith") else []) or None,
                     "any": None if any(p in self.done for p in anys) else anys or None, "par": q.get("parent"),
                     "dis": q.get("disabledBy"), "until": q.get("until"), "limit": q.get("limit"),
+                    "acceptStarts": q.get("acceptStarts"),
                     "req": q.get("req"), **more}
         line = blurbs.line(q["id"])
         return stepwords.said({

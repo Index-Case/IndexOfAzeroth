@@ -10,6 +10,7 @@ import numpy as np
 import datafiles
 import facts
 import moblevels
+import native
 import store
 from geo import MapGeometry
 from serverlog import log_error
@@ -173,6 +174,7 @@ class NpcBook:
                 for w in words:
                     self.by_word[kind].setdefault(w, set()).add(i)
         self.vocab = sorted(set(self.by_word["n"]) | set(self.by_word["s"]) | set(self.by_word["z"]))
+        self.spelling = native.call("vocabulary", self.vocab)
         longest = max((len(w) for w in self.vocab), default=1)
         width = min(WORD_MOST, longest)
         self.codes = np.zeros((len(self.vocab), width), np.uint8)
@@ -182,9 +184,13 @@ class NpcBook:
         self.lens = np.array([min(len(w), width) for w in self.vocab], np.int16)
         self.compacts = [e.compact for e in self.entries]
         self.word_starts = []
-        for e in self.entries:
+        self.inside, self.initials = {}, {}
+        for i, e in enumerate(self.entries):
+            for at in range(len(e.compact) - INSIDE_FROM + 1):
+                self.inside.setdefault(e.compact[at:at + INSIDE_FROM], []).append(i)
             at, starts = 0, []
             for w in e.words:
+                self.initials.setdefault(w[0], set()).add(i)
                 starts.append(at)
                 at += len(w)
             self.word_starts.append(starts)
@@ -233,7 +239,18 @@ class NpcBook:
         return out
 
     def distances(self, word):
-        q = np.frombuffer(word[:WORD_MOST].encode("ascii", "ignore"), np.uint8)
+        query = word[:WORD_MOST].encode("ascii", "ignore")
+        if self.spelling is not None and query:
+            got = native.call("npc_distances", self.spelling, query, self.codes.shape[1])
+            if got is not None:
+                values = np.asarray(got, np.int16)
+                if native.MODE == "check" and not np.array_equal(values, self.python_distances(query)):
+                    raise AssertionError("NPC spelling distances differ from Python")
+                return values
+        return self.python_distances(query)
+
+    def python_distances(self, query):
+        q = np.frombuffer(query, np.uint8)
         codes, lens = self.codes, self.lens
         rows, width = codes.shape
         if not len(q) or not rows:
@@ -297,7 +314,8 @@ class NpcBook:
         scores = {}
         hits = set.intersection(*[self.starting(w) for w in words])
         if len(compact) >= INSIDE_FROM:
-            hits |= {i for i, c in enumerate(self.compacts) if compact in c}
+            candidates = self.inside.get(compact[:INSIDE_FROM], ())
+            hits.update(i for i in candidates if compact in self.compacts[i])
         for i in hits:
             e = self.entries[i]
             scores[i] = (100 if e.key == q else 90 if e.key.startswith(q) else 80 if self.in_order(words, e.words)
@@ -307,7 +325,8 @@ class NpcBook:
             return
         if len(compact) >= CLOSE_FROM:
             pattern, scores, most = re.compile(".*?".join(map(re.escape, compact))), {}, CLOSE_SPREAD * len(compact)
-            for i, c in enumerate(self.compacts):
+            for i in self.initials.get(compact[0], ()):
+                c = self.compacts[i]
                 if i in found:
                     continue
                 spans = [m.end() - at for at in self.word_starts[i] if c[at] == compact[0]

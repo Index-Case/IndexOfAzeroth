@@ -27,7 +27,6 @@ hover:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 0.15)
 
 local runMark = button:CreateTexture(nil, "OVERLAY")
 runMark:SetSize(8, 8)
-runMark:SetPoint("TOPLEFT", 2, -2)
 runMark:SetColorTexture(C.cyan[1], C.cyan[2], C.cyan[3], 1)
 runMark:Hide()
 
@@ -64,6 +63,31 @@ local SWORDS = "Interface\\Icons\\Ability_DualWield"
 ns.meterIcon = MiniIcon("BOTTOMRIGHT", 16, SWORDS,
   function() return ns.Word("game.meter.button.tip") end,
   function() if ns.Meter and ns.Meter.Toggle then ns.Meter.Toggle() end end)
+
+local NOTICE_ART = "Interface\\GossipFrame\\AvailableQuestIcon"
+local noticeKey = MiniIcon("TOPLEFT", 18, NOTICE_ART,
+  function() return ns.Word("game.notices.key.tip") end,
+  function() if ns.Notices then ns.Notices.Toggle() end end)
+noticeKey:HookScript("OnEnter", function()
+  if ns.Notices then ns.Notices.Tip() end
+  GameTooltip:Show()
+end)
+local noticePulse = UI.Pulse(noticeKey, C.gold, 34)
+noticeKey:Hide()
+ns.noticeKey, ns.noticePulse = noticeKey, noticePulse
+
+local RUN_ALONE, RUN_BESIDE = 2, 13
+local function PlaceCorner()
+  runMark:ClearAllPoints()
+  runMark:SetPoint("TOPLEFT", noticeKey:IsShown() and RUN_BESIDE or RUN_ALONE, -2)
+end
+PlaceCorner()
+
+function ns.ShowNoticeKey(shown, pulse)
+  noticeKey:SetShown(shown and true or false)
+  noticePulse:SetShown((shown and pulse) and true or false)
+  PlaceCorner()
+end
 
 local function StripStatus()
   if not ns.db then return "|cff9d9d9d" .. ns.Word("game.button.strip.loading") .. "|r" end

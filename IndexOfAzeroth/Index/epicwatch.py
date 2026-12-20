@@ -406,6 +406,7 @@ class Place:
         self.key, self.char = key, char
         self.looked = None
         self.cut = None
+        self.parked = set()
         self.last = None
         self.advice = None
         self.held = None
@@ -453,6 +454,8 @@ class EpicWatch:
         self.find_route, self.answers, self.unknown = find_route, answers, unknown
         self.cv = threading.Condition()
         self.poked = False
+        self.poked_by = ""
+        self.replanned = None
         self.jobs = []
         self.main = Place()
         self.sides = {}
@@ -496,8 +499,12 @@ class EpicWatch:
         return n, here
 
     def poke(self):
+        import sys
+        caller = sys._getframe(1)
+        who = f"{caller.f_globals.get('__name__', '?')}.{caller.f_code.co_name}"
         with self.cv:
             self.poked = True
+            self.poked_by = who
             self.cv.notify_all()
 
     def ask_mode(self, key, mode, me):
@@ -621,6 +628,9 @@ class EpicWatch:
         landing = self.landing(c, place)
         gear = self.gear_due(c.get("worn"), now, place)
         if forced or key is None or key != place.looked or landing or gear:
+            why = (f"poked by {self.poked_by or '?'}" if forced else "nothing known yet" if key is None
+                   else "what it goes by moved" if key != place.looked else "a jump" if landing else "what you wear")
+            self.replanned = {"why": why, "at": round(now, 1), "place": epic.get("key")}
             wrote = self.keep_current(epic, live, c, now, landing, gear, place)
             place.looked = key
         place.advice = self.with_ways(self.hold(self.assess(c, live, now, place), blind, place), c, place)
@@ -747,7 +757,7 @@ class EpicWatch:
         copy_of = place.joint if place.joint and not owned else None
         group = bool(copy_of or owned)
         cut = stretches.cut_of(epic, done, log, step_done) if self.stretch_end and not group else None
-        place.cut = cut
+        place.cut, place.parked = cut, parked
         quests = shared_order(copy_of, c) if copy_of else \
             self.plan(cut["key"] if cut else epic["key"], here or anchor, parked, kept,
                       **indoors_kw(here_in if here else anchor_in), **({"others": others} if others else {}))
@@ -912,7 +922,8 @@ class EpicWatch:
         steps, cut = fresh["steps"], getattr(place, "cut", None)
         if cut:
             steps = [{**s, "sl": cut["sl"]} for s in steps]
-            meta.update(self.stretched(epic, cut, {"steps": steps, "grinds": fresh.get("grinds")}, where))
+            meta.update(self.stretched(epic, cut, {"steps": steps, "grinds": fresh.get("grinds")}, where,
+                                       getattr(place, "parked", ())))
         before = self.shared.top
         if not self.shared.start_epic(epic["key"], steps, self.find_way(mode), meta, self.find_route and self.find_route(mode),
                                       still):
@@ -926,19 +937,21 @@ class EpicWatch:
         place.last = (rating, reasons)
         return place.last
 
-    def stretched(self, epic, cut, plan, where):
+    def stretched(self, epic, cut, plan, where, parked=()):
         shares, sl, steps = epic.get("shares") or [], cut["sl"], plan["steps"]
         here = tuple(where["from"]) if where.get("from") else tuple(where["anchor"]) if where.get("anchor") else None
         new = self.stretch_end(plan, here)
         old = stretches.state_of((epic.get("stretchEnds") or {}).get(str(sl)))
-        mine = {q for s in shares for q in s["q"]}
+        rest = {q for s in shares[sl:] for q in s["q"]} | {q for s in cut["after"] for q in s.get("ids") or ()} | \
+            set(cut.get("part") or ())
         extra = set(cut.get("extra") or ())
         now = {q for s in steps for q in step_ids(s)} | {q for s in cut["steps"] for q in s.get("ids") or ()} | extra
         ahead = epic.get("ahead")
         coming = {q for s in shares[ahead["part"] - 1:] for q in s["q"]} if ahead else set()
-        named = ({q for s in cut["after"] for q in s.get("ids") or ()} & now) | (coming & extra)
+        named = ({q for s in cut["after"] for q in s.get("ids") or ()} & now) - set(cut.get("part") or ()) | \
+            (coming & extra)
         ends = {k: v for k, v in (epic.get("stretchEnds") or {}).items() if int(k) <= sl}
-        changed = stretches.end_changes(new, old, mine, cut["after"], step_done) + \
+        changed = stretches.end_changes(new, old, rest, cut["after"], step_done) + \
             ([f"a later stretch names {' '.join(str(q) for q in sorted(named))}"] if named else [])
         if not changed:
             return {"after": cut["after"], "reaches": epic.get("reaches"), "ahead": epic.get("ahead"), "shares": shares,
@@ -949,7 +962,8 @@ class EpicWatch:
         more = sl < len(shares) and (end is None or new["level"] < end)
         return {"after": None, "shares": shares, "stretchEnds": {**ends, str(sl): stretches.end_kept(new, shares)},
                 "reaches": {"to": new["level"], "end": end} if more else None,
-                "ahead": {**new, "shares": shares, "part": sl + 1, "grind": stretches.closing(plan)} if more else None}
+                "ahead": {**new, "shares": shares, "part": sl + 1, "grind": stretches.closing(plan),
+                          "parked": sorted(parked or ())} if more else None}
 
     def ways_said(self, c, mode, was):
         game = self.game_plan(c)

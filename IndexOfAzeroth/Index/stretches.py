@@ -8,51 +8,56 @@ import speedplan
 
 def stretch_key(key, level):
     to, back = speedplan.parse(key)
-    if to is None or to <= level + 1:
+    if to is None or to <= level or speedplan.share_of(key) is not None:
         return None
     return speedplan.key_of(level + 1, back)
 
 
-def climb(level, xp, table, cap=None):
-    while (cap is None or level < cap) and table.get(level) and xp >= table[level]:
-        xp -= table[level]
-        level += 1
-    return level, xp
+climb = speedplan.climb
 
 
-def shares(chosen, centres, state, table, cap=None, end=None, near=None, spare=()):
+def shares(walked, chosen, centres, state, table, cap=None, end=None, near=None, spare=()):
     import director_rules
-    left = {}
-    for q, it in chosen.items():
-        left.setdefault(it.zone, []).append(q)
-    far = lambda a, b: math.hypot(a[1] - b[1], a[2] - b[2]) if a and b and a[0] == b[0] else math.inf
-    level, xp, at, out, now = state["level"], state["xp"], state["anchor"], [], []
+    level, xp, out, now = state["level"], state["xp"], [], []
     need = table.get(level) or 0
     close = need - xp <= float(director_rules.PLAN["stretch_close"].value) * need
     first = max(level + (2 if need and close else 1), int(director_rules.PLAN["stretch_least"].value))
-    while left:
-        low = {z: min(chosen[q].level for q in qs) for z, qs in left.items()}
-        ready = [z for z in left if low[z] <= level] or [min(left, key=lambda z: (low[z], str(z)))]
-        z = min(ready, key=lambda z: (far(at, centres.get(z)), str(z)))
-        took = [q for q in left[z] if chosen[q].level <= max(level, low[z])]
-        left[z] = [q for q in left[z] if q not in took]
-        if not left[z]:
-            del left[z]
-        at = centres.get(z) or at
-        level, xp = climb(level, xp + sum(chosen[q].xp for q in took), table, cap)
-        now += took
-        if not out and level >= first and (end is None or level < end) and left:
-            out.append({"to": level, "q": sorted(now)})
-            now = []
-    out.append({"to": end or level, "q": sorted(now)})
+    visits = walked.visits
+    took = {q for v in visits for q in v.ends}
+    nowhere = sorted(q for q in chosen if q not in took)
+    areas, begun, worked, partway = [], set(), set(), set()
+
+    def cut(to):
+        part = {q: "objective" if q in worked else "pickup" for q in begun - set(now) - partway
+                if q in took and (q in worked or q not in state["log"])}
+        out.append({"to": to, "q": sorted(now), "areas": areas, **({"part": sorted(part.items())} if part else {})})
+    for k, v in enumerate(visits):
+        if not out and areas and v.top and v.top.to >= first and (end is None or first < end):
+            cut(first)
+            now, areas = [], []
+        now += [q for q in v.ends if q in chosen]
+        begun |= {q for q in v.took if q in chosen}
+        worked = (worked | set(v.worked)) - set(v.ends)
+        partway = (partway | set(v.partway)) - worked - set(v.ends)
+        areas.append([v.zone, v.at])
+        level = v.level
+        if not out and level >= first and (end is None or level < end) and (k + 1 < len(visits) or nowhere):
+            cut(level)
+            now, areas = [], []
+    short = not out and level < first and (end is None or first < end)
+    if short:
+        cut(first)
+        now, areas = [], []
+    out.append({"to": end or level, "q": sorted(now + nowhere), "areas": areas})
     spare = sorted(q for q in spare if q in state["log"] and q not in chosen)
     out = roomed(out, chosen, centres, state["log"], state["room"], spare)
-    out[-1]["to"] = end or out[-1]["to"]
+    if not (short and len(out) == 1 and not out[0]["q"]):
+        out[-1]["to"] = end or out[-1]["to"]
     return [dict(s, spare=spare) if spare else s for s in near_given(out, chosen, near or {})]
 
 
 def near_given(cut, chosen, near):
-    zones = [{chosen[q].zone for q in s["q"] if q in chosen} for s in cut]
+    zones = [{chosen[q].zone for q in [*s["q"], *part_of(s)] if q in chosen} for s in cut]
     given = [[] for _ in cut]
     for q, it in sorted(near.items()):
         mine = [i for i, z in enumerate(zones) if it.zone in z]
@@ -68,8 +73,8 @@ def roomed(cut, chosen, centres, log, room, spare=()):
     held, out = {q for q in log if q in chosen}, [dict(s, q=list(s["q"])) for s in cut]
     kept = len(log) - len(held) - len(set(spare) & set(log) - held)
     for i, share in enumerate(out):
-        mine = set(share["q"])
-        want = min(len(mine - held), least)
+        mine, part = set(share["q"]), part_of(share)
+        want = min(len(mine - held) + len(set(part) - held), least)
         first = centres.get(chosen[share["q"][0]].zone) if share["q"] else None
         later = sorted((q for s in out[i + 1:] for q in s["q"] if q in held),
                        key=lambda q: (far(first, centres.get(chosen[q].zone)), q))
@@ -79,9 +84,16 @@ def roomed(cut, chosen, centres, log, room, spare=()):
                 if q in s["q"]:
                     s["q"].remove(q)
             mine.add(q)
+            part.pop(q, None)
         share["q"] = sorted(mine)
-        held -= mine
-    return [s for s in out if s["q"]] or out[-1:]
+        if "part" in share:
+            share["part"] = sorted(part.items())
+        held = (held - mine) | set(part)
+    return [s for k, s in enumerate(out) if s["q"] or s.get("part") or (k == 0 and len(out) > 1)] or out[-1:]
+
+
+def part_of(share):
+    return {int(q): k for q, k in (share or {}).get("part") or ()}
 
 
 def closing(epic):
@@ -107,8 +119,10 @@ def cut_of(epic, done, log, step_done):
     end = state_of((epic.get("stretchEnds") or {}).get(str(sl)))
     gone = {plansteps.dropped(s) for s in mine} - {None}
     extra = sorted(set(log) - named - set(end["log"]) - gone) if end else []
-    held = {"to": shares[sl - 1]["to"], "q": sorted(named | set(extra)), "spare": shares[sl - 1].get("spare") or ()}
-    return {"key": share_key(epic["key"], held), "sl": sl, "steps": mine, "extra": extra,
+    part = {q: k for q, k in part_of(shares[sl - 1]).items() if q in named}
+    held = {"to": shares[sl - 1]["to"], "q": sorted((named | set(extra)) - set(part)),
+            "spare": shares[sl - 1].get("spare") or (), "part": sorted(part.items())}
+    return {"key": share_key(epic["key"], held), "sl": sl, "steps": mine, "extra": extra, "part": sorted(part),
             "after": [s for s in steps if (s.get("sl") or 0) > sl], "binds": [b for b in map(bind_of, mine) if b]}
 
 
@@ -116,7 +130,7 @@ def share_key(key, share, level=None):
     end, back = speedplan.parse(key)
     to = max(share["to"], (level or 0) + 1)
     return speedplan.key_of(min(to, end) if end else to, back, share["q"], share.get("near") or (),
-                            share.get("spare") or ())
+                            share.get("spare") or (), share.get("bars"), part_of(share), end)
 
 
 def end_of(key):
@@ -134,9 +148,9 @@ def state_of(kept):
 def end_changes(new, old, quests, later=(), step_done=None):
     if not new or not old:
         return ["no end to go on from" if not old else "no end projected"]
-    log, was, done = dict(new["log"]), dict(old["log"]), set(new["done"])
-    gaps = {"not handed in": (set(old["done"]) & set(quests)) - done, "no longer held": set(was) - set(log) - done,
-            "not complete": {q for q, c in was.items() if c and q in log and not log[q]},
+    log, was, done, theirs = dict(new["log"]), dict(old["log"]), set(new["done"]), set(quests)
+    gaps = {"not handed in": (set(old["done"]) & theirs) - done, "no longer held": (set(was) & theirs) - set(log) - done,
+            "not complete": {q for q, c in was.items() if c and q in theirs and q in log and not log[q]},
             "flight paths unknown": set(old.get("taxi") or ()) - set(new.get("taxi") or ())}
     out = [f"level {new['level']} short of {old['level']}"] if new["level"] < old["level"] else []
     out += [f"{what} {' '.join(str(q) for q in sorted(qs))}" for what, qs in gaps.items() if qs]

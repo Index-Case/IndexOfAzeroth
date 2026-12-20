@@ -430,7 +430,8 @@ function refreshSpeed() {
 function startSpeed(sp = questsUi.speed) {
   const o = sp?.speed;
   if (!o) return;
-  startEpic({ key: o.key, name: word("both.speed.name", { to: o.to }), label: word("page.quests.speed.label", { level: o.to }) });
+  startEpic({ key: o.key, name: word("both.speed.name", { to: o.to }), label: word("page.quests.speed.label", { level: o.to }),
+              replan: true, fresh: true });
 }
 
 function buildQuestMenu() {
@@ -446,7 +447,7 @@ function buildQuestMenu() {
       <button class="ql-epickey" data-log-epic${picked.length ? "" : " disabled"}
         title="${picked.length ? word("page.quests.log-epic.tip") : word("page.quests.log-epic.none")}"><span class="ql-mark" aria-hidden="true">!</span>${word("page.quests.log-epic")}${picked.length ? ` (${picked.length})` : ""}</button>
       ${campKey()}
-      ${classKey()}${helpButton("classquest")}
+      ${classKey()}
       ${speedKey()}
       <button class="ql-epickey" data-view="profs" title="${word("page.quests.profs.tip")}"><img src="/icon/trade_blacksmithing.jpg" alt="">${word("page.quests.profs")}</button>
       ${doneKey()}${savedKey("quests")}</div>

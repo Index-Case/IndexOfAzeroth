@@ -48,7 +48,7 @@ EQUIP = [
     (r"\b(\d+) Block\b", ("blockvalue",), 1),
     (r"\+(\d+) Attack Power in Cat, Bear, and Dire Bear forms only", ("fap",), 1),
     (r"\+(\d+) Feral Attack Power", ("fap",), 1),
-    (r"\+(\d+) Attack Power when fighting [A-Za-z]+", (), 1),
+    (r"\+(\d+) Attack Power (?:against|when fighting) [A-Z][A-Za-z]+(?: [a-z]+)?", (), 1),
     (r"\+(\d+) [Rr]anged Attack Power", ("rap",), 1),
     (r"\+(\d+) Attack Power", ("ap",), 1),
     (r"Restores \+?(\d+) mana per 5 sec", ("mp5",), 1),
@@ -74,7 +74,16 @@ def stats(tooltip, inv):
         st["armor"] = int(m[1])
     m = re.search(r"\(([\d.]+) damage per second\)", t)
     if m:
-        st["wdps" if re.search(r"\bRanged Wand\b", t) else "rdps" if inv in RANGED else "dps"] = float(m[1])
+        wand = re.search(r"\bRanged Wand\b", t)
+        hand = "r" if inv in RANGED else ""
+        st["wdps" if wand else hand + "dps"] = float(m[1])
+        hit = None if wand else re.search(r"(\d+)(?: - (\d+))? (?:[A-Z][a-z]+ )?Damage Speed ([\d.]+)", t)
+        if hit:
+            kind = re.search(r"<!--scstart2:(\d+)-->", tooltip or "")
+            st[hand + "dmg"] = round((int(hit[1]) + int(hit[2] or hit[1])) / 2, 2)
+            if kind:
+                st[f"{hand}dmg{kind[1]}"] = st[hand + "dmg"]
+            st[hand + "swing"] = round(1 / float(hit[3]), 4)
     for pattern, keys, per in EQUIP:
         for m in re.finditer(pattern, t):
             numbers = [float(g) if "." in g else int(g) for g in m.groups()]

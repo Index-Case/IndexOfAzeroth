@@ -14,6 +14,7 @@ import mainstores
 OUT = mainstores.path("icons")
 LACKING = mainstores.path("icons_fallback")
 SIZES = (36, 56, 64)
+NAMING = 2
 SLOTS = {"head": "Head", "neck": "Neck", "shoulder": "Shoulder", "chest": "Chest", "shirt": "Shirt", "tabard": "Tabard",
          "wrists": "Wrists", "hands": "Hands", "waist": "Waist", "legs": "Legs", "feet": "Feet", "finger": "Finger",
          "trinket": "Trinket", "mainhand": "MainHand", "offhand": "SecondaryHand", "ranged": "Ranged", "relic": "Relic",
@@ -28,6 +29,8 @@ def names(build, stored=False):
             out.setdefault(file[:-4].strip(), int(r["ID"]))
         elif folder == "interface\\paperdoll\\" and file in slots:
             out[slots[file]] = int(r["ID"])
+        elif folder == "interface\\minimap\\tracking\\" and file.endswith(".blp"):
+            out.setdefault(f"tracking_{file[:-4].strip()}", int(r["ID"]))
     return out
 
 

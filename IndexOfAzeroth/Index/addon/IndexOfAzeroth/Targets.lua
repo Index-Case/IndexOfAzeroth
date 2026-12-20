@@ -1410,43 +1410,19 @@ local function Wanted()
   local g = ns.GuideInfo() or (ns.PastedGuide and ns.PastedGuide())
   local s = g and g.cur and g.steps[g.cur]
   if not s then return end
-  local function add(questID, names)
-    local open, named = {}, {}
-    for _, o in ipairs(ns.QuestObjectives(questID)) do
-      if type(o) == "table" then
-        local text = Plain(o.text)
-        local left = (Plain(o.numRequired) or 0) - (Plain(o.numFulfilled) or 0)
-        local words = left > 0 and string.format("%d left", left) or "wanted"
-        for _, n in ipairs(names or {}) do
-          if type(text) == "string" and text:find(n, 1, true) then
-            named[n] = true
-            if not Plain(o.finished) and not wanted[n] then wanted[n] = words end
-          end
-        end
-        if not Plain(o.finished) then open[#open + 1] = words end
-      end
-    end
-    if #open == 1 then
-      for _, n in ipairs(names or {}) do
-        if not named[n] then wanted[n] = wanted[n] or open[1] end
-      end
-    end
-  end
-  if s.kind == "O" then
-    local o = ns.StepObjective(s)
-    if o then
+  local function add(step)
+    for n, o in pairs(ns.MobObjectives(step)) do
       local words = ns.ObjectiveLeft(o)
-      if words then
-        for _, n in ipairs(s.mobs or {}) do
-          if not wanted[n] then wanted[n] = words end
-        end
-      end
-    else
-      add(s.ids[1], s.mobs)
+      if words and not wanted[n] then wanted[n] = words end
     end
   end
+  if s.kind == "O" then add(s) end
   if s.kind == "D" then
-    for _, qm in ipairs(s.qmobs or {}) do add(qm.q, qm.m) end
+    for _, qm in ipairs(s.qmobs or {}) do
+      if type(qm) == "table" then
+        add({ ids = { qm.q }, target = qm.t, ic = qm.ic, mobs = qm.m, get = tonumber(qm.g), count = tonumber(qm.n) })
+      end
+    end
     for _, b in ipairs(s.bosses or {}) do if b.q then wanted[b.n] = wanted[b.n] or "quest" end end
   end
 end

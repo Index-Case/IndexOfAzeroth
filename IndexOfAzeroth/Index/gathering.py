@@ -99,12 +99,13 @@ def loop_walk(find, dry=False):
 
 
 def gather_walk(hub, inst, level, faction, layer, types, daredevil=False):
+    from planning import path_find
     avoid = (("gather", level, faction, layer, tuple(types), daredevil),
              hub.world.gather_rows(inst, level, faction, layer, tuple(types), daredevil=daredevil), "gather")
 
     def find(a, b):
         with safest_way(daredevil):
-            return hub.paths.find(inst, a, b, None, None, None, False, avoid, level=level, side=faction or None)
+            return path_find(hub)(inst, a, b, None, None, None, False, avoid, level=level, side=faction or None)
     return loop_walk(find, dry=not daredevil)
 
 

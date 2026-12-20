@@ -270,7 +270,7 @@ function finSourceName(s, side) {
   return s.name || finCause(s.cause, side);
 }
 const finNamed = (s, side) => finSourceName(s, side) !== finCause(s.cause, side);
-const finSourceLabel = (s, side) => (s.kind === "item" && s.id != null ? `<span class="item-named" data-tip="${esc(s.id)}">${esc(finSourceName(s, side))}</span>`
+const finSourceLabel = (s, side) => (s.kind === "item" && s.id != null ? `<span class="item-named" data-tip="${esc(s.id)}">${esc(finSourceName(s, side))}</span>${copyKeyHtml(finSourceName(s, side))}`
   : esc(finSourceName(s, side)));
 const finSourceTip = (s, side) => `${finCount("source.tip", s.n, { name: finSourceName(s, side), cause: finCause(s.cause, side), money: finPlain(s.total) })}${
   s.at.length ? ` ${finW("source.at", { names: s.at.join(", ") })}` : ""}`;

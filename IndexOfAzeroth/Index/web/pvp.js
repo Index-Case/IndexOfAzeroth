@@ -11,8 +11,9 @@ pv.filter = PVP_FILTERS.includes(pv.filter) ? pv.filter : "all";
 pv.by = PVP_GROUPINGS.includes(pv.by) ? pv.by : "class";
 pv.bgs = pv.bgs === true;
 pv.autos = pv.autos !== false;
+pv.closed = { record: pv.closed?.record === true, breakdown: pv.closed?.breakdown === true };
 
-const keepPvp = () => keepIn("cc.pvp", { filter: pv.filter, by: pv.by, bgs: pv.bgs, autos: pv.autos });
+const keepPvp = () => keepIn("cc.pvp", { filter: pv.filter, by: pv.by, bgs: pv.bgs, autos: pv.autos, closed: pv.closed });
 const PV_WORDS = { window: wordsOf("page.pvp.window"), stats: wordsOf("page.pvp.stats"), filters: wordsOf("page.pvp.filters"),
   table: wordsOf("page.pvp.table"), notice: wordsOf("page.pvp.notice"), fight: wordsOf("page.pvp.fight") };
 const pvW = (key, fill) => { const dot = key.indexOf("."); return fillWords(PV_WORDS[key.slice(0, dot)]?.[key.slice(dot + 1)], fill) ?? ""; };
@@ -164,10 +165,15 @@ function pvStatsHtml(rows) {
     pvBreakRow(pvW("stats.zones"), s.zones, (g) => g.key),
     pvBreakRow(pvW("stats.hours"), s.hours, (g) => pvW(`stats.hours.${g.key}`)),
   ].join("");
-  return `<div class="pv-tiles"><div class="pv-tile-group record">${record}</div><div class="pv-tile-group details">${details}</div></div>
-    <div class="pv-notes">${notes}</div>
-    <div class="pv-matchups"><span class="pv-switch">${switches}</span><span class="pv-chips">${chips}</span></div>
-    ${breakdown ? `<div class="pv-break">${breakdown}</div>` : ""}`;
+  const part = (name, html) => {
+    const shut = pv.closed[name];
+    return `<div class="pv-part${shut ? " closed" : ""}"><div class="pv-part-body">${shut ? `<span class="pv-part-label">${esc(pvW(`stats.part.${name}`))}</span>` : html}</div>
+      <button class="key small square pv-part-key" data-part="${name}" aria-expanded="${!shut}" title="${esc(pvW("stats.part.tip"))}">${shut ? "+" : "&minus;"}</button></div>`;
+  };
+  return part("record", `<div class="pv-tiles"><div class="pv-tile-group record">${record}</div><div class="pv-tile-group details">${details}</div></div>
+    <div class="pv-notes">${notes}</div>`)
+    + part("breakdown", `<div class="pv-matchups"><span class="pv-switch">${switches}</span><span class="pv-chips">${chips}</span></div>
+    ${breakdown ? `<div class="pv-break">${breakdown}</div>` : ""}`);
 }
 
 
@@ -240,6 +246,7 @@ $("pvp").addEventListener("click", (e) => {
   if (b.dataset.close) return closePvp();
   if (b.dataset.filter) { pv.filter = b.dataset.filter; keepPvp(); return renderPvp(); }
   if (b.dataset.by) { pv.by = b.dataset.by; keepPvp(); return renderPvp(); }
+  if (b.dataset.part) { pv.closed[b.dataset.part] = !pv.closed[b.dataset.part]; keepPvp(); return renderPvp(); }
   if (b.dataset.bgs) { pv.bgs = b.dataset.bgs === "1"; keepPvp(); return renderPvp(); }
 });
 $("pvp").addEventListener("input", (e) => {

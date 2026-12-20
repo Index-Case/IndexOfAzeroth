@@ -1,12 +1,14 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 import concurrent.futures
 import contextlib
+import gc
 import json
 import multiprocessing
 import os
 import pickle
 import sys
 import tempfile
+import threading
 import time
 import jsontext
 import store
@@ -45,6 +47,133 @@ def count(leave=LEAVE, most=None, builder=False, player=False):
 
 def places(cores=None):
     return max(1, ((cores or os.cpu_count() or 1) - LEAVE) // PROCESSES)
+
+
+SEARCH_ENV = "WCC_SEARCH_THREADS"
+CPU_BAR = 0.85
+MEMORY_BAR = 0.85
+SEARCH_COMMIT = 256 << 20
+SEARCH_MOST = 8
+LOOK_EVERY = 2.0
+
+
+_cores = []
+
+
+def cores():
+    if _cores:
+        return _cores[0]
+    n = os.cpu_count() or 1
+    got = (n, 0, n)
+    if sys.platform == "win32":
+        import ctypes
+        import struct
+        k32 = ctypes.WinDLL("kernel32")
+        size = ctypes.c_uint32(0)
+        k32.GetLogicalProcessorInformationEx(0, None, ctypes.byref(size))
+        buf = ctypes.create_string_buffer(size.value)
+        if size.value and k32.GetLogicalProcessorInformationEx(0, buf, ctypes.byref(size)):
+            raw, at, found = buf.raw, 0, []
+            while at < size.value:
+                rel, length = struct.unpack_from("<II", raw, at)
+                if rel == 0 and length:
+                    groups = struct.unpack_from("<H", raw, at + 30)[0]
+                    logical = sum(bin(struct.unpack_from("<Q", raw, at + 32 + 16 * g)[0]).count("1") for g in range(groups))
+                    found.append((raw[at + 9], logical))
+                at += length or size.value
+            if found:
+                top = max(e for e, _ in found)
+                p = sum(1 for e, _ in found if e == top)
+                got = (p, len(found) - p, sum(k for _, k in found))
+    _cores.append(got)
+    return got
+
+
+_times = {"at": None, "system": None, "mine": None, "others": 0.0}
+
+
+def others_load():
+    if sys.platform != "win32":
+        return 0.0
+    import ctypes
+    now = time.monotonic()
+    if _times["at"] is not None and now - _times["at"] < LOOK_EVERY:
+        return _times["others"]
+    idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
+    if not ctypes.WinDLL("kernel32").GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+        return 0.0
+    system = (kernel.value + user.value - idle.value, kernel.value + user.value)
+    t = os.times()
+    mine = (t.user + t.system) * 1e7
+    if _times["system"] is not None and system[1] > _times["system"][1]:
+        busy = (system[0] - _times["system"][0]) - (mine - _times["mine"])
+        _times["others"] = min(1.0, max(0.0, busy / (system[1] - _times["system"][1])))
+    _times.update(at=now, system=system, mine=mine)
+    return _times["others"]
+
+
+def search_threads():
+    env = os.environ.get(SEARCH_ENV, "").strip()
+    if env.isdigit():
+        return max(1, int(env))
+    p, e, logical = cores()
+    n = min(p + e - LEAVE, SEARCH_MOST)
+    if playing():
+        n = min(n, e + p // 2)
+    n = min(n, int(logical * (CPU_BAR - others_load())))
+    room = commit()
+    if room:
+        free, limit = room
+        n = min(n, int((free - (1 - MEMORY_BAR) * limit) // SEARCH_COMMIT))
+    return max(1, n)
+
+
+LANE_COMMIT = 6 * GB
+LANES_MOST = 4
+
+
+def lanes(alive=0):
+    env = os.environ.get(ENV, "").strip()
+    if env.isdigit():
+        return max(1, min(int(env), LANES_MOST))
+    p, e, logical = cores()
+    n = min(p + e - LEAVE, LANES_MOST)
+    if playing():
+        n = min(n, PROCESSES)
+    n = min(n, int(logical * (CPU_BAR - others_load())))
+    room = commit()
+    if room:
+        free, limit = room
+        n = min(n, alive + int((free - (1 - MEMORY_BAR) * limit) // LANE_COMMIT))
+    return max(1, n)
+
+
+class Gate:
+
+    def __init__(self, rule=search_threads):
+        self.rule, self.cond, self.running, self.most, self.at = rule, threading.Condition(), 0, 1, None
+
+    def limit(self):
+        now = time.monotonic()
+        if self.at is None or now - self.at >= LOOK_EVERY:
+            self.most, self.at = self.rule(), now
+        return self.most
+
+    @contextlib.contextmanager
+    def held(self):
+        with self.cond:
+            while self.running >= self.limit():
+                self.cond.wait(LOOK_EVERY)
+            self.running += 1
+        try:
+            yield
+        finally:
+            with self.cond:
+                self.running -= 1
+                self.cond.notify()
+
+
+SEARCHES = Gate()
 
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -575,6 +704,34 @@ def _mapped_on(held, work, batches, shared, what):
                     log_error(f"a worker process of {what}")
                     told = True
         yield from got if got is not None else (work(shared, item) for item in b)
+
+
+_holding = {"runs": 0, "was": False}
+_holding_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def uncollected():
+    with _holding_lock:
+        _holding["runs"] += 1
+        if _holding["runs"] == 1:
+            _holding["was"] = gc.isenabled()
+            gc.disable()
+    try:
+        yield
+    finally:
+        with _holding_lock:
+            _holding["runs"] -= 1
+            back = not _holding["runs"] and _holding["was"]
+            if back:
+                gc.enable()
+        if back:
+            gc.collect()
+
+
+def freeze_alive():
+    gc.collect(1)
+    gc.freeze()
 
 
 def apart(work, *args, what=None):

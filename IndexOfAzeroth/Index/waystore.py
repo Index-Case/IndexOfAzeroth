@@ -441,5 +441,37 @@ def prune(folder, version):
     return gone
 
 
+def tile_ways(paths):
+    newest = {}
+    for path in paths:
+        try:
+            with open(path, "rb") as f:
+                buf = f.read()
+        except OSError:
+            continue
+        fmt = None
+        for body, _ in frames(buf):
+            if body[0] == WAY and fmt == FORMAT:
+                newest[bytes(body[1:17])] = body
+            elif body[0] == HEAD:
+                fmt = read_varint(body, 1)[0]
+            elif body[0] != STRING or fmt != FORMAT:
+                break
+    for body in newest.values():
+        try:
+            yield unpack_way(read_record(body, _ANY_STRING)[1][1][4])
+        except (KeyError, ValueError, IndexError, UnicodeDecodeError):
+            continue
+
+
+class _AnyString(dict):
+
+    def __missing__(self, key):
+        return None
+
+
+_ANY_STRING = _AnyString()
+
+
 def way_tile(row, col):
     return row // TILE_ROWS, col // TILE_ROWS

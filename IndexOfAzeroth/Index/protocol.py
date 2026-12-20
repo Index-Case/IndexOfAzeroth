@@ -262,6 +262,34 @@ PLAN_ID_MOST = 24
 ASK_AGAIN = 2
 READY = 3
 READY_WHY_MOST = 16
+NOTICES = 57
+NOTICE_KINDS = {1: "trade", 2: "lfm"}
+NOTICE_ROLES = ("tank", "healer", "damage")
+
+
+def parse_notices(data):
+    r = Reader(data)
+    out = []
+    for _ in range(r.take("<B")):
+        kind, flags, n = NOTICE_KINDS.get(r.take("<B")), r.take("<B"), r.take("<H")
+        if not kind:
+            break
+        e = {"kind": kind, "n": n, "alert": bool(flags & 1), "seen": bool(flags & 2), "name": r.str(), "channel": r.str()}
+        if kind == "trade":
+            e.update(item=r.var(), bonus=r.str(), price=r.var(), ah=r.var(), units=r.take("<H"))
+        else:
+            e["dungeon"] = r.str()
+            wants, role = r.take("<B"), r.take("<B")
+            e["wants"] = [x for k, x in enumerate(NOTICE_ROLES) if wants >> k & 1]
+            e["role"] = next((x for k, x in enumerate(NOTICE_ROLES) if role >> k & 1), None)
+            note = r.str()
+            e["note"] = note if flags & 4 else None
+        out.append(e)
+    for e in out:
+        e["ago"] = r.take("<H")
+    return out
+
+
 SAMPLE = 56
 SAMPLE_SIDES = {1: "Alliance", 2: "Horde", 3: "Neutral"}
 
@@ -588,6 +616,8 @@ def parse_frame(data):
         return "groupanswer", parse_group_answer(data[1:])
     if kind == SAMPLE:
         return "sample", parse_sample(data[1:])
+    if kind == NOTICES:
+        return "notices", parse_notices(data[1:])
     if kind in ADDED_FRAMES:
         return added_frame(kind, data)
     raise StripError(f"unknown frame type {kind}")

@@ -407,8 +407,9 @@ class Storm {
     const near = zoomIn * this.shown * strength, far = v.maelstrom ? stormFar(v.ypx) : 0;
     const weather = v.still || !on ? 0 : stormDepth(level) * near;
     if (dark < 0.002 && near < 0.002 && far <= 0 && weather < 0.002) return false;
-    const onMap = ctx, box = v.mask?.box, [bx, by] = box || [0, 0], bw = box ? box[2] - box[0] : 0, bh = box ? box[3] - box[1] : 0;
-    if (v.mask) {
+    const mask = v.mask?.cover === 1 ? null : v.mask;
+    const onMap = ctx, box = mask?.box, [bx, by] = box || [0, 0], bw = box ? box[2] - box[0] : 0, bh = box ? box[3] - box[1] : 0;
+    if (mask) {
       if (!(bw > 0 && bh > 0)) return false;
       if (!this.held || this.held.width !== ctx.canvas.width || this.held.height !== ctx.canvas.height) this.held = this.canvas(ctx.canvas.width, ctx.canvas.height);
       ctx = this.held.getContext("2d");
@@ -471,8 +472,8 @@ class Storm {
       ctx.drawImage(L, ...part, ...part);
     }
     ctx.restore();
-    if (v.mask) {
-      const m = v.mask.canvas, sx = m.width / this.held.width, sy = m.height / this.held.height;
+    if (mask) {
+      const m = mask.canvas, sx = m.width / this.held.width, sy = m.height / this.held.height;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "destination-in";

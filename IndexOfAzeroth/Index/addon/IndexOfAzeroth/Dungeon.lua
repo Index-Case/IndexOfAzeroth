@@ -539,15 +539,29 @@ local INV_TYPE = { INVTYPE_HEAD = 1, INVTYPE_NECK = 2, INVTYPE_SHOULDER = 3, INV
   INVTYPE_2HWEAPON = 17, INVTYPE_ROBE = 20, INVTYPE_WEAPONMAINHAND = 21, INVTYPE_WEAPONOFFHAND = 22,
   INVTYPE_HOLDABLE = 23, INVTYPE_THROWN = 25, INVTYPE_RANGEDRIGHT = 26, INVTYPE_RELIC = 28 }
 
+local function ReadRollLink(rollID, roll)
+  if rolls[rollID] ~= roll then return end
+  if roll.ends <= GetTime() then rolls[rollID] = nil; return end
+  local link = Plain(Call(GetLootRollItemLink, rollID))
+  local item = tonumber(link and link:match("item:(%d+)"))
+  if not item then
+    C_Timer.After(0.25, function() ReadRollLink(rollID, roll) end)
+    return
+  end
+  roll.item, roll.bonuses = item, ns.ItemBonuses(link)
+  ns.rollsDirty = true
+end
+
 function ns.OnRoll(event, rollID, rollTime)
   rollID = Plain(rollID)
   if event == "START_LOOT_ROLL" then
-    local link = rollID and Plain(Call(GetLootRollItemLink, rollID))
-    local item = tonumber(link and link:match("item:(%d+)"))
-    if item then
-      rolls[rollID] = { item = item, bonuses = ns.ItemBonuses(link), ends = GetTime() + (Plain(rollTime) or 60000) / 1000 }
-    end
-  elseif event == "CANCEL_LOOT_ROLL" then
+    if not rollID then return end
+    local roll = { ends = GetTime() + (Plain(rollTime) or 60000) / 1000 }
+    rolls[rollID] = roll
+    ReadRollLink(rollID, roll)
+    return
+  end
+  if event == "CANCEL_LOOT_ROLL" then
     if rollID then rolls[rollID] = nil end
   else
     for id in pairs(rolls) do rolls[id] = nil end
@@ -568,7 +582,11 @@ end
 function ns.EncodeRolls(force)
   local now, open = GetTime(), {}
   for id, r in pairs(rolls) do
-    if r.ends <= now then rolls[id] = nil else open[#open + 1] = r end
+    if r.ends <= now then
+      rolls[id] = nil
+    elseif r.item then
+      open[#open + 1] = r
+    end
   end
   if #open == 0 and not force then return nil end
   table.sort(open, function(a, b) return a.ends < b.ends end)

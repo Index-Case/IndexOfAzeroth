@@ -4,6 +4,7 @@ import multiprocessing
 import os
 import threading
 import time
+import traceback
 
 import carried
 import game
@@ -21,11 +22,51 @@ HOLD_SHARE, DROP_SHARE = 0.85, 0.90
 SUMMARY = "ahead.json"
 DONE = "ahead_done.json"
 FAILURES_KEPT = 10
+FOUND_KEPT, FOUND_POINTS, WATCHED_FOR = 400, 400, 10.0
+FOUND_SENT = 40
 
 
 def on(root=None, env=None):
     env = os.environ if env is None else env
     return game.writes_game(root) or env.get(ENV) == "1"
+
+
+def summary_read(folder=None):
+    import mainstores
+    import store
+    folder = nav.ways_folder() if folder is None else folder
+    return store.load_json(mainstores.standing(os.path.join(folder, SUMMARY)), None) if folder else None
+
+
+class Found:
+
+    def __init__(self, clock=time.monotonic):
+        import collections
+        self.clock, self.lock = clock, threading.Lock()
+        self.ways = collections.deque(maxlen=FOUND_KEPT)
+        self.n, self.until = 0, 0.0
+
+    def add(self, instance, way):
+        if self.clock() >= self.until or not isinstance(way, dict):
+            return
+        points = way.get("points") or ()
+        if len(points) < 2:
+            return
+        every = -(-len(points) // FOUND_POINTS)
+        thin = list(points[::every]) + ([points[-1]] if (len(points) - 1) % every else [])
+        drawn = [[round(p[0]), round(p[1])] for p in thin]
+        with self.lock:
+            self.n += 1
+            self.ways.append({"n": self.n, "i": instance, "way": drawn})
+
+    def since(self, n):
+        with self.lock:
+            self.until = self.clock() + WATCHED_FOR
+            newer = [w for w in self.ways if w["n"] > n]
+            return {"n": self.n, "ways": newer[-FOUND_SENT:]}
+
+
+FOUND = Found()
 
 
 def memory_use(memory=workers.commit):
@@ -84,7 +125,7 @@ class Seen:
 
 
 def found(paths, to_hand, args, kwargs):
-    with nav.to_hand() if to_hand else contextlib.nullcontext():
+    with nav.to_hand(on_disk=to_hand == "disk") if to_hand else contextlib.nullcontext():
         return paths.find(*args, **kwargs)
 
 
@@ -130,6 +171,7 @@ def lane_process(conn):
         except nav.NotBuilt as e:
             answer = ("unbuilt", e.what)
         except Exception as e:
+            e.add_note("Raised in the walks ahead process:\n" + "".join(traceback.format_exception(e)).rstrip())
             answer = ("raised", e)
         try:
             conn.send(answer)
@@ -151,8 +193,9 @@ def start_process(conn, target=lane_process):
 class Lane:
 
     def __init__(self, hub, wanted=lambda: True, hold=lambda: False, start=start_process, sleep=time.sleep,
-                 drop=lambda: False):
+                 drop=lambda: False, pool=None):
         self.hub, self.wanted, self.hold, self.start, self.sleep, self.drop = hub, wanted, hold, start, sleep, drop
+        self.pool = pool
         self.lock = threading.Lock()
         self.off = False
         self.gone = False
@@ -233,6 +276,7 @@ class Lane:
                 log_note("walks ahead: the lane's walk rules differ from the Index's, the asking is called off")
                 raise planning.AheadOff()
             self.kept += got[3] if len(got) > 3 else 0
+            FOUND.add(args[0] if args else kwargs.get("instance"), got[1])
             return got[1]
 
     def asked(self, paths, rules, args, kwargs):
@@ -268,8 +312,10 @@ class Ahead:
         self.folder = folder if folder is not None else nav.ways_folder()
         self.done = {}
         self.kept = self.read_done()
-        self.now = None
-        self.lane = None
+        self.lock = threading.RLock()
+        self.running = {}
+        self.lanes = {}
+        self.roomed = None
         self.queued = None
         self.listed = {}
         self.ordered = {}
@@ -281,7 +327,23 @@ class Ahead:
         got = store.load_json(os.path.join(self.folder, DONE), None) if self.folder else None
         return dict((got or {}).get("askings") or {})
 
-    def idle(self):
+    @property
+    def now(self):
+        with self.lock:
+            return self.running[min(self.running)] if self.running else None
+
+    def alive(self):
+        with self.lock:
+            return sum(1 for lane in self.lanes.values() if lane.process is not None)
+
+    def room(self):
+        now = time.monotonic()
+        with self.lock:
+            if self.roomed is None or now - self.roomed[0] >= workers.LOOK_EVERY:
+                self.roomed = (now, workers.lanes(self.alive()))
+            return self.roomed[1]
+
+    def idle(self, slot=0):
         import planning
         hub = self.hub
         if planning.playing_char(hub) is None:
@@ -289,19 +351,29 @@ class Ahead:
         blind = planning.planned_blind(hub) or planning.objectives_unknown(hub)
         if blind:
             return blind
-        fill, rebuilder = getattr(hub, "navfill", None), getattr(hub, "rebuilder", None)
+        built = self.building()
+        if built:
+            return built
+        if slot >= self.room():
+            return "the machine has no room for another lane now"
+        return self.waited()
+
+    def building(self):
+        fill, rebuilder = getattr(self.hub, "navfill", None), getattr(self.hub, "rebuilder", None)
         if (fill and fill.running()) or (rebuilder and rebuilder.running.locked()):
             return "the navigation or the data is being built"
-        if workers.count(most=1) < 1:
-            return "the machine has no room for a process beside the game"
-        return self.hold(self.machine() or ("someone asked for a plan or a way" if planning.asked_now(hub) else None))
+        return None
+
+    def waited(self):
+        import planning
+        return self.hold(self.machine() or ("someone asked for a plan or a way" if planning.asked_now(self.hub) else None))
+
+    def free_for_trips(self):
+        return self.building() or self.waited()
 
     @staticmethod
     def machine():
-        use = memory_use()
-        if use is not None and use >= HOLD_SHARE:
-            return f"memory: {use:.0%} of the commit limit in use"
-        short = workers.memory_short()
+        short = Ahead.memory()
         if short:
             return short
         runs = workers.holding()
@@ -311,17 +383,25 @@ class Ahead:
                 f" and {len(runs) - 1} more" if len(runs) > 1 else "")
         return None
 
+    @staticmethod
+    def memory():
+        use = memory_use()
+        if use is not None and use >= HOLD_SHARE:
+            return f"memory: {use:.0%} of the commit limit in use"
+        return workers.memory_short()
+
     def hold(self, why):
-        kind = why and ("memory" if why.startswith("memory") else "machine queue" if why.startswith("the machine")
+        kind = why and ("memory" if why.startswith("memory") else "machine queue" if why.startswith("the machine queue")
                         else None)
-        was = self.held[0] if self.held else None
-        if kind != was:
-            if was:
-                self.note(f"walks ahead: going on after the hold for {was}")
-            if kind:
-                self.note(f"walks ahead: holding, {why}")
-            self.held = (kind, why) if kind else None
-            self.summary()
+        with self.lock:
+            was = self.held[0] if self.held else None
+            if kind != was:
+                if was:
+                    self.note(f"walks ahead: going on after the hold for {was}")
+                if kind:
+                    self.note(f"walks ahead: holding, {why}")
+                self.held = (kind, why) if kind else None
+                self.summary()
         return why
 
     def open_epic(self):
@@ -415,16 +495,18 @@ class Ahead:
     def wanted(self, sig):
         return sig == self.done_sig(sig[1], sig[2])
 
-    def run(self, key, level, stamp=None):
+    def run(self, key, level, stamp=None, slot=0):
         import planning
         hub, sig = self.hub, self.done_sig(key, level, stamp)
         epic = self.open_epic() or {}
         mine = epic if epic.get("key") == key else {}
         here = planning.here_now(hub)
         anchor = (here[0], round(float(here[1]), 1), round(float(here[2]), 1)) if here else None
-        lane = self.lane = Lane(hub, wanted=lambda: self.wanted(sig), hold=lambda: self.idle() is not None,
-                                drop=lambda: (memory_use() or 0.0) >= DROP_SHARE)
-        self.now = {"key": key, "level": level, "since": round(time.time())}
+        lane = Lane(hub, wanted=lambda: self.wanted(sig), hold=lambda: self.idle(slot) is not None,
+                    drop=lambda: (memory_use() or 0.0) >= DROP_SHARE, pool=planning.ahead_pool(slot))
+        with self.lock:
+            self.lanes[slot] = lane
+            self.running[slot] = {"key": key, "level": level, "since": round(time.time()), "name": self.label(key)}
         self.summary(sig[-1])
         began = time.monotonic()
         try:
@@ -437,9 +519,10 @@ class Ahead:
             if not lane.off:
                 secs = round(time.monotonic() - began - lane.waited)
                 if ran:
-                    self.kept[self.sig_text(sig)] = {"s": secs, "asked": lane.asks, "kept": lane.kept,
-                                                     "at": round(time.time())}
-                    self.save_done()
+                    with self.lock:
+                        self.kept[self.sig_text(sig)] = {"s": secs, "asked": lane.asks, "kept": lane.kept,
+                                                         "at": round(time.time())}
+                        self.save_done()
                     self.note(f"walks ahead: {key} at level {level} done, {lane.kept} ways kept, "
                               f"{lane.asks - lane.kept} found kept or with no way, {secs} s")
                 else:
@@ -454,14 +537,24 @@ class Ahead:
             self.failed(sig, key, level, f"{type(e).__name__}: {e}{where}")
         finally:
             lane.down(kill=lane.off)
-            self.now = self.lane = None
+            with self.lock:
+                self.lanes.pop(slot, None)
+                self.running.pop(slot, None)
             self.summary(sig[-1])
 
+    def label(self, key):
+        import planning
+        try:
+            return planning.epic_label(self.hub, key)
+        except Exception:
+            return None
+
     def failed(self, sig, key, level, what):
-        self.done[sig] = False
         self.note(f"walks ahead failed: {key} at level {level}: {what}")
-        self.failures = (self.failures + [{"key": key, "level": level, "what": what, "at": round(time.time())}])[
-            -FAILURES_KEPT:]
+        with self.lock:
+            self.done[sig] = False
+            self.failures = (self.failures + [{"key": key, "level": level, "what": what, "at": round(time.time())}])[
+                -FAILURES_KEPT:]
 
     def save_done(self):
         import store
@@ -473,6 +566,10 @@ class Ahead:
         if not self.folder:
             return None
         import store
+        with self.lock:
+            return self.summed(store, stamp)
+
+    def summed(self, store, stamp):
         try:
             stamp = self.stamp() if stamp is None else stamp
             level = self.order()[0]
@@ -489,14 +586,16 @@ class Ahead:
             records = list(self.kept.values())
             secs = [r["s"] for r in records if r.get("s") is not None]
             mean = sum(secs) / len(secs) if secs else None
+            room = self.room()
             out = {"updated": time.strftime("%Y-%m-%d %H:%M:%S"), "on": self.now,
-                   "held": self.held[1] if self.held else None,
+                   "running": [self.running[s] for s in sorted(self.running)], "lanes": room,
+                   "held": self.held[1] if self.held else None, "heldBy": self.held[0] if self.held else None,
                    "askings": {"done": done, "left": left, "failedThisRun": sum(1 for v in self.done.values() if not v)},
                    "rings": {"around": level, "doneFromYours": whole, "of": len(rings)},
                    "ways": {"kept": sum(r.get("kept") or 0 for r in records),
                             "asked": sum(r.get("asked") or 0 for r in records)},
                    "failures": self.failures,
-                   "estimate": {"secondsLeft": round(mean * left) if mean is not None else None,
+                   "estimate": {"secondsLeft": round(mean * left / room) if mean is not None else None,
                                 "secondsAnAsking": round(mean) if mean is not None else None}}
             os.makedirs(self.folder, exist_ok=True)
             store.save_json(os.path.join(self.folder, SUMMARY), out)
@@ -505,27 +604,50 @@ class Ahead:
             self.log("the walks ahead's summary")
             return None
 
-    def look(self):
-        if self.idle():
+    def look(self, slot=0):
+        import profearn
+        if not slot and self.free_for_trips() is None:
+            try:
+                if profearn.trips_ahead(self.hub, lambda: self.free_for_trips() is None):
+                    return True
+            except Exception:
+                self.log("the gathering trips ahead")
+        if self.idle(slot):
             return False
         stamp = self.stamp()
-        for key, level in self.askings():
-            if not self.is_done(self.done_sig(key, level, stamp)):
-                self.run(key, level, stamp)
-                return True
-        return False
+        with self.lock:
+            taken = {(r["key"], r["level"]) for r in self.running.values()}
+            mine = next(((key, level) for key, level in self.askings()
+                         if (key, level) not in taken and not self.is_done(self.done_sig(key, level, stamp))), None)
+            if mine is None:
+                return False
+            self.running[slot] = {"key": mine[0], "level": mine[1], "since": round(time.time())}
+        try:
+            self.run(*mine, stamp, **({"slot": slot} if slot else {}))
+        finally:
+            with self.lock:
+                self.running.pop(slot, None)
+        return True
 
-    def watch(self, sleep=time.sleep):
+    def watching(self, slot, sleep=time.sleep):
         while True:
             sleep(LOOK)
             try:
-                self.look()
+                self.look(slot)
             except Exception:
                 self.log("the walks ahead")
 
+    def watch(self, sleep=time.sleep):
+        import contextvars
+        for slot in range(1, workers.LANES_MOST):
+            threading.Thread(target=contextvars.copy_context().run, args=(self.watching, slot, sleep),
+                             name=f"walks ahead {slot + 1}", daemon=True).start()
+        self.watching(0, sleep)
+
     def stop(self):
-        lane = self.lane
-        if lane is not None:
+        with self.lock:
+            lanes = list(self.lanes.values())
+        for lane in lanes:
             lane.stop()
 
     def snapshot(self):

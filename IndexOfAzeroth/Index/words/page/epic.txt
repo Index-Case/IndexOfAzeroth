@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, epic, running, step, why, verb, n, of, id, npc, chips, names, level, when, note, layer, key, list, m, h, way, pct, text, quest, boss, dungeon, opener, items, item, place
+# placeholders: name, epic, running, step, why, verb, n, of, id, npc, chips, names, level, when, note, layer, key, list, m, h, way, pct, text, quest, boss, dungeon, opener, items, item, place, zone, low, high, quests, grind, to
 
 closed.dismiss = Dismiss
 closed.dismiss.tip = This takes the closed epic's box off the page. It can be brought back from the Dismissed menu.
@@ -52,6 +52,8 @@ game.closed = You closed {name} in game, so the page closed the epic too. Its pl
 ready = The plan for {name} is ready for the addon. Type /reload in game to load the epic's guide
 newer = A new plan is ready. Any /reload loads the new plan
 newer.why = A new plan is ready. {why}. Any /reload loads the new plan
+newer.runs = These steps are the plan the game runs for you. A newer plan is ready on the Index, and the newer plan loads when you type /reload in game
+newer.runs.why = These steps are the plan the game runs for you. A newer plan is ready on the Index. {why}. The newer plan loads when you type /reload in game
 newer.group = follows the group's newer plan
 newer.group.made = plans for the members of your game group who said yes
 
@@ -112,10 +114,18 @@ then = (then {step})
 chains = The next quests in these chains: {names}
 chains.start = Start these quests as an epic
 
-speed.grind.tip = Finds the best camp for the character's level in {place} and a loop round the camp
+speed.ways = To level {to}: about {quests} with quests, about {grind} with grinding alone.
+speed.ways.dull = To level {to}: about {quests} with quests. Grinding alone would take about {grind}, and a speed plan never grinds for more than 20 minutes at a time.
+speed.ways.take = Plan the quests
+speed.ways.take.tip = Makes the plan again with these quests in it.
+speed.grind.tip =Finds the best camp for the character's level in {place} and a loop round the camp
 speed.reached = You reached level {level}, the end of this plan.
 speed.next = The next plan runs to level {level}, where you gain {names}.
 speed.next.plain = The next plan runs to level {level}.
+
+speed.areas = Areas in the order the plan works them
+speed.area = {zone}: mobs level {low} to {high}, and you are level {level} when you get there
+speed.area.plain = {zone}: you are level {level} when you get there
 
 fold.list.tip = Expands or collapses this list
 fold.note.tip = Expands or collapses the rest of this note

@@ -4,10 +4,13 @@ import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 import numpy as np
 
-from layers import (BACK_SHARE, COVER_YARDS, GATHER_NEAR, GATHER_STOPS, SWEEP_DETOUR, SWEEP_LEAVE, Coverage, RangeOr,
+import native
+from layers import (BACK_SHARE, COVER_YARDS, GATHER_MARGIN, GATHER_NEAR, GATHER_SECONDS, GATHER_STOPS,
+                    SWEEP_DETOUR, SWEEP_LEAVE, Coverage, RangeOr,
                     gather_rate, gather_score, gather_share, turn_back, way_cost)
 
 WALK_WORKERS = 4
@@ -154,25 +157,45 @@ def hop_pairs(xy, reach=COVER_YARDS):
 
 
 def peel_ends(line, p, reach):
-    seg = np.hypot(*(line[1:] - line[:-1]).T) if len(line) > 1 else np.zeros(0)
+    return detours(line, np.asarray([p]), reach)[0]
+
+
+def detours(line, spots, reach):
+    if not len(spots):
+        return []
+    a, ab = line[:-1], line[1:] - line[:-1]
+    seg = np.hypot(*ab.T)
     if not len(seg) or seg.sum() <= 0:
         q = (round(float(line[0][0]), 1), round(float(line[0][1]), 1))
-        return q, q, 0.0
-    a, ab = line[:-1], line[1:] - line[:-1]
-    t = np.clip(((p - a) * ab).sum(1) / np.maximum(seg * seg, 1e-9), 0.0, 1.0)
-    foot = a + t[:, None] * ab
-    k = int(np.argmin(((foot - p) ** 2).sum(1)))
+        return [(q, q, 0.0)] * len(spots)
     acc = np.concatenate([[0.0], np.cumsum(seg)])
-    s0, d = acc[k] + t[k] * seg[k], float(np.hypot(*(foot[k] - p)))
-    x = SWEEP_LEAVE * math.sqrt(max(reach * reach - d * d, 0.0))
-    s_in, s_out = max(0.0, s0 - x), min(float(acc[-1]), s0 + x)
+    projections = None
+    if native.available("nearest_segments"):
+        projections = native.call("nearest_segments", line.ravel(), seg, spots.ravel())
+    if projections is None or native.MODE == "check":
+        denom = np.maximum(seg * seg, 1e-9)
+        expected = []
+        for p in spots:
+            t = np.clip(((p - a) * ab).sum(1) / denom, 0.0, 1.0)
+            foot = a + t[:, None] * ab
+            k = int(np.argmin(((foot - p) ** 2).sum(1)))
+            expected.append((acc[k] + t[k] * seg[k], *(foot[k] - p)))
+        if projections is not None and projections != expected:
+            raise AssertionError("Gathering detours differ from Python")
+        projections = expected
 
     def at(s):
         j = min(int(np.searchsorted(acc, s, side="right")) - 1, len(seg) - 1)
         f = (s - acc[j]) / seg[j] if seg[j] > 0 else 0.0
         q = line[j] + f * ab[j]
         return round(float(q[0]), 1), round(float(q[1]), 1)
-    return at(s_in), at(s_out), s_out - s_in
+    ends = []
+    for s0, north, west in projections:
+        d = float(np.hypot(north, west))
+        x = SWEEP_LEAVE * math.sqrt(max(reach * reach - d * d, 0.0))
+        s_in, s_out = max(0.0, s0 - x), min(float(acc[-1]), s0 + x)
+        ends.append((at(s_in), at(s_out), s_out - s_in))
+    return ends
 
 
 def peel_key(q, p, r):
@@ -284,7 +307,8 @@ class Field:
         fights = setup.get("fights")
         sweepable = [f <= 0 for f in fights] if self.sweep and fights and any(fights) else None
         self.cover = Coverage(setup["pts"], setup.get("weights"), fights, self.reach, peel, sweepable)
-        self.value, self.fought = self.cover.value, self.cover.spent
+        self.value = lru_cache(maxsize=4096)(self.cover.value)
+        self.fought = lru_cache(maxsize=4096)(self.cover.spent)
         self.sweeps = {}
         self.peel_walks = {}
         self.peel_version = 0
@@ -323,12 +347,14 @@ class Field:
         on = cover.near(line, COVER_YARDS)
         band = cover.near(line) & ~on
         mask, peels = on, {}
-        pts = np.asarray(line, float)
+        indices = []
         while band:
             low = band & -band
             band ^= low
-            k = low.bit_length() - 1
-            q, r, along = peel_ends(pts, cover.xy[k], self.reach)
+            indices.append(low.bit_length() - 1)
+        ends = detours(np.asarray(line, float), cover.xy[indices], self.reach) if indices else ()
+        for k, (q, r, along) in zip(indices, ends):
+            low = 1 << k
             p = (round(float(cover.xy[k][0]), 1), round(float(cover.xy[k][1]), 1))
             straight = math.hypot(p[0] - q[0], p[1] - q[1]) + math.hypot(p[0] - r[0], p[1] - r[1])
             walked = self.peel_walks.get(peel_key(q, p, r))
@@ -571,17 +597,32 @@ class Field:
             st = self.state(t)
             if st is None:
                 return t
-            best, move = st["now"], None
             for kind in ("near", "turn"):
-                for mv in self.moves(st, kind):
-                    got = self.valued(st, *mv)
-                    if got is not None and gains(*got, best):
-                        best, move = got, mv
+                move = self.best_move(st, self.moves(st, kind))
                 if move is not None:
                     break
             if move is None:
                 return t
             t = self.moved(t, *move)
+
+    def best_move(self, st, moves):
+        if not moves:
+            return None
+        best, choice = st["now"], None
+        result = None
+        if native.available("loop_move"):
+            settings = (self.speed, self.respawn * GATHER_MARGIN, self.cover.total, GATHER_SECONDS, TIE, SHORTER)
+            terms = [self.move_terms(st, *mv) for mv in moves]
+            result = native.call("loop_move", terms, best, settings)
+            if result is not None and native.MODE != "check":
+                return moves[result[0]] if result[0] is not None else None
+        for i, mv in enumerate(moves):
+            got = self.valued(st, *mv)
+            if got is not None and gains(*got, best):
+                best, choice = got, i
+        if result is not None and result != (choice, best):
+            raise AssertionError((result, (choice, best)))
+        return moves[choice] if choice is not None else None
 
     def state(self, t):
         D, steps, turn, value, fought, m = self.D, self.steps, self.turn, self.value, self.fought, len(t)
@@ -624,7 +665,11 @@ class Field:
         return out
 
     def valued(self, st, kind, k, v):
-        D, steps, turn, value, fought, rate = self.D, self.steps, self.turn, self.value, self.fought, self.rate
+        terms = self.move_terms(st, kind, k, v)
+        return (self.rate(*terms), terms[1]) if terms is not None else None
+
+    def move_terms(self, st, kind, k, v):
+        D, steps, turn, value, fought = self.D, self.steps, self.turn, self.value, self.fought
         t, m, nxt, hop_len, Y = st["t"], st["m"], st["nxt"], st["hop_len"], st["Y"]
         inner, J, TB = st["inner"], st["J"], st["TB"]
         if kind == "in":
@@ -639,14 +684,14 @@ class Field:
                 back = (TB - inner[k] + steps(a, v)[2] + steps(v, b)[2] - J[k] - J[(k + 1) % m]
                         + turn(p, a, v) + turn(a, v, b) + turn(v, b, q))
             new = (self.cm(a, v) | self.cm(v, b)) & ~st["ex1"][k]
-            return rate(st["v1"][k] + value(new), y, BACK_SHARE * back, st["f1"][k] + fought(new)), y
+            return st["v1"][k] + value(new), y, BACK_SHARE * back, st["f1"][k] + fought(new)
         if kind == "swap" and m == 2:
             o = t[1 - k]
             y = D[o, v] + D[v, o]
             if y == math.inf:
                 return None
             mask = self.cm(o, v) | self.cm(v, o)
-            return rate(value(mask), y, BACK_SHARE * self.turns([o, v]), fought(mask)), y
+            return value(mask), y, BACK_SHARE * self.turns([o, v]), fought(mask)
         if kind in ("out", "swap"):
             a, b, p, q = t[k - 1], nxt[k], t[k - 2], t[(k + 2) % m]
             cut = TB - inner[k - 1] - inner[k] - J[k - 1] - J[k] - J[(k + 1) % m]
@@ -662,11 +707,11 @@ class Field:
                 back = cut + steps(a, v)[2] + steps(v, b)[2] + turn(p, a, v) + turn(a, v, b) + turn(v, b, q)
                 mask = self.cm(a, v) | self.cm(v, b)
             new = mask & ~st["ex2"][k]
-            return rate(st["v2"][k] + value(new), y, BACK_SHARE * back, st["f2"][k] + fought(new)), y
-        return self.turned(st, k, v)
+            return st["v2"][k] + value(new), y, BACK_SHARE * back, st["f2"][k] + fought(new)
+        return self.turn_terms(st, k, v)
 
-    def turned(self, st, i, j):
-        D, steps, turn, value, fought, rate = self.D, self.steps, self.turn, self.value, self.fought, self.rate
+    def turn_terms(self, st, i, j):
+        D, steps, turn, value, fought = self.D, self.steps, self.turn, self.value, self.fought
         t, m = st["t"], st["m"]
         if "span" not in st:
             back_ok = [D[t[(k + 1) % m], t[k]] < math.inf for k in range(m)]
@@ -697,7 +742,7 @@ class Field:
         new = (steps(a, c)[2] + span("rin", i + 1, j - 1) + steps(b, e)[2] + turn(t[i - 1], a, c) + turn(a, c, t[j - 1])
                + span("rJ", i + 2, j - 1) + turn(t[i + 2], b, e) + turn(b, e, t[(j + 2) % m]))
         mask = st["ro"].of(j + 1, m - (j - i + 1)) | st["back"].of(i + 1, j - i - 1) | self.cm(a, c) | self.cm(b, e)
-        return rate(value(mask), y, BACK_SHARE * (st["TB"] - gone + new), fought(mask)), y
+        return value(mask), y, BACK_SHARE * (st["TB"] - gone + new), fought(mask)
 
     @staticmethod
     def moved(t, kind, k, v):

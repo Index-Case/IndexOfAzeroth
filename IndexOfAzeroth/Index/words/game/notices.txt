@@ -1,0 +1,36 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: item, price, ah, total, n, seller, channel, age, dungeon, roles, role, spec
+
+key.tip = Notices
+key.click = Click to open the list of what the add-on spotted in chat.
+key.new = {n} new since you last looked.
+key.new.one = 1 new since you last looked.
+
+title = Notices
+lfm = Looking for more
+trades = Trades
+empty = Nothing in this section right now.
+close = Close
+
+trade.each = {price} each, and the auction house price is {ah}.
+trade.lot = {n} for {total}, which is {price} each. The auction house price is {ah}.
+trade.from = {seller} in {channel}, last said {age} ago
+
+lfm.wants = They want a {roles}.
+lfm.note = They want a {role}, and you are in {spec}.
+lfm.from = {seller} in {channel}, last said {age} ago
+role.tank = tank
+role.healer = healer
+role.damage = damage dealer
+roles.or = {roles} or {role}
+
+age.seconds = {n} s
+age.minutes = {n} min
+
+whisper = Whisper
+whisper.tip = Click to whisper {seller}:
+whisper.trade = Hi, I would like to buy your {item}.
+whisper.lfm = Hi, I can come to {dungeon} as a {role}.
+whisper.sent = You whispered {seller}.
+whisper.held = The game is holding chat right now, so nothing was sent.
+whisper.failed = The game did not send the whisper.

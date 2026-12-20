@@ -208,6 +208,8 @@ def _hotfix_print(build, table_hash, installed=True):
 
 KEY_TABLES = {"TactKey": "Key", "TactKeyLookup": "TACTID"}
 _held = {}
+_keys_lock = threading.Lock()
+KEYS = "client-keys.json"
 
 
 def key_name(name):
@@ -227,13 +229,27 @@ def keys(build):
             defined = None
         made_of.append((db2_file(table), defined[1] if defined else None))
     memo = tuple(made_of)
-    if memo not in _held:
-        held = {} if any(None in part for part in made_of[2:]) else _read_keys(build, cache)
-        if held is None:
-            return None
-        _held.clear()
-        _held[memo] = held
-    return _held[memo]
+    got = _held.get(memo)
+    if got is not None:
+        return got
+    with _keys_lock:
+        got = _held.get(memo)
+        if got is None:
+            path = os.path.join(KEPT, KEYS)
+            print_of = json.dumps(made_of)
+            kept = store.load_json(path, {})
+            if any(None in part for part in made_of[2:]):
+                got = {}
+            elif kept.get("of") == print_of:
+                got = {int(name, 16): bytes.fromhex(key) for name, key in kept["keys"].items()}
+            else:
+                got = _read_keys(build, cache)
+                if got is None:
+                    return None
+                store.save_json(path, {"of": print_of, "keys": {f"{n:x}": k.hex() for n, k in got.items()}})
+            _held.clear()
+            _held[memo] = got
+    return got
 
 
 def _read_keys(build, cache):

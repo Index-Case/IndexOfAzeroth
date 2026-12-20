@@ -1055,6 +1055,183 @@
     }
    ],
    "why": "Spiritual Guidance gives a Holy priest spell healing equal to 5% of Spirit a rank, 25% at its fifth rank. Pawn's Forever Spirit is 1.0 for Discipline and Holy alike, where its Classic Spirit stood 0.25 over Discipline's for the talent, so Pawn's Forever figure holds none of it: each rank adds 5% of the healing weight of 0.7, 0.035, for 1.175 at its fifth. The talent's spell damage share counts nothing here, since a Holy priest's weights hold no spell damage."
+  },
+  {
+   "class": 4,
+   "specs": [
+    "Subtlety"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Hemorrhage",
+    "hits": 0.36,
+    "ref": 1.7,
+    "kinds": [
+     15
+    ],
+    "else": 0.69
+   },
+   "why": "Hemorrhage is a normalised strike for 210% weapon damage with a dagger, 145% with any other weapon, and Ambush and Backstab need a dagger. A slower weapon at the same damage per second hits harder, so each Hemorrhage hits harder. At 35 energy with 60% of a rogue's 10 energy a second on builders, Hemorrhage adds 0.36 weapon hits a second."
+  },
+  {
+   "class": 4,
+   "specs": [
+    "Combat"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Sinister Strike",
+    "hits": 0.133,
+    "ref": 2.4
+   },
+   "why": "Sinister Strike is a normalised strike for the weapon's damage. At 45 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.133 weapon hits a second, so a slower main hand hits harder with it."
+  },
+  {
+   "class": 4,
+   "specs": [
+    "Assassination"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Mutilate",
+    "hits": 0.1,
+    "ref": 1.7
+   },
+   "why": "Mutilate strikes with both weapons for 100% weapon damage each, normalised. At 60 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.1 weapon hits a second with each hand."
+  },
+  {
+   "class": 4,
+   "specs": [
+    "Assassination"
+   ],
+   "trait": {
+    "hand": "off",
+    "ability": "Mutilate",
+    "hits": 0.1,
+    "ref": 1.7,
+    "kinds": [
+     15
+    ],
+    "else": 0
+   },
+   "why": "Mutilate's second strike is with the off-hand weapon and needs a dagger: an off-hand weapon of another kind adds nothing to it."
+  },
+  {
+   "class": 4,
+   "specs": "*",
+   "set": "60",
+   "trait": {
+    "hand": "off",
+    "ability": "Instant Poison",
+    "procs": 21.2
+   },
+   "why": "Instant Poison has a 20% chance on each strike, with no procs a minute, to deal its damage whatever the weapon. A faster off hand strikes more often and poisons more often. At level 60, rank 6 deals 106: 21.2 damage a strike."
+  },
+  {
+   "class": 4,
+   "specs": "*",
+   "set": "leveling",
+   "trait": {
+    "hand": "off",
+    "ability": "Instant Poison",
+    "procs": 5.6
+   },
+   "why": "Below level 60 Instant Poison is counted at rank 2, 28 damage: 5.6 damage a strike."
+  },
+  {
+   "class": 1,
+   "specs": [
+    "Arms"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Mortal Strike",
+    "hits": 0.167,
+    "ref": 3.3
+   },
+   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it."
+  },
+  {
+   "class": 1,
+   "specs": [
+    "Fury"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Raging Blow",
+    "hits": 0.144,
+    "ref": 2.4
+   },
+   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second."
+  },
+  {
+   "class": 2,
+   "specs": [
+    "Retribution"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Divine Storm",
+    "hits": 0.11,
+    "ref": 3.3
+   },
+   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second."
+  },
+  {
+   "class": 7,
+   "specs": [
+    "Enhancement"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Stormstrike",
+    "hits": 0.125,
+    "ref": 2.4
+   },
+   "why": "Stormstrike is a normalised strike for 100% weapon damage every 8 seconds: 0.125 weapon hits a second."
+  },
+  {
+   "class": 3,
+   "specs": "*",
+   "trait": {
+    "hand": "ranged",
+    "ability": "Aimed Shot",
+    "hits": 0.167,
+    "ref": 2.8,
+    "kinds": [
+     2,
+     3,
+     18
+    ],
+    "else": 0
+   },
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them."
+  },
+  {
+   "class": 3,
+   "specs": [
+    "Survival"
+   ],
+   "trait": {
+    "hand": "main",
+    "ability": "Carve",
+    "hits": 0.142,
+    "ref": 2.4
+   },
+   "why": "Carve strikes with both melee weapons for 65% weapon damage every 6 seconds and Flanking Strike for 100% every 30: 0.142 weapon hits a second with the main hand."
+  },
+  {
+   "class": 3,
+   "specs": [
+    "Survival"
+   ],
+   "trait": {
+    "hand": "off",
+    "ability": "Carve",
+    "hits": 0.108,
+    "ref": 2.4
+   },
+   "why": "Carve strikes with the off-hand weapon too: 0.108 weapon hits a second."
   }
  ]
 }

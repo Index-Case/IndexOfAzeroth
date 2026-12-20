@@ -16,22 +16,24 @@ NODE_WALK_MOST = APART
 LEAST = 4
 
 
-def farm_seconds(per_hour, trip, need=None):
+def farm_seconds(per_hour, trip, need=None, stay=FARM_SECONDS):
     if per_hour <= 0:
         return math.inf
-    return max(0.0, trip) + (FARM_SECONDS if need is None else need * 3600.0 / per_hour)
+    return max(0.0, trip) + (stay if need is None else need * 3600.0 / per_hour)
 
 
-def farm_score(per_hour, trip, need=None):
-    seconds = farm_seconds(per_hour, trip, need)
-    return 0.0 if seconds == math.inf else (per_hour if need is None else need) * 3600.0 / max(seconds, 1e-9)
+def farm_score(per_hour, trip, need=None, stay=FARM_SECONDS):
+    seconds = farm_seconds(per_hour, trip, need, stay)
+    got = per_hour * stay / 3600.0 if need is None else need
+    return 0.0 if seconds == math.inf else got * 3600.0 / max(seconds, 1e-9)
 
 
-def ranked(camps, here, need=None, travel=None):
-    cheap = sorted(((farm_score(c[0], trip_seconds(here, *c[1:4]), need), trip_seconds(here, *c[1:4]), c) for c in camps),
+def ranked(camps, here, need=None, travel=None, stay=FARM_SECONDS, trip_most=None):
+    near = lambda trip: trip_most is None or trip <= trip_most
+    cheap = sorted(((farm_score(c[0], trip_seconds(here, *c[1:4]), need, stay), trip_seconds(here, *c[1:4]), c) for c in camps),
                    key=lambda r: -r[0])
     if travel is None or not here:
-        return cheap
+        return [r for r in cheap if near(r[1])]
     out = []
     for k, (guess, line, c) in enumerate(cheap):
         if k >= TRIPS_ASKED or sum(1 for r in out if r[0] >= guess) >= SPOTS_MOST:
@@ -40,8 +42,8 @@ def ranked(camps, here, need=None, travel=None):
             trip = travel(here, tuple(c[1:4]))
         except Exception:
             trip = line
-        if trip is not None:
-            out.append((farm_score(c[0], trip, need), trip, c))
+        if trip is not None and near(trip):
+            out.append((farm_score(c[0], trip, need, stay), trip, c))
     return sorted(out, key=lambda r: -r[0])
 
 
@@ -173,14 +175,19 @@ class Farm:
 
     def spots(self, item, level, faction, here=None, skills=None, kill=True, layers=None, need=None, travel=None, names=(),
               places=None):
+        return self.picked(item, self.camps(item, level, faction, skills, kill, layers, names, places), level, faction,
+                           here, need, travel)
+
+    def camps(self, item, level, faction, skills=None, kill=True, layers=None, names=(), places=None):
         skills = skills or {}
         camps = (self.kill_camps(item, level, faction, skills.get("skinning") or 0) if kill else []) \
             + (self.gather_camps(item, level, faction, skills, layers, names) if layers is None or layers else [])
-        if places is not None:
-            camps = [c for c in camps if places(c[3], c[2])]
+        return [(per_hour, inst, cn, cw, kind, block) for per_hour, kind, block, inst, cn, cw in camps
+                if places is None or places(inst, block)]
+
+    def picked(self, item, camps, level, faction, here=None, need=None, travel=None, stay=FARM_SECONDS, trip_most=None):
         picked = []
-        for score, trip, (per_hour, inst, cn, cw, kind, block) in ranked(
-                [(per_hour, inst, cn, cw, kind, block) for per_hour, kind, block, inst, cn, cw in camps], here, need, travel):
+        for score, trip, (per_hour, inst, cn, cw, kind, block) in ranked(camps, here, need, travel, stay, trip_most):
             if len(picked) >= SPOTS_MOST:
                 break
             if score > 0 and apart(picked, inst, cn, cw):
@@ -192,6 +199,35 @@ class Farm:
 
     def cheaper(self, price, per_hour, level, faction, here):
         return bool(price and per_hour and self.gold_hour(level, faction, here) > price * per_hour)
+
+    def camp_gives(self, kind, block, skill=0):
+        if kind in NODE_LAYERS:
+            got = self.node_gives()
+            each = [got.get(p[3]) or {} for p in block]
+        else:
+            got = self.skins()
+            each = [(got.get(str(p[10])) or {}) if layers.skinned(True, p[5], skill) else {} for p in block]
+        out = {}
+        for gives, kills in zip(each, layers.camp_kills(block)):
+            for item, n in gives.items():
+                out[item] = out.get(item, 0.0) + n * kills
+        return out
+
+    def node_gives(self):
+        got = getattr(self, "_node_gives", None)
+        if got is None:
+            got = {}
+            for item, names in self.gathered.items():
+                for name, n in names.items():
+                    got.setdefault(name, {})[item] = n
+            self._node_gives = got
+        return got
+
+    def skins(self):
+        got = getattr(self, "_skins", None)
+        if got is None or got[0] is not self.world.drops:
+            got = self._skins = (self.world.drops, {str(k): v for k, v in layers.skin_loot(self.world.drops).items()})
+        return got[1]
 
     @staticmethod
     def spot(kind, block, inst, cn, cw, per_hour, score, trip):

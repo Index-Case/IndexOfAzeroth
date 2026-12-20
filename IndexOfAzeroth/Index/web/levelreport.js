@@ -207,7 +207,7 @@ function unlockLines(r, skills = "") {
     if (app.maps?.[z.map]) out.push(`<li>${word("page.level-report.at-level", { name: zoneLink(app.maps[z.map].name, z.map) })}</li>`);
   }
   for (const g of u.gear || []) {
-    const item = `<button class="lr-link" data-lr="gear" data-tip="${esc(g.id)}">${esc(g.name || word("page.level-report.gear.item", { id: g.id }))}</button>`;
+    const item = `<button class="lr-link" data-lr="gear" data-tip="${esc(g.id)}">${esc(g.name || word("page.level-report.gear.item", { id: g.id }))}</button>${copyKeyHtml(g.name)}`;
     out.push(`<li>${word("page.level-report.gear", { item })}</li>`);
   }
   out.push(...questLines(u.quests || []));

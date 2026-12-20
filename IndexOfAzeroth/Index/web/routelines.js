@@ -221,8 +221,55 @@ function maelstromOn(map) {
   return { x: (w[2] + e[0]) / 2, y: (Math.max(w[1], e[1]) + Math.min(w[3], e[3])) / 2, r: sea * MAELSTROM_SHARE };
 }
 
+function crossingCurve(points, a, b) {
+  if (!points?.length) return [a, b];
+  const [x, y] = points[0], dx = points.at(-1)[0] - x, dy = points.at(-1)[1] - y;
+  const d = dx * dx + dy * dy, w = b[0] - a[0], h = b[1] - a[1];
+  if (!d) return [a, b];
+  let path = points.map(([u, v]) => {
+    const along = ((u - x) * dx + (v - y) * dy) / d, across = ((v - y) * dx - (u - x) * dy) / d;
+    return [a[0] + along * w - across * h, a[1] + along * h + across * w];
+  });
+  for (let pass = 0; pass < 2; pass++) {
+    const smooth = [a];
+    for (let i = 1; i < path.length; i++) {
+      const p = path[i - 1], q = path[i];
+      for (const t of [0.25, 0.75]) smooth.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+    }
+    smooth.push(b);
+    path = smooth;
+  }
+  return path;
+}
+
+function crossingTrack(track) {
+  const yards = [0];
+  let split = -1;
+  for (let i = 1; i < track.length; i++) {
+    const [inst, n, w] = track[i], [prev, x, y] = track[i - 1];
+    if (inst !== prev) split = i;
+    yards.push(yards[i - 1] + (inst === prev ? Math.hypot(n - x, w - y) : 0));
+  }
+  return { track, yards, split, total: yards.at(-1) };
+}
+
+function crossingPosition({ track, yards, split }, p) {
+  let best = null;
+  for (let i = 1; i < track.length; i++) {
+    const [inst, n, w] = track[i - 1], [next, x, y] = track[i];
+    if (p.inst !== inst || inst !== next) continue;
+    const dx = x - n, dy = y - w, len = yards[i] - yards[i - 1];
+    if (!len) continue;
+    const t = Math.max(0, Math.min(1, ((p.n - n) * dx + (p.w - w) * dy) / (len * len)));
+    const off = Math.hypot(p.n - n - t * dx, p.w - w - t * dy);
+    if (!best || off < best.off) best = { off, at: yards[i - 1] + t * len, across: split >= 0 && i > split,
+      side: ((p.n - n) * dy - (p.w - w) * dx) / len };
+  }
+  return best;
+}
+
 if (typeof module === "object") {
   module.exports = { ROUTE_BOW, ROUTE_STEPS, SETTLE_BAND, SETTLE_LIFT, bowed, curve, closestOnCurve, steered, lengths, pointAt,
                      stretch, seenRun, along, settled, level, placeLevel, insideSpot, edgePlace, between, routeMarks, edgeMarks,
-                     piecesOutside, offLine, maelstromOn };
+                     piecesOutside, offLine, maelstromOn, crossingCurve, crossingTrack, crossingPosition };
 }

@@ -1,0 +1,21 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: done, left, kept, epic, level
+
+heading = Routes and ways
+about = While you play, the Index works out the ways your next plans would ask for, so those plans come quickly. Each job is the ways of one epic at one level.
+done = Jobs done
+left = Jobs left
+kept = Ways kept
+now = Working on
+now.value = {epic}, for a character at level {level}
+now.none = No job is being worked on right now.
+now.finished = Every job is done.
+held = Held by
+held.memory = Your computer is short of memory. The Index goes on once memory is free again.
+held.queue = A heavy job on your computer runs first. The Index goes on once that job is done.
+none = The Index hasn't worked out any ways ahead yet.
+box.now = Currently calculating
+box.now.text = Draws on the map each way the Index works out ahead, as the Index finds it.
+box.all = All calculated ways
+box.all.text = Draws every way the Index has kept in the area in view, as thin lines.
+all.zoom = Zoom in to see the calculated ways. The map draws them for a small area at a time.

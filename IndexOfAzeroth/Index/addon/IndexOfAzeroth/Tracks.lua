@@ -131,6 +131,39 @@ function ns.ObjectiveLeft(o)
   return left > 0 and string.format("%d left", left) or "wanted"
 end
 
+local MOB_GIVES = { kill = true, loot = true }
+function ns.MobGives(step)
+  return type(step) == "table" and MOB_GIVES[step.ic] == true
+end
+local function GetObjective(step)
+  local need = step.count or 1
+  local have = Plain(Call(C_Item and C_Item.GetItemCount or GetItemCount, step.get)) or 0
+  local done = ns.GetStepHas(step) and true or false
+  return { numRequired = need, numFulfilled = done and need or math.max(math.min(have, need - 1), 0), finished = done }
+end
+function ns.KillOf(o)
+  local text = type(o) == "table" and Plain(o.text)
+  if type(text) ~= "string" then return nil end
+  local name = text:match("^(.-) slain: %d+/%d+$") or text:match("^%d+/%d+ (.-) slain$")
+    or (Plain(o.type) == "monster" and text:match("^(.-): %d+/%d+$"))
+  return name ~= "" and name or nil
+end
+function ns.MobObjectives(step)
+  local out = {}
+  if type(step) ~= "table" then return out end
+  local asked = ns.MobGives(step) and (ns.StepObjective(step) or (step.get and GetObjective(step))) or nil
+  local id = type(step.ids) == "table" and step.ids[1]
+  for _, n in ipairs(type(step.mobs) == "table" and step.mobs or {}) do
+    if type(n) == "string" then
+      out[n] = asked
+      for _, o in ipairs(not asked and id and ns.QuestObjectives(id) or {}) do
+        if not out[n] and ns.KillOf(o) == n then out[n] = o end
+      end
+    end
+  end
+  return out
+end
+
 local mobColour = { places = {}, left = {} }
 function mobColour.Of(place)
   local hex = ns.Rules.badges.mobs[place]
@@ -196,7 +229,8 @@ function ns.EpicStepDone(step)
     if o and Plain(o.finished) then return true end
   end
   for _, id in ipairs(step.ids or {}) do
-    local done = Turned(id) or (step.kind == "P" and InLog(id)) or ((step.kind == "O" or step.kind == "D") and Complete(id))
+    local done = Turned(id) or (step.kind == "P" and InLog(id) and not Failed(id))
+      or ((step.kind == "O" or step.kind == "D") and Complete(id))
     if not done then return false end
   end
   return true
@@ -1712,7 +1746,9 @@ local function BaseState(s, g)
     return G.DONE
   end
   local id = ids[1]
+  local failed = id ~= nil and Failed(id)
   if s.kind == "P" then
+    if failed then return G.TODO, ns.Word("both.step-why.failed") end
     if Saved().notOffered[id] then
       return G.BLOCKED, ns.Word("both.step-why.not-offered", { npc = s.npc }) or ns.Word("both.step-why.not-offered.giver")
     end
@@ -1722,7 +1758,12 @@ local function BaseState(s, g)
     if short then return G.WAIT, short end
     return G.TODO
   end
-  if Failed(id) then return G.BLOCKED, ns.Word("both.step-why.failed") end
+  if failed then
+    for _, t in ipairs(steps) do
+      if t.kind == "P" and t.ids[1] == id then return G.WAIT, ns.Word("both.step-why.failed") end
+    end
+    return G.BLOCKED, ns.Word("both.step-why.failed")
+  end
   if not InLog(id) then return G.WAIT, ns.Word("both.step-why.pickup") end
   local short = Needs(s)
   if short then return G.WAIT, short end
@@ -1866,6 +1907,7 @@ local function GuideStep(e, i)
               lv = type(e.lv) == "table" and e.lv or nil,
               things = type(e.things) == "string" and e.things or nil,
               qmobs = e.qmobs, face = e.face, map = e.map, ground = e.ground, limit = e.limit,
+              ac = (e.ac or e.limit) and true or nil,
               given = type(e.wi) == "table" and e.wi or nil,
               carry = type(e.cy) == "table" and e.cy or nil,
               careful = type(e.careful) == "string" and e.careful or nil,
@@ -2211,7 +2253,7 @@ function handin.Extra(e)
 end
 function handin.Takes(t, st, base)
   if t.kind == "T" then return st == G.TODO or (st == G.PARKED and base == G.TODO) end
-  if t.kind ~= "P" or t.limit or not Expected(t) then return false end
+  if t.kind ~= "P" or t.ac or not Expected(t) then return false end
   if st == G.TODO then return true end
   return st == G.WAIT and t.req ~= nil and not WaitsOn(t) and (Plain(UnitLevel("player")) or 0) >= t.req
 end
@@ -2430,9 +2472,9 @@ function ns.GuidesTake()
     for i, s in ipairs(g.steps) do
       local st = g.state[i]
       if st ~= G.BLOCKED and st ~= G.DONE then
-        if s.kind == "P" and (st ~= G.PARKED or i == g.cur) and (not s.limit or i == g.cur) then
+        if s.kind == "P" and (st ~= G.PARKED or i == g.cur) and (not s.ac or i == g.cur) then
           for _, id in ipairs(s.ids) do take[#take + 1] = id end
-        elseif s.kind == "P" and s.limit then
+        elseif s.kind == "P" and s.ac then
           for _, id in ipairs(s.ids) do hold[#hold + 1] = id end
         end
         if s.kind == "T" then for _, id in ipairs(s.ids) do give[#give + 1] = id end end

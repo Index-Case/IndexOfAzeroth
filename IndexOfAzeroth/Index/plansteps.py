@@ -12,6 +12,7 @@ OBJECTIVE_ICONS = ("kill", "loot", "grab", "use", "talk", "heal", "event", "expl
 OBJECTIVE_KINDS = {"kill": "kill", "loot": "loot", "use": "use", "interact": "use", "talk": "talk", "event": "event",
                    "pickpocket": "pickpocket",
                    "explore": "explore"}
+MOB_GIVES = ("kill", "loot")
 HEAL_WORDS = re.compile(r"\b(heal(ed|s)?|cured?|bandaged|revived?|mended)\b", re.I)
 BUY_WORD = "Buy"
 
@@ -198,14 +199,24 @@ def work_places(steps, step):
     return lambda i: (own is None or own[0] <= i <= own[1] + 1) and not any(a < i <= b for a, b in holes)
 
 
+def starts_work(step):
+    return bool(step.get("acceptStarts") or step.get("limit"))
+
+
 def timed_runs(steps):
-    out, start = set(), {}
+    out, started = set(), {}
     for k, s in enumerate(steps):
         q = s.get("quest")
-        if q is not None and s.get("kind") == "pickup" and s.get("limit"):
-            start[q] = k
-        elif q in start and s.get("kind") == "turnin":
-            out.update(range(start.pop(q) + 1, k + 1))
+        if q is not None and s.get("kind") == "pickup" and starts_work(s):
+            started[q] = [k, bool(s.get("limit")), None]
+        elif q in started and s.get("kind") == "objective":
+            started[q][2] = k
+        elif q in started and s.get("kind") == "turnin":
+            first, clock, work = started.pop(q)
+            out.update(range(first + 1, (k if clock or work is None else work) + 1))
+    for first, clock, work in started.values():
+        if work is not None:
+            out.update(range(first + 1, work + 1))
     return out
 
 

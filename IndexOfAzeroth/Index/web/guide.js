@@ -361,7 +361,35 @@ function followRoute(g) {
   const riding = leg && leg.kind !== "walk";
   const stale = riding ? Date.now() - r.boarded > ((leg.minutes || 1) * 2 + 3) * 60000
     : r && Math.hypot(me.n - r.from[0], me.w - r.from[1]) > ROUTE_REPLAN;
+  if (staleHearth(leg)) {
+    app.route = routeAsked = null;
+    return;
+  }
   if (!r || stale) askRoute(g, me, `${pathKey(g)}|${me.inst}`);
+}
+
+function routeHearth(q, t = null) {
+  const remain = app.status?.nums?.hearth, bind = app.status?.strs?.bind;
+  if (!bind || !Number.isFinite(remain) || remain < 0 || remain > 3600 || app.state?.flags?.ghost) return;
+  if (t?.kind === "epic") {
+    const steps = planSteps() || [], index = (gameGuide()?.cur || 0) - 1;
+    const h = steps[index]?.hearth || t.step?.hearth;
+    if (!h || !(h.b || h.bind || [h.t || h.to]).includes(bind)) return;
+    let elapsed = 0, reserve = 30;
+    for (const step of steps.slice(index + 1)) {
+      elapsed += step.sec || 0;
+      if (elapsed >= (h.cd || 3600)) break;
+      if (step.hearth?.p) reserve = Math.max(reserve, step.hearth.s || 0);
+    }
+    q.set("reserve", String(reserve));
+  }
+  q.set("hearth", bind);
+  if (remain) q.set("cooldown", String(Math.ceil(remain)));
+}
+
+function staleHearth(leg) {
+  return leg?.kind === "hearth" && (leg.name !== "Hearthstone to " + app.status?.strs?.bind ||
+    app.status?.nums?.hearth > (leg.wait || 0) + 10);
 }
 
 function askRoute(g, me, key) {
@@ -371,7 +399,7 @@ function askRoute(g, me, key) {
     gw: g.wy.toFixed(1), name: g.name, side: app.status?.strs?.faction || "" });
   const ghost = !!app.state?.flags?.ghost;
   if (ghost) q.set("ghost", "1");
-  else if (app.status?.nums?.hearth === 0 && app.status?.strs?.bind) q.set("hearth", app.status.strs.bind);
+  else routeHearth(q);
   const indoors = youIndoors();
   if (indoors != null) q.set("indoors", indoors ? "1" : "0");
   const asked = weighRoute(q, [me.inst, me.n, me.w], () => getJson(`/api/route?${q}`, { key: `guide route ${key}` }));
@@ -380,7 +408,7 @@ function askRoute(g, me, key) {
   busy(asked.then((plan) => {
     if (routeAsked !== ask) return;
     app.route = { key, from: [me.n, me.w], boarded: Date.now(), legs: goalHeight(plan?.legs || [], g.wz), noFlights: !!plan?.noFlights,
-      minutes: plan?.minutes, against: plan?.against, ...(ghost ? { mode: "ghost" } : {}) };
+      minutes: plan?.minutes, against: plan?.against, pvpLevel: plan?.pvpLevel, ...(ghost ? { mode: "ghost" } : {}) };
     renderGuide();
     updatePath();
   }, () => { if (routeAsked === ask) routeAsked = null; }));
@@ -406,8 +434,11 @@ function advanceRoute(r, me) {
 }
 
 const routeWords = (legs) => legs.map((l) => l.kind === "ride" ? `${esc(l.name)} (${Math.max(1, Math.round(l.minutes))} min)`
-  : l.kind !== "walk" ? esc(l.name) : `walk to ${esc(l.name)}`).join(" → ");
+  : l.kind === "hearth" && l.wait ? esc(rideNow(l)) : l.kind !== "walk" ? esc(l.name) : `walk to ${esc(l.name)}`).join(" → ");
 function rideNow(leg) {
+  if (leg?.kind === "hearth" && app.status?.nums?.hearth > 0) {
+    return "Wait " + sailingTime(app.status.nums.hearth) + " then " + leg.name;
+  }
   const me = playerWorld(true), at = leg?.at;
   const left = me && at && leg.map === me.inst ? `, ${num(Math.hypot(at[0] - me.n, at[1] - me.w))} yd left` : "";
   return `${leg?.name || "on the way"} now${left}`;
@@ -463,7 +494,8 @@ function wayNotesHtml(path) {
     cities.length ? `<div class="guide-blocked">The route goes through ${esc(andList(cities.map((c) => c.name)))}, ${
       cities.length > 1 ? "the other side's capitals" : esc(capitalWords(cities[0]))}, and there's no route round on foot</div>` : ""}`;
 }
-const routeNotesHtml = (r, calc = false) => !r ? "" : `${calc ? "" : routeShortHtml(r)}${r.against
+const routeNotesHtml = (r, calc = false) => !r ? "" : `${calc ? "" : routeShortHtml(r)}${r.pvpLevel
+  ? `<div class="guide-blocked">You may meet level ${esc(r.pvpLevel)} enemy players on this route.</div>` : ""}${r.against
   ? `<div class="guide-line muted">${routeAgainst(r)}</div>` : ""}${r.noFlights
   ? `<div class="guide-line muted">Guides fly once you've opened a flight master's map on this character</div>` : ""}`;
 

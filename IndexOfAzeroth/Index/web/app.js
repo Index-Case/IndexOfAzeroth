@@ -133,18 +133,19 @@ function placeMenu(menu) {
   menu.style.transform = shift ? `translateX(${Math.round(shift)}px)` : "";
 }
 function dropdown(button, menu, key, opening, bar) {
+  let own = null;
   const toggle = (open = menu.hidden) => {
     if (open) for (const other of dropdowns) if (other !== toggle) other(false);
     menu.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
     if (!open) return;
+    if (globalThis.event?.type === "click") own = globalThis.event;
     opening();
     placeMenu(menu);
   };
   dropdowns.push(toggle);
   addEventListener("resize", () => { if (!menu.hidden) placeMenu(menu); });
   panelBar(bar.el, bar.title, bar.help, key.toUpperCase());
-  let own = null;
   button.addEventListener("click", (e) => { own = e; toggle(); });
   menu.addEventListener("click", (e) => {
     own = e;
@@ -188,13 +189,15 @@ function askNext() {
   const box = $("ask-box");
   askShown = q;
   const list = (q.list || []).length ? `<ul class="ask-list">${q.list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const items = (q.items || []).length ? `<ul class="ask-items">${q.items.map((it) => `<li>${ckItemHtml(it)}${it.line
+    ? `<small>${lineHtml(it.line)}</small>` : ""}</li>`).join("")}</ul>` : "";
   const lines = (q.lines || []).length ? `<div class="ask-lines">${q.lines.map((x) => x.differs
     ? `<div class="ask-differs">${esc(`${x.text} ${x.differs}`)}</div>` : `<div>${esc(x.text)}</div>`).join("")}</div>` : "";
   const also = [].concat(q.also || []).map((a, i) => `<button class="key small" data-ask="also" data-also="${i}"${a.tip
     ? ` title="${esc(a.tip)}"` : ""}>${esc(a.label)}</button>`).join("");
   const yesOff = q.yesOff ? ` disabled title="${esc(q.yesOff)}"` : q.yesTip ? ` title="${esc(q.yesTip)}"` : "";
-  box.innerHTML = `<div class="gp-title">${esc(q.title)}</div><p>${esc(q.text)}</p>${list}${lines}${q.more ? `<p class="ask-more">${esc(q.more)}</p>` : ""}
-    <div class="gp-foot"><button class="key small" data-ask="no">${esc(q.no || "No")}</button>${also}
+  box.innerHTML = `<div class="gp-title">${esc(q.title)}</div><p>${esc(q.text)}</p>${list}${items}${lines}${q.more ? `<p class="ask-more">${esc(q.more)}</p>` : ""}
+    <div class="gp-foot">${q.no === false ? "" : `<button class="key small" data-ask="no">${esc(q.no || "No")}</button>`}${also}
       <button class="key small" data-ask="yes"${yesOff}>${esc(q.yes || "Yes")}</button></div>`;
   box.hidden = false;
   box.querySelector(`button[data-ask="${q.yesOff && q.also ? "also" : "yes"}"]`)?.focus();
@@ -231,6 +234,7 @@ function askClicked(e) {
   if (b && !b.disabled) answerAsk(b.dataset.ask === "also" ? "also" : b.dataset.ask === "yes", Number(b.dataset.also) || 0);
 }
 $("ask-box").addEventListener("click", askClicked);
+document.addEventListener("click", copyKeyClicked, true);
 closable(LAYER.question, () => !!askShown, () => answerAsk(false));
 
 function mapName(id) {
@@ -398,7 +402,8 @@ function uiImage(name) {
   return markImage(`/ui/${name}.png`);
 }
 
-const mapTiles = new MapTiles({ picture: () => new Image(), drawn: () => redraw(), ink: (a) => tint("black", a), address: pictureSrc });
+const mapTiles = new MapTiles({ picture: (src) => getPicture(src, "low", undefined, false), drawn: () => redraw(),
+  ink: (a) => tint("black", a), address: pictureSrc });
 const newCanvas = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const clouds = new Clouds({ canvas: newCanvas, picture: () => new Image(), drawn: () => redraw(), settled: () => viewSettled(), address: pictureSrc });
 
@@ -486,6 +491,8 @@ function apply(snap) {
   app.group = snap.group || null;
   app.queue = snap.queue || null;
   step("queue", () => applyQueue());
+  app.notices = snap.notices || null;
+  step("notices", () => applyNotices());
   app.quests = snap.quests || null;
   app.questlog = snap.questlog || null;
   app.questXp = snap.questXp || {};
@@ -576,7 +583,7 @@ function loadMapData() {
   fetchUntil("/api/torches", (j) => { torches.set(j); redraw(); });
   fetchUntil("/api/roadways", (j) => { travellers.set(j); placeTravellers(); redraw(); });
   fetchUntil("/api/detailview", (j) => {
-    app.detailView = j; detailPics.clear(); mapTiles.setMid(j.version, j.mid?.render);
+    app.detailView = j; mapTiles.setMid(j.version, j.mid?.render);
     preloadFarTiles();
     placeTravellers();
     redraw();
@@ -613,8 +620,14 @@ function addonAwaited() {
   if (app.character) return null;
   return a === "new" ? word("page.launcher.addon-new") : a === "new-running" ? word("page.launcher.addon-new-running") : null;
 }
+const INDEX_CHECK = "/api/activity";
+function indexReach() {
+  if (!indexSilent()) return "live";
+  getJson(INDEX_CHECK, { quiet: true })?.catch(() => {});
+  return askUnanswered(INDEX_CHECK, app.lastEvent) ? "offline" : "busy";
+}
 function linkProblem() {
-  if (indexSilent()) return app.lastEvent ? "The Index isn't answering" : "Connecting to the Index";
+  if (indexReach() === "offline") return "The Index isn't answering";
   if (app.link && !app.link.ok) return app.link.message;
   return null;
 }
@@ -840,12 +853,12 @@ function pageVersion() {
 }
 
 function checkAlert() {
-  const problem = linkProblem(), reload = reloadingNow();
+  const problem = linkProblem(), reload = reloadingNow(), busy = indexReach() === "busy";
   const signal = $("signal");
-  signal.classList.toggle("ok", !problem && !reload);
-  signal.classList.toggle("bad", !!problem && !reload && !!app.badSince);
-  signal.classList.toggle("info", reload);
-  $("signal-text").textContent = reload ? "Reloading" : problem ? "No signal" : `Live ${app.link?.rate ?? 0}/s`;
+  signal.classList.toggle("ok", !problem && !reload && !busy);
+  signal.classList.toggle("bad", !!problem && !reload && !busy && !!app.badSince);
+  signal.classList.toggle("info", reload || busy);
+  $("signal-text").textContent = reload ? "Reloading" : busy ? word("page.signal.busy") : problem ? "No signal" : `Live ${app.link?.rate ?? 0}/s`;
   const version = pageVersion();
   $("signal-version").textContent = version.text;
   $("signal-version").classList.toggle("stale", version.stale);
@@ -853,7 +866,8 @@ function checkAlert() {
   news.hidden = !waiting.length;
   const asks = !!indexAsks();
   document.querySelectorAll('.key[data-drawer="link"]').forEach((k) => k.classList.toggle("update-blink", asks));
-  signal.title = waiting.length ? `Waiting to be loaded:\n${waiting.join("\n")}` : "Shows whether the page can read the pixel strip";
+  signal.title = waiting.length ? `Waiting to be loaded:\n${waiting.join("\n")}`
+    : busy ? word("page.signal.busy.tip") : "Shows whether the page can read the pixel strip";
 
   if (!problem && !reload) {
     app.badSince = null;
@@ -1028,12 +1042,13 @@ const DRAWERS = {
         <tr><th>Frames lost, last minute</th><td>${l.lost ?? 0}${l.lost ? ` (${l.lostPct}%)` : ""}</td></tr>
         <tr><th>Old frames read again, dropped</th><td>${l.stale ?? 0}</td></tr>
         <tr><th>Reader stalls, last minute</th><td>${l.stalls ? `${l.stalls}, the longest ${l.stallMost} ms` : "none"}</td></tr>
+        <tr><th>${esc(word("page.strip.delay"))}</th><td>${esc(word("page.strip.delay.value", { delay: l.delay ?? 0, most: l.delayMost ?? 0 }))}</td></tr>
         <tr><th>Failed reads, last 2 s</th><td>${l.errors ?? 0}</td></tr>
         <tr><th>Block size</th><td>${l.block ? `${l.block} px` : "not seen yet"}</td></tr>
       </table>
       ${kinds ? `<h3>Each kind of frame, last minute</h3>
       <table class="list"><tr><th>Frame</th><th class="num">Came</th><th class="num">Every</th><th class="num">Longest gap</th><th class="num">Last</th></tr>${kinds}</table>
-      <p class="muted">A lost frame is one the game drew and the Index never read. A stall is the Index staying busy for longer than a frame shows. Both are lag. Every and Longest gap show how long each kind of frame waits for its turn on the strip.</p>` : ""}
+      <p class="muted">${esc(word("page.strip.lag"))}</p>` : ""}
       <h3>How it works</h3>
       <p>The Index's addon draws a row of colored blocks in the top left corner of the game window. The Index copies that corner of the screen about 15 times a second and decodes position, facing, experience and the guide's waypoints from the colors.</p>
       <h3>In game</h3>
@@ -1316,14 +1331,17 @@ function keyNames(bar, fixed) {
 keyLines($("top-keys"));
 
 function fitBar(bar, keys) {
+  const over = () => keys.scrollWidth > keys.clientWidth;
+  bar.classList.remove("tight");
   bar.classList.remove("two-rows");
-  bar.classList.toggle("two-rows", keys.scrollWidth > keys.clientWidth);
+  bar.classList.toggle("tight", over());
+  bar.classList.toggle("two-rows", over());
 }
 {
   const bar = document.querySelector("header.bar"), keys = $("top-keys");
   const fit = new ResizeObserver(() => fitBar(bar, keys));
-  for (const el of [document.documentElement, bar.querySelector(".brand-name"), ...keys.children,
-                    ...bar.querySelectorAll(".end-keys > .key, #signal, #btn-reload, #btn-options")]) fit.observe(el);
+  for (const el of [document.documentElement, bar.querySelector(".brand-name"),
+                    ...bar.querySelectorAll(".keys .key, .end-keys > .key, #signal, #btn-reload, #btn-options")]) fit.observe(el);
 }
 
 function setColumn(side) {
@@ -1342,6 +1360,7 @@ const options = new OptionsWindow({ box: $("options"), key: $("btn-options"), ke
     night: { changed: (on) => { app.nightOn = on; mapLight.nightShown?.(on); redraw(); } },
     zoneglow: { changed: (on) => { app.zoneGlowOn = on; redraw(); } },
     dragquality: { changed: (on) => mapQuality.enable(on) },
+    upgradecolours: { changed: (on) => upColoursShown(on) },
     contours: { can: () => relief.ready(), shown: () => false, changed: (on) => { app.contoursOn = on; showContoursKey(); redraw(); } },
     gauntlet: { changed: (on) => mapLight.pointerShown(on) },
     travellers: { changed: (on) => { app.travellersOn = on; redraw(); } },
@@ -1565,7 +1584,7 @@ function drawSea(size) {
     light: stormSeaLight(seaLight(job.light, job.area, job.hour), storm.flash(performance.now())), t: lessMotion() ? 0 : seaClock(), hours: Date.now() / 3.6e6, day: job.hour / 24,
     middle: { x: (cv.l + cv.r) / 2, y: (cv.t + cv.b) / 2 },
     shade: shade ? { canvas: shade, made: [relief, ...litBeside.map((b) => b.light)].reduce((s, l) => s + l.shadeMade, 0) } : null,
-    clouds: cloudMask.on ? { canvas: cloudMask.canvas, share: cloudMask.share, made: cloudMask.made } : null });
+    clouds: cloudMask.on ? { canvas: cloudMask.canvas, share: cloudMask.share, made: cloudMask.made } : null, held: handMoves() });
   if (!shown) { seaGiants.away(); return false; }
   if (job.lit && !job.shaded) redraw();
   seaTicks.last = performance.now();
@@ -1803,9 +1822,58 @@ on("animate", (now) => {
   return youLightOwed();
 });
 const YOU_GHOST = 0.45;
+const travelSprites = new Map();
+
+function travelSprite(kind) {
+  if (!kind) return null;
+  if (!travelSprites.has(kind)) travelSprites.set(kind, paperUp("models/travel-" + kind + ".png"));
+  const entry = travelSprites.get(kind);
+  return entry.ok ? entry.img : null;
+}
+
+function flightWings() {
+  if (app.replayYou || !app.state?.flags?.taxi) return null;
+  const side = app.status?.strs?.faction;
+  return side === "Alliance" ? "gryphon" : side === "Horde" ? "wind" : null;
+}
+
+function paintTravelSprite(g, img, x, y, angle, side = 72) {
+  if (!img) return;
+  g.save();
+  g.translate(x, y);
+  g.rotate(angle);
+  g.drawImage(img, -side / 2, -side / 2, side, side);
+  g.restore();
+}
+
+function drawVehicle(mark, pxPerYard, ride = null) {
+  const img = travelSprite(mark.kind);
+  if (!img) return false;
+  const length = mark.kind === "boat" ? 103.07 : 77.73;
+  const side = 72 * Math.max(1, length * pxPerYard / 66);
+  const c = Math.cos(mark.angle), s = Math.sin(mark.angle);
+  const forward = (ride?.forward || 0) * pxPerYard;
+  const across = Math.max(-8, Math.min(8, ride?.last?.side || 0)) * pxPerYard;
+  const dx = forward*c - across*s, dy = forward*s + across*c;
+  const x = mark.local ? mark.x - dx : mark.x, y = mark.local ? mark.y - dy : mark.y;
+  paintTravelSprite(ctx, img, x, y, mark.angle + Math.PI / 2, side);
+  if (ride) {
+    mapLight.hideYou();
+    ctx.save();
+    ctx.translate(x + dx, y + dy);
+    const shrink = Math.min(0.7, side / 180);
+    ctx.scale(shrink, shrink);
+    paintArrow(ctx, 0, 0, -(app.disp?.facing || 0) + app.view.rot, youLook(), null, dpr);
+    ctx.restore();
+  }
+  return true;
+}
+
 function drawPlayer(x, y, angle, ghost = false) {
+  const kind = flightWings(), img = travelSprite(kind);
   const look = youLook(), shadow = mapLight.arrowShadow(), grounded = !!app.youGrounded;
-  mapLight.showYou(x, y, JSON.stringify([+angle.toFixed(3), look, shadow, grounded, ghost]), (g, px, py) => {
+  mapLight.showYou(x, y, JSON.stringify([+angle.toFixed(3), look, shadow, grounded, ghost, img && kind]), (g, px, py) => {
+    if (!grounded) paintTravelSprite(g, img, px, py, angle);
     if (mapLight.fire && !ghost) paintFire(g, px, py, angle, mapLight.now(), (a) => tint("campfire", a));
     if (ghost) g.globalAlpha = YOU_GHOST;
     if (!grounded) paintArrow(g, px, py, angle, look, shadow, dpr);
@@ -1816,11 +1884,13 @@ function drawPlayer(x, y, angle, ghost = false) {
 
 function drawYouOnGround(size, scale, terrain) {
   app.youGrounded = false;
+  if (app.crossing) return false;
   const shown = app.maps[app.displayMap];
   if (!app.disp || app.replayYou || !(terrain > 0) || !reliefWanted(shown, app.detail.drawn, mapTiles.renders(shown?.instance))) return false;
   const [x, y] = toScreen(app.disp.x, app.disp.y, size, scale);
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  paintTravelSprite(ctx, travelSprite(flightWings()), x, y, -app.disp.facing + app.view.rot);
   paintArrow(ctx, x, y, -app.disp.facing + app.view.rot, youLook(), mapLight.arrowShadow(), dpr);
   ctx.restore();
   app.youGrounded = true;
@@ -2718,7 +2788,7 @@ function drawWorldRender(size, scale) {
   if (sea.ok) ctx.drawImage(sea.img, 0, 0, size.w, size.h);
   for (const r of T && clouds.ready ? app.maps[WORLD_MAP]?.regions || [] : []) {
     for (const key of app.detailView.overviews?.render?.[r.instance] || []) {
-      const entry = detailPic(`render/${r.instance}/${key}.webp`);
+      const entry = mapTiles.block(r.instance, key);
       if (!entry.ok) continue;
       const [cx, cy] = key.split("_").map(Number);
       if (!clouds.areaReady(r.instance, [cx * n, cx * n + n - 1, cy * n, cy * n + n - 1])) continue;
@@ -2762,7 +2832,7 @@ function islandShape(info) {
   if (!box) return null;
   const [c0, r0, c1, r1] = box, blocks = [];
   for (const key of app.detailView.overviews?.render?.[info.instance] || []) {
-    const entry = detailPic(`render/${info.instance}/${key}.webp`);
+    const entry = mapTiles.block(info.instance, key);
     if (!entry.ok) continue;
     const [cx, cy] = key.split("_").map(Number);
     blocks.push({ img: entry.img, parts: voidParts(info.instance, cx * n, cy * n, n), at: [(cx * n - c0) * px, (cy * n - r0) * px, n * px, n * px] });
@@ -2786,7 +2856,7 @@ function paintBelow(size, scale) {
     for (const key of app.detailView.overviews?.render?.[r.instance] || []) {
       const [cx, cy] = key.split("_").map(Number);
       if (!clouds.areaReady(r.instance, [cx * n, cx * n + n - 1, cy * n, cy * n + n - 1])) continue;
-      const entry = detailPic(`render/${r.instance}/${key}.webp`);
+      const entry = mapTiles.block(r.instance, key);
       if (entry.ok) world.push({ img: entry.img, from: placeIn(r.world, (32 - cy * n) * T, (32 - cx * n) * T, ...r.ui),
                                  to: placeIn(r.world, (32 - cy * n - n) * T, (32 - cx * n - n) * T, ...r.ui) });
     }
@@ -2893,10 +2963,18 @@ function drawClouds(size, scale, alpha, sky) {
   cutCitySheets(size);
   ctx.globalAlpha = alpha;
   const k = cloudShare(mapLight.hour(), app.nightOn !== false);
-  if (k < 1) ctx.filter = `brightness(${k.toFixed(3)})`;
   const drawn = sky.pic ? clouds.lay(ctx, sky.pic)
     : sky.jobs.reduce((n, { instance, box, at, tile, t }) => n + clouds.paint(ctx, instance, box, at, tile, scale * dpr, t), 0);
   ctx.restore();
+  if (drawn && k < 1) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-atop";
+    ctx.globalAlpha = 1 - k;
+    ctx.fillStyle = tint("black");
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  }
   return drawn;
 }
 function cloudsMove(info) {
@@ -2921,13 +2999,15 @@ function noteViewMoved() {
   cloudHold.frame = frame;
   const scale = JSON.stringify([app.displayMap, app.curSize ? scaleFor(app.curSize) : null, v.rot, W, H, dpr]);
   if (scale !== viewScale.key) {
-    if (viewSettling() <= 0) viewScale.move++;
     Object.assign(viewScale, { key: scale, at: performance.now() });
   }
 }
 const VIEW_SETTLE_MS = 200;
-const viewScale = { key: null, at: -Infinity, move: 0 };
-const viewSettling = () => viewScale.at + VIEW_SETTLE_MS - performance.now();
+const viewScale = { key: null, at: -Infinity };
+function viewSettling() {
+  const left = viewScale.at + VIEW_SETTLE_MS - performance.now();
+  return left <= 0 && -left < NAMES_AHEAD.hold && namesComing() ? NAMES_AHEAD.recheck : left;
+}
 function viewSettled() {
   const left = viewSettling();
   if (left > 0) redrawIn(left);
@@ -2988,7 +3068,9 @@ function drawCloudShadows(size, scale, alpha, sky, again = false) {
   const strength = world ? 1 : alpha * (1 - under.inside);
   if (!(strength > 0)) return 0;
   const shade = cloudShadeNow(), lit = !world && cloudsLit, own = lit ? relief.take : canvas;
-  if (cloudLayer.width !== own.width || cloudLayer.height !== own.height) Object.assign(cloudLayer, { width: own.width, height: own.height });
+  const resolution = mapQuality.has("light") ? 1 : 0.5;
+  const width = Math.ceil(own.width * resolution), height = Math.ceil(own.height * resolution);
+  if (cloudLayer.width !== width || cloudLayer.height !== height) Object.assign(cloudLayer, { width, height });
   const m = cloudMask.canvas, kept = again && wasOn && m.width === cloudLayer.width && m.height === cloudLayer.height ? { canvas: m, drawn: cloudMask.drawn } : null;
   ctx.save();
   cutCitySheets(size);
@@ -3074,33 +3156,18 @@ function drawTiles(mapId, size, scale, frame = null) {
 }
 
 app.detailView = { version: null, chunk: 8, overviews: {}, names: {} };
-const detailPics = new Map();
 const detailSrc = (path) => pictureSrc(`/detailview/${path}`, app.detailView.version);
-function detailPic(path, ahead = false) {
-  const src = detailSrc(path);
-  let entry = detailPics.get(src);
-  if (!entry) {
-    const img = new Image();
-    entry = { img, ok: false, looked: false };
-    img.onload = () => { entry.ok = true; if (entry.looked) redraw(); };
-    img.src = src;
-    detailPics.set(src, entry);
-  }
-  if (!ahead) entry.looked = true;
-  return entry;
-}
 function preloadFarTiles() {
   if (app.mapKinds !== "detailed") return;
   for (const [inst, keys] of Object.entries(app.detailView.overviews?.render || {})) {
-    for (const key of keys) detailPic(`render/${inst}/${key}.webp`, true);
+    for (const key of keys) mapTiles.block(inst, key, true);
   }
 }
 function farPiece(info, c, r) {
   const n = app.detailView.chunk || 8;
-  const entry = detailPics.get(detailSrc(`render/${info.instance}/${Math.floor(c / n)}_${Math.floor(r / n)}.webp`));
-  if (entry) entry.looked = true;
-  if (!entry?.ok) return null;
-  const iw = entry.img.naturalWidth / n, ih = entry.img.naturalHeight / n;
+  const entry = mapTiles.standIn(info.instance, `${Math.floor(c / n)}_${Math.floor(r / n)}`);
+  if (!entry) return null;
+  const iw = entry.img.width / n, ih = entry.img.height / n;
   return { img: entry.img, n, src: [(c % n) * iw, (r % n) * ih, iw, ih] };
 }
 function drawGround(img, parts, ...at) {
@@ -3141,7 +3208,7 @@ function drawFarTiles(info, size, [c0, c1, r0, r1], scale, floating = false) {
     const [cx, cy] = key.split("_").map(Number);
     if (cx < Math.floor(c0 / n) || cx > Math.floor(c1 / n) || cy < Math.floor(r0 / n) || cy > Math.floor(r1 / n)) continue;
     if (!clouds.areaReady(info.instance, [cx * n, cx * n + n - 1, cy * n, cy * n + n - 1])) continue;
-    const entry = detailPic(`${list}/${info.instance}/${key}.webp`);
+    const entry = mapTiles.block(info.instance, key);
     if (!entry.ok) continue;
     const [fx0, fy0] = toFrac(w, (32 - cy * n) * T, (32 - cx * n) * T), [fx1, fy1] = toFrac(w, (32 - cy * n - n) * T, (32 - cx * n - n) * T);
     drawGround(entry.img, floating ? voidParts(info.instance, cx * n, cy * n, n) : null,
@@ -3244,6 +3311,7 @@ function letterName(name, alpha, size, scale, glowPx = CONTINENT_GLOW_PX, bold =
 function inkLetters(letters, y, name, alpha, off, glowPx, bold = null) {
   const glow = Math.max(0, (alpha - NAME_GLOW_GONE) / (1 - NAME_GLOW_GONE)), lettersAlpha = Math.min(1, alpha / NAME_INK_FULL);
   const moving = bold ? nameSprite(letters, y, name, off, glowPx, bold) : null;
+  if (moving === NAME_LATER) return;
   if (moving) return layNameSprite(moving, glow, lettersAlpha, bold);
   ctx.save();
   ctx.globalAlpha = glow;
@@ -3292,23 +3360,63 @@ function strokeLetters(g, letters, y, name, off, bold) {
 }
 const NAME_SPRITES = { most: 400 };
 const nameSprites = new Map();
+const NAME_LATER = Object.freeze({});
 function nameSprite(letters, y, name, off, glowPx, bold) {
-  if (viewSettled()) return null;
   const key = JSON.stringify([letters.map((l) => [l.ch, l.px, l.x]), y, glowPx, name.ink, name.bevel]);
-  let s = nameSprites.get(key);
+  const settled = viewSettled(), m = ctx.getTransform(), s = nameSprites.get(key);
+  if (!s || s.lin.some((v, k) => v !== [m.a, m.b, m.c, m.d][k])) nameAhead(key, { letters, y, name, off, glowPx, bold, m, moving: !settled });
+  if (settled) return null;
+  if (!s) return NAME_LATER;
   nameSprites.delete(key);
-  if (s?.move !== viewScale.move) {
-    const m = ctx.getTransform(), glow = glowSprite(letters, y, glowPx, bold);
-    const canvas = newCanvas(glow.canvas.width, glow.canvas.height), g = canvas.getContext("2d");
-    g.setTransform(m.a, m.b, m.c, m.d, m.e - glow.x, m.f - glow.y);
-    g.textBaseline = "alphabetic";
-    g.textAlign = "left";
-    strokeLetters(g, letters, y, name, off, bold);
-    s = { glow: glow.canvas, letters: canvas, lin: [m.a, m.b, m.c, m.d], bx: glow.x - m.e, by: glow.y - m.f, move: viewScale.move };
-  }
   nameSprites.set(key, s);
-  if (nameSprites.size > NAME_SPRITES.most) nameSprites.delete(nameSprites.keys().next().value);
   return s;
+}
+const namesFlush = newCanvas(1, 1).getContext("2d");
+function makeNameSprite(key, { letters, y, name, off, glowPx, bold, m }) {
+  const glow = glowSprite(letters, y, glowPx, bold, m);
+  const canvas = newCanvas(glow.canvas.width, glow.canvas.height), g = canvas.getContext("2d");
+  g.setTransform(m.a, m.b, m.c, m.d, m.e - glow.x, m.f - glow.y);
+  g.textBaseline = "alphabetic";
+  g.textAlign = "left";
+  strokeLetters(g, letters, y, name, off, bold);
+  namesFlush.drawImage(glow.canvas, 0, 0, 1, 1);
+  namesFlush.drawImage(canvas, 0, 0, 1, 1);
+  nameSprites.delete(key);
+  nameSprites.set(key, { glow: glow.canvas, letters: canvas, lin: [m.a, m.b, m.c, m.d], bx: glow.x - m.e, by: glow.y - m.f });
+  if (nameSprites.size > NAME_SPRITES.most) nameSprites.delete(nameSprites.keys().next().value);
+}
+const NAMES_AHEAD = { left: 3, slice: 6, wait: 16, hold: 400, recheck: 16 };
+const namesAhead = new Map();
+function namesComing() {
+  for (const job of namesAhead.values()) if (job.moving) return true;
+  return false;
+}
+let namesAheadAsked = false;
+const browserIdle = globalThis.requestIdleCallback
+  ?? ((fn) => setTimeout(() => fn({ didTimeout: true, timeRemaining: () => 0 }), NAMES_AHEAD.wait));
+function nameAhead(key, job) {
+  namesAhead.delete(key);
+  namesAhead.set(key, job);
+  if (namesAheadAsked) return;
+  namesAheadAsked = true;
+  browserIdle(makeNamesAhead, { timeout: NAMES_AHEAD.wait });
+}
+function makeNamesAhead(idle) {
+  namesAheadAsked = false;
+  const start = performance.now();
+  let made = 0;
+  for (const [key, job] of namesAhead) {
+    if (idle.timeRemaining() < NAMES_AHEAD.left && !(idle.didTimeout && performance.now() - start < NAMES_AHEAD.slice)) break;
+    namesAhead.delete(key);
+    makeNameSprite(key, job);
+    made++;
+  }
+  namesFlush.canvas.width = 1;
+  if (made && viewSettling() > 0) redraw();
+  if (namesAhead.size) {
+    namesAheadAsked = true;
+    browserIdle(makeNamesAhead, { timeout: NAMES_AHEAD.wait });
+  }
 }
 function layNameSprite(s, glow, lettersAlpha, bold) {
   const m = ctx.getTransform(), [a, b, c, d] = s.lin, det = a * d - b * c;
@@ -3328,8 +3436,8 @@ function layNameSprite(s, glow, lettersAlpha, bold) {
 }
 const GLOW_SPRITES = { most: 400, pad: 1.5, spare: 2 };
 const glowSprites = new Map();
-function glowSprite(letters, y, glowPx, bold) {
-  const m = ctx.getTransform(), lin = [m.a, m.b, m.c, m.d];
+function glowSprite(letters, y, glowPx, bold, m = ctx.getTransform()) {
+  const lin = [m.a, m.b, m.c, m.d];
   const key = JSON.stringify([letters.map((l) => [l.ch, l.px, l.x]), y, glowPx, bold.glowShadow, bold.glowFill, lin]);
   let s = glowSprites.get(key);
   if (s) {
@@ -4279,10 +4387,12 @@ function layoutView() {
   const me = followed(), myMap = me ? me.map : s.map;
   if (app.displayMap === myMap && v.backTo == null) { v.continent = app.maps[myMap]?.type === 2 ? v.continent || "zoom" : null; v.world = false; }
   updateToZones();
-  const size = mapSize(app.displayMap), scale = scaleFor(size);
+  const size = mapSize(app.displayMap), crossing = app.crossing?.before;
   app.curSize = size;
-  v.rot = v.headingUp && me ? me.facing : 0;
-  if (v.follow && me) {
+  v.rot = !crossing && v.headingUp && me ? me.facing : 0;
+  if (crossing) fitCrossing(size);
+  const scale = scaleFor(size);
+  if (!crossing && v.follow && me) {
     const you = convertFrac(myMap, app.displayMap, me.x, me.y);
     if (Number.isNaN(you[0])) [v.cx, v.cy] = [0.5, 0.5];
     else centreInClear(you, size, app.clearShown || clearView());
@@ -4352,6 +4462,7 @@ function draw() {
   glowLayer.whole = false;
   groundTicks.clouds = groundTicks.light = groundTicks.cores = groundTicks.fire = null;
   if (!canvas.width || !canvas.height) return;
+  mapTiles.tick();
   noteViewMoved();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   paintSea();
@@ -4467,6 +4578,7 @@ function draw() {
   drawBooks(s, size, scale);
   drawSpiritHealers(s, size, scale);
   if (live) {
+    drawWaysAhead(size, scale);
     drawRouteWeighing(size, scale);
     drawWaiting(ghostWaits() && !isCorpseRun(shownGuide()), () => drawGuide(s, size, scale));
     drawTracks(s, size, scale);
@@ -4480,14 +4592,19 @@ function draw() {
   drawLastSeen(s, size, scale, true);
   if (live) emit("livedraw", size, scale);
   emit("mapdraw", size, scale);
-  drawTrackRing(s, size, scale);
+  if (live) drawTimetable(size, scale);
+  const crossing = drawCrossing(size, scale);
+  const vehicleDrawn = crossing && drawVehicle(crossing, yardPx(app.displayMap, size, scale), app.crossing);
+  if (!crossing) drawTrackRing(s, size, scale);
   glowEnd();
   mapLight.ownLight(relief.drew, relief.underPointer);
   askGroundTick();
-  if (app.disp) {
-    const [x, y] = toScreen(app.disp.x, app.disp.y, size, scale);
+  if (app.disp || crossing) {
+    const [x, y] = crossing ? [crossing.x, crossing.y] : toScreen(app.disp.x, app.disp.y, size, scale);
     app.youOnScreen = { x, y };
-    drawPlayer(x, y, -app.disp.facing + v.rot, !live);
+    if (!vehicleDrawn) {
+      drawPlayer(x, y, -(app.disp?.facing ?? 0) + v.rot, !live);
+    }
   } else mapLight.hideYou();
 }
 
@@ -4561,7 +4678,7 @@ function takeLastSeen(seen) {
   const v = app.view;
   followBefore = v.follow;
   v.follow = false;
-  if (v.backTo == null) {
+  if (v.backTo == null && !app.crossing) {
     v.zone = null; v.contMap = null; v.continent = null; v.world = false; v.drawnHeld = false;
     [v.cx, v.cy] = seen.pos ? convertFrac(seen.map, shownMap(seen.map), seen.pos.x, seen.pos.y) : [0.5, 0.5];
     if (Number.isNaN(v.cx)) [v.cx, v.cy] = [0.5, 0.5];
@@ -4583,6 +4700,7 @@ const seenMarks = (s) => [...(s.seen ? [s.seen] : []), ...altsSeen(s.seen)];
 function drawLastSeen(s, size, scale, label = false) {
   if (app.dungeon) return;
   for (const seen of seenMarks(s)) {
+    if (app.crossing && seen === s.seen) continue;
     if (!seen.pos) continue;
     const [x, y] = toScreen(seen.pos.x, seen.pos.y, size, scale, seen.map);
     if (!(x > -40 && y > -40 && x < W + 40 && y < H + 40)) continue;
@@ -4613,6 +4731,10 @@ const nobodySeen = (seen) => seen.at === undefined;
 const lastSeenText = (seen) => nobodySeen(seen) ? "" : `${seen.name ? `${seen.name} ` : ""}last seen ${ago(seen.at)}`.replace(/^l/, "L");
 
 function setFollow(on, target = "you") {
+  if (app.crossing?.before) {
+    if (app.view.continent === "crossing") app.view.continent = "zoom";
+    app.crossing.before = null;
+  }
   if (lastSeenOnly() && target === "you") on = false;
   app.view.follow = on;
   if (on) app.view.target = target;
@@ -4627,6 +4749,7 @@ function showFollow() {
 }
 
 function keepView() {
+  if (app.crossing?.before) return;
   const v = app.view, on = viewMap();
   if (on == null || app.dungeon || v.continent === "taxi" || v.backTo != null) return;
   const before = cityFrom ?? indoorFrom, zoom = v.follow && before != null ? before : v.zoom;
@@ -4676,6 +4799,7 @@ function zoomShowing(home, pxPerYard) {
 function centreOnMe(zoomTo = closeZoom) {
   const s = app.state, v = app.view;
   if (!s || !app.disp) return;
+  if (app.crossing) app.crossing.before = null;
   if (v.follow && !followingYou()) setFollow(false);
   const shown = app.maps[app.displayMap]?.world, cur = app.curSize;
   const now = shown && cur ? scaleFor(cur) * cur.w / Math.abs(shown.left - shown.right) : 0;
@@ -5087,6 +5211,7 @@ function overscroll(factor, zoom = MIN_ZOOM * factor) {
 }
 
 function zoomBy(factor, sx = null, sy = null) {
+  if (app.crossing?.before) setFollow(false);
   if (sx === null) {
     const cv = clearView();
     [sx, sy] = [(cv.l + cv.r) / 2, (cv.t + cv.b) / 2];
@@ -5251,7 +5376,7 @@ function stickyCheck() {
   const at = app.disp ? { x: app.disp.x, y: app.disp.y } : null;
   const moving = !!(at && stickyFrom && (at.x !== stickyFrom.x || at.y !== stickyFrom.y));
   stickyFrom = at;
-  if (!sticky.checked || app.view.follow || lastSeenOnly() || app.dungeon) { movedFor = 0; return; }
+  if (!sticky.checked || app.view.follow || lastSeenOnly() || app.dungeon || app.crossing) { movedFor = 0; return; }
   if (moving) movedFor += STICKY_TICK;
   if (movedFor < STICKY_AFTER) return;
   centreOnMe(stickyZoom);

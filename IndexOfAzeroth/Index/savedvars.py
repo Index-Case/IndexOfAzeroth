@@ -2,6 +2,7 @@
 import re
 
 import gamefiles
+import store
 
 __all__ = ["SavedVariablesError", "parse", "read"]
 
@@ -12,7 +13,7 @@ class SavedVariablesError(ValueError):
 
 _TOKEN = re.compile(r"""
     (?P<space>\s+|--\[(?P<eq>=*)\[.*?\](?P=eq)\]|--[^\n]*)
-  | (?P<string>"(?:[^"\\\n]|\\.|\\\n)*"|'(?:[^'\\\n]|\\.|\\\n)*')
+  | (?P<string>"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*')
   | (?P<long>\[(?P<leq>=*)\[.*?\](?P=leq)\])
   | (?P<number>-?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?))
   | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
@@ -23,23 +24,27 @@ _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v
             "'": "'", "\n": "\n"}
 
 
+_DIGITS = re.compile(r"\d{1,3}")
+
+
 def _unescape(body):
-    out, i = bytearray(), 0
-    while i < len(body):
-        c = body[i]
-        if c != "\\":
-            out += c.encode("utf-8")
-            i += 1
-            continue
+    if body.isascii() and "\\" not in body:
+        return body
+    out, at = bytearray(), 0
+    while True:
+        i = body.find("\\", at)
+        if i < 0:
+            out += body[at:].encode("utf-8")
+            return out.decode("utf-8", errors="replace")
+        out += body[at:i].encode("utf-8")
         nxt = body[i + 1]
         if nxt.isdigit():
-            digits = re.match(r"\d{1,3}", body[i + 1:]).group()
+            digits = _DIGITS.match(body, i + 1).group()
             out.append(int(digits) & 255)
-            i += 1 + len(digits)
+            at = i + 1 + len(digits)
         else:
             out += _ESCAPES.get(nxt, nxt).encode("utf-8")
-            i += 2
-    return out.decode("utf-8", errors="replace")
+            at = i + 2
 
 
 def _tokens(text):
@@ -145,6 +150,10 @@ def parse(text):
 
 
 def read(path):
+    return store.kept(path, _parsed, {})
+
+
+def _parsed(path):
     try:
         data = gamefiles.read_part(path)
     except FileNotFoundError:

@@ -1,0 +1,8 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: none
+
+name = Notices
+trade = Trade finds
+trade.text = The add-on reads the trade channels for items offered well under the auction house price that you can pay. A change takes effect in the game at your next /reload.
+lfm = Looking for more
+lfm.text = The add-on reads the chat channels for groups that look for more players for a dungeon of your level and want a role you can play. It alerts you while you are listed in the group finder. A change takes effect in the game at your next /reload.

@@ -1,5 +1,5 @@
 {
- "built": "2026-12-11",
+ "built": "2026-12-20",
  "classes": {
   "11": {
    "name": "Druid",
@@ -341,8 +341,18 @@
       "resnature": 0.04,
       "dps": 0.1,
       "ohdps": 0.1,
-      "rdps": 6.0
+      "rdps": 4.0883,
+      "rdmg2": 0.6827,
+      "rdmg3": 0.6827,
+      "rdmg18": 0.6827
      },
+     "weapon": [
+      {
+       "hand": "ranged",
+       "ability": "Aimed Shot",
+       "trait": "hits"
+      }
+     ],
      "leveling": {
       "w": {
        "str": 0.05,
@@ -370,9 +380,19 @@
        "resnature": 0.04,
        "dps": 0.1,
        "ohdps": 0.1,
-       "rdps": 6.0
+       "rdps": 4.0883,
+       "rdmg2": 0.6827,
+       "rdmg3": 0.6827,
+       "rdmg18": 0.6827
       },
-      "talents": []
+      "talents": [],
+      "weapon": [
+       {
+        "hand": "ranged",
+        "ability": "Aimed Shot",
+        "trait": "hits"
+       }
+      ]
      }
     },
     {
@@ -405,7 +425,10 @@
       "resnature": 0.04,
       "dps": 0.1,
       "ohdps": 0.1,
-      "rdps": 6.5
+      "rdps": 4.429,
+      "rdmg2": 0.7396,
+      "rdmg3": 0.7396,
+      "rdmg18": 0.7396
      },
      "talents": [
       {
@@ -423,6 +446,13 @@
         0.28,
         0.35
        ]
+      }
+     ],
+     "weapon": [
+      {
+       "hand": "ranged",
+       "ability": "Aimed Shot",
+       "trait": "hits"
       }
      ],
      "leveling": {
@@ -452,7 +482,10 @@
        "resnature": 0.04,
        "dps": 0.1,
        "ohdps": 0.1,
-       "rdps": 6.5
+       "rdps": 4.429,
+       "rdmg2": 0.7396,
+       "rdmg3": 0.7396,
+       "rdmg18": 0.7396
       },
       "talents": [
        {
@@ -470,6 +503,13 @@
          0.28,
          0.35
         ]
+       }
+      ],
+      "weapon": [
+       {
+        "hand": "ranged",
+        "ability": "Aimed Shot",
+        "trait": "hits"
        }
       ]
      }
@@ -502,10 +542,32 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 6.0,
-      "ohdps": 2.67,
-      "rdps": 6.0
+      "dps": 4.4749,
+      "ohdps": 2.1204,
+      "rdps": 4.0883,
+      "rdmg2": 0.6827,
+      "rdmg3": 0.6827,
+      "rdmg18": 0.6827,
+      "dmg": 0.6354,
+      "ohdmg": 0.229
      },
+     "weapon": [
+      {
+       "hand": "ranged",
+       "ability": "Aimed Shot",
+       "trait": "hits"
+      },
+      {
+       "hand": "main",
+       "ability": "Carve",
+       "trait": "hits"
+      },
+      {
+       "hand": "off",
+       "ability": "Carve",
+       "trait": "hits"
+      }
+     ],
      "leveling": {
       "w": {
        "str": 0.3,
@@ -531,11 +593,33 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 6.0,
-       "ohdps": 2.67,
-       "rdps": 6.0
+       "dps": 4.4749,
+       "ohdps": 2.1204,
+       "rdps": 4.0883,
+       "rdmg2": 0.6827,
+       "rdmg3": 0.6827,
+       "rdmg18": 0.6827,
+       "dmg": 0.6354,
+       "ohdmg": 0.229
       },
-      "talents": []
+      "talents": [],
+      "weapon": [
+       {
+        "hand": "ranged",
+        "ability": "Aimed Shot",
+        "trait": "hits"
+       },
+       {
+        "hand": "main",
+        "ability": "Carve",
+        "trait": "hits"
+       },
+       {
+        "hand": "off",
+        "ability": "Carve",
+        "trait": "hits"
+       }
+      ]
      }
     }
    ]
@@ -913,8 +997,9 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 5.95,
-      "ohdps": 5.95
+      "dps": 4.3654,
+      "ohdps": 5.95,
+      "dmg": 0.4802
      },
      "talents": [
       {
@@ -932,6 +1017,13 @@
         0.1872,
         0.234
        ]
+      }
+     ],
+     "weapon": [
+      {
+       "hand": "main",
+       "ability": "Divine Storm",
+       "trait": "hits"
       }
      ],
      "leveling": {
@@ -964,8 +1056,9 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 5.95,
-       "ohdps": 5.95
+       "dps": 4.3654,
+       "ohdps": 5.95,
+       "dmg": 0.4802
       },
       "talents": [
        {
@@ -983,6 +1076,13 @@
          0.1872,
          0.234
         ]
+       }
+      ],
+      "weapon": [
+       {
+        "hand": "main",
+        "ability": "Divine Storm",
+        "trait": "hits"
        }
       ]
      }
@@ -1225,8 +1325,11 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 7.52,
-      "ohdps": 3.34
+      "dps": 6.4274,
+      "ohdps": 2.8547,
+      "dmg": 0.6427,
+      "ohdmg15": 0.2855,
+      "ohswing": 136.2609
      },
      "talents": [
       {
@@ -1241,6 +1344,23 @@
         1.67,
         3.34
        ]
+      }
+     ],
+     "weapon": [
+      {
+       "hand": "main",
+       "ability": "Mutilate",
+       "trait": "hits"
+      },
+      {
+       "hand": "off",
+       "ability": "Mutilate",
+       "trait": "hits"
+      },
+      {
+       "hand": "off",
+       "ability": "Instant Poison",
+       "trait": "procs"
       }
      ],
      "leveling": {
@@ -1265,8 +1385,11 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 7.52,
-       "ohdps": 3.34
+       "dps": 6.4274,
+       "ohdps": 2.8547,
+       "dmg": 0.6427,
+       "ohdmg15": 0.2855,
+       "ohswing": 35.9934
       },
       "talents": [
        {
@@ -1281,6 +1404,23 @@
          1.67,
          3.34
         ]
+       }
+      ],
+      "weapon": [
+       {
+        "hand": "main",
+        "ability": "Mutilate",
+        "trait": "hits"
+       },
+       {
+        "hand": "off",
+        "ability": "Mutilate",
+        "trait": "hits"
+       },
+       {
+        "hand": "off",
+        "ability": "Instant Poison",
+        "trait": "procs"
        }
       ]
      }
@@ -1310,8 +1450,10 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 7.22,
-      "ohdps": 3.2067
+      "dps": 5.473,
+      "ohdps": 3.2067,
+      "dmg": 0.7279,
+      "ohswing": 116.0276
      },
      "talents": [
       {
@@ -1326,6 +1468,18 @@
         1.6033,
         3.2067
        ]
+      }
+     ],
+     "weapon": [
+      {
+       "hand": "main",
+       "ability": "Sinister Strike",
+       "trait": "hits"
+      },
+      {
+       "hand": "off",
+       "ability": "Instant Poison",
+       "trait": "procs"
       }
      ],
      "leveling": {
@@ -1350,8 +1504,10 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 7.22,
-       "ohdps": 3.2067
+       "dps": 5.473,
+       "ohdps": 3.2067,
+       "dmg": 0.7279,
+       "ohswing": 30.6488
       },
       "talents": [
        {
@@ -1366,6 +1522,18 @@
          1.6033,
          3.2067
         ]
+       }
+      ],
+      "weapon": [
+       {
+        "hand": "main",
+        "ability": "Sinister Strike",
+        "trait": "hits"
+       },
+       {
+        "hand": "off",
+        "ability": "Instant Poison",
+        "trait": "procs"
        }
       ]
      }
@@ -1395,8 +1563,11 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 8.04,
-      "ohdps": 3.5733
+      "dps": 4.9876,
+      "ohdps": 3.5733,
+      "dmg": 1.2389,
+      "dmg15": 0.5566,
+      "ohswing": 105.7371
      },
      "talents": [
       {
@@ -1411,6 +1582,18 @@
         1.7867,
         3.5733
        ]
+      }
+     ],
+     "weapon": [
+      {
+       "hand": "main",
+       "ability": "Hemorrhage",
+       "trait": "hits"
+      },
+      {
+       "hand": "off",
+       "ability": "Instant Poison",
+       "trait": "procs"
       }
      ],
      "leveling": {
@@ -1435,8 +1618,11 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 8.04,
-       "ohdps": 3.5733
+       "dps": 4.9876,
+       "ohdps": 3.5733,
+       "dmg": 1.2389,
+       "dmg15": 0.5566,
+       "ohswing": 27.9306
       },
       "talents": [
        {
@@ -1451,6 +1637,18 @@
          1.7867,
          3.5733
         ]
+       }
+      ],
+      "weapon": [
+       {
+        "hand": "main",
+        "ability": "Hemorrhage",
+        "trait": "hits"
+       },
+       {
+        "hand": "off",
+        "ability": "Instant Poison",
+        "trait": "procs"
        }
       ]
      }
@@ -1553,8 +1751,9 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 6.52,
-      "pennature": 0.11
+      "dps": 5.0154,
+      "pennature": 0.11,
+      "dmg": 0.6269
      },
      "talents": [
       {
@@ -1570,6 +1769,13 @@
         0.3003,
         0.455
        ]
+      }
+     ],
+     "weapon": [
+      {
+       "hand": "main",
+       "ability": "Stormstrike",
+       "trait": "hits"
       }
      ],
      "leveling": {
@@ -1602,8 +1808,9 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 6.52,
-       "pennature": 0.11
+       "dps": 5.0154,
+       "pennature": 0.11,
+       "dmg": 0.6269
       },
       "talents": [
        {
@@ -1619,6 +1826,13 @@
          0.3003,
          0.455
         ]
+       }
+      ],
+      "weapon": [
+       {
+        "hand": "main",
+        "ability": "Stormstrike",
+        "trait": "hits"
        }
       ]
      }
@@ -1937,9 +2151,17 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 6.97,
-      "ohdps": 3.1
+      "dps": 4.4936,
+      "ohdps": 3.1,
+      "dmg": 0.7504
      },
+     "weapon": [
+      {
+       "hand": "main",
+       "ability": "Mortal Strike",
+       "trait": "hits"
+      }
+     ],
      "leveling": {
       "w": {
        "str": 1.0,
@@ -1962,10 +2184,18 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 6.97,
-       "ohdps": 3.1
+       "dps": 4.4936,
+       "ohdps": 3.1,
+       "dmg": 0.7504
       },
-      "talents": []
+      "talents": [],
+      "weapon": [
+       {
+        "hand": "main",
+        "ability": "Mortal Strike",
+        "trait": "hits"
+       }
+      ]
      }
     },
     {
@@ -1993,8 +2223,9 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 6.55,
-      "ohdps": 2.91
+      "dps": 4.8677,
+      "ohdps": 2.91,
+      "dmg": 0.701
      },
      "talents": [
       {
@@ -2012,6 +2243,13 @@
         0.582,
         0.7275
        ]
+      }
+     ],
+     "weapon": [
+      {
+       "hand": "main",
+       "ability": "Raging Blow",
+       "trait": "hits"
       }
      ],
      "leveling": {
@@ -2036,8 +2274,9 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 6.55,
-       "ohdps": 2.91
+       "dps": 4.8677,
+       "ohdps": 2.91,
+       "dmg": 0.701
       },
       "talents": [
        {
@@ -2055,6 +2294,13 @@
          0.582,
          0.7275
         ]
+       }
+      ],
+      "weapon": [
+       {
+        "hand": "main",
+        "ability": "Raging Blow",
+        "trait": "hits"
        }
       ]
      }
@@ -3997,6 +4243,366 @@
    "full": 1.175,
    "talent": "Spiritual Guidance",
    "why": "Spiritual Guidance gives a Holy priest spell healing equal to 5% of Spirit a rank, 25% at its fifth rank. Pawn's Forever Spirit is 1.0 for Discipline and Holy alike, where its Classic Spirit stood 0.25 over Discipline's for the talent, so Pawn's Forever figure holds none of it: each rank adds 5% of the healing weight of 0.7, 0.035, for 1.175 at its fifth. The talent's spell damage share counts nothing here, since a Holy priest's weights hold no spell damage.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "dps",
+   "pawn": 8.04,
+   "ours": 4.9876,
+   "why": "Hemorrhage is a normalised strike for 210% weapon damage with a dagger, 145% with any other weapon, and Ambush and Backstab need a dagger. A slower weapon at the same damage per second hits harder, so each Hemorrhage hits harder. At 35 energy with 60% of a rogue's 10 energy a second on builders, Hemorrhage adds 0.36 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 1.2389,
+   "why": "Hemorrhage is a normalised strike for 210% weapon damage with a dagger, 145% with any other weapon, and Ambush and Backstab need a dagger. A slower weapon at the same damage per second hits harder, so each Hemorrhage hits harder. At 35 energy with 60% of a rogue's 10 energy a second on builders, Hemorrhage adds 0.36 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "dmg15",
+   "pawn": 0,
+   "ours": 0.5566,
+   "why": "Hemorrhage is a normalised strike for 210% weapon damage with a dagger, 145% with any other weapon, and Ambush and Backstab need a dagger. A slower weapon at the same damage per second hits harder, so each Hemorrhage hits harder. At 35 energy with 60% of a rogue's 10 energy a second on builders, Hemorrhage adds 0.36 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Combat",
+   "stat": "dps",
+   "pawn": 7.22,
+   "ours": 5.473,
+   "why": "Sinister Strike is a normalised strike for the weapon's damage. At 45 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.133 weapon hits a second, so a slower main hand hits harder with it.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Combat",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.7279,
+   "why": "Sinister Strike is a normalised strike for the weapon's damage. At 45 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.133 weapon hits a second, so a slower main hand hits harder with it.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "dps",
+   "pawn": 7.52,
+   "ours": 6.4274,
+   "why": "Mutilate strikes with both weapons for 100% weapon damage each, normalised. At 60 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.1 weapon hits a second with each hand.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.6427,
+   "why": "Mutilate strikes with both weapons for 100% weapon damage each, normalised. At 60 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.1 weapon hits a second with each hand.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohdps",
+   "pawn": 3.34,
+   "ours": 2.8547,
+   "why": "Mutilate's second strike is with the off-hand weapon and needs a dagger: an off-hand weapon of another kind adds nothing to it.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Mutilate's second strike is with the off-hand weapon and needs a dagger: an off-hand weapon of another kind adds nothing to it.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohdmg15",
+   "pawn": 0,
+   "ours": 0.2855,
+   "why": "Mutilate's second strike is with the off-hand weapon and needs a dagger: an off-hand weapon of another kind adds nothing to it.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "dps",
+   "pawn": 6.97,
+   "ours": 4.4936,
+   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.7504,
+   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "dps",
+   "pawn": 6.55,
+   "ours": 4.8677,
+   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.701,
+   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "2",
+   "spec": "Retribution",
+   "stat": "dps",
+   "pawn": 5.95,
+   "ours": 4.3654,
+   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "2",
+   "spec": "Retribution",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.4802,
+   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "7",
+   "spec": "Enhancement",
+   "stat": "dps",
+   "pawn": 6.52,
+   "ours": 5.0154,
+   "why": "Stormstrike is a normalised strike for 100% weapon damage every 8 seconds: 0.125 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "7",
+   "spec": "Enhancement",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.6269,
+   "why": "Stormstrike is a normalised strike for 100% weapon damage every 8 seconds: 0.125 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdps",
+   "pawn": 6.0,
+   "ours": 4.0883,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg2",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg3",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg18",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdps",
+   "pawn": 6.5,
+   "ours": 4.429,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg2",
+   "pawn": 0,
+   "ours": 0.7396,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg3",
+   "pawn": 0,
+   "ours": 0.7396,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg18",
+   "pawn": 0,
+   "ours": 0.7396,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdps",
+   "pawn": 6.0,
+   "ours": 4.0883,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg2",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg3",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg18",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "dps",
+   "pawn": 6.0,
+   "ours": 4.4749,
+   "why": "Carve strikes with both melee weapons for 65% weapon damage every 6 seconds and Flanking Strike for 100% every 30: 0.142 weapon hits a second with the main hand.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.6354,
+   "why": "Carve strikes with both melee weapons for 65% weapon damage every 6 seconds and Flanking Strike for 100% every 30: 0.142 weapon hits a second with the main hand.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "ohdps",
+   "pawn": 2.67,
+   "ours": 2.1204,
+   "why": "Carve strikes with the off-hand weapon too: 0.108 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "ohdmg",
+   "pawn": 0,
+   "ours": 0.229,
+   "why": "Carve strikes with the off-hand weapon too: 0.108 weapon hits a second.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohswing",
+   "pawn": 0,
+   "ours": 136.2609,
+   "why": "Instant Poison has a 20% chance on each strike, with no procs a minute, to deal its damage whatever the weapon. A faster off hand strikes more often and poisons more often. At level 60, rank 6 deals 106: 21.2 damage a strike.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Combat",
+   "stat": "ohswing",
+   "pawn": 0,
+   "ours": 116.0276,
+   "why": "Instant Poison has a 20% chance on each strike, with no procs a minute, to deal its damage whatever the weapon. A faster off hand strikes more often and poisons more often. At level 60, rank 6 deals 106: 21.2 damage a strike.",
+   "set": "60"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "ohswing",
+   "pawn": 0,
+   "ours": 105.7371,
+   "why": "Instant Poison has a 20% chance on each strike, with no procs a minute, to deal its damage whatever the weapon. A faster off hand strikes more often and poisons more often. At level 60, rank 6 deals 106: 21.2 damage a strike.",
    "set": "60"
   },
   {
@@ -6476,6 +7082,366 @@
    "full": 1.175,
    "talent": "Spiritual Guidance",
    "why": "Spiritual Guidance gives a Holy priest spell healing equal to 5% of Spirit a rank, 25% at its fifth rank. Pawn's Forever Spirit is 1.0 for Discipline and Holy alike, where its Classic Spirit stood 0.25 over Discipline's for the talent, so Pawn's Forever figure holds none of it: each rank adds 5% of the healing weight of 0.7, 0.035, for 1.175 at its fifth. The talent's spell damage share counts nothing here, since a Holy priest's weights hold no spell damage.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "dps",
+   "pawn": 8.04,
+   "ours": 4.9876,
+   "why": "Hemorrhage is a normalised strike for 210% weapon damage with a dagger, 145% with any other weapon, and Ambush and Backstab need a dagger. A slower weapon at the same damage per second hits harder, so each Hemorrhage hits harder. At 35 energy with 60% of a rogue's 10 energy a second on builders, Hemorrhage adds 0.36 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 1.2389,
+   "why": "Hemorrhage is a normalised strike for 210% weapon damage with a dagger, 145% with any other weapon, and Ambush and Backstab need a dagger. A slower weapon at the same damage per second hits harder, so each Hemorrhage hits harder. At 35 energy with 60% of a rogue's 10 energy a second on builders, Hemorrhage adds 0.36 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "dmg15",
+   "pawn": 0,
+   "ours": 0.5566,
+   "why": "Hemorrhage is a normalised strike for 210% weapon damage with a dagger, 145% with any other weapon, and Ambush and Backstab need a dagger. A slower weapon at the same damage per second hits harder, so each Hemorrhage hits harder. At 35 energy with 60% of a rogue's 10 energy a second on builders, Hemorrhage adds 0.36 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Combat",
+   "stat": "dps",
+   "pawn": 7.22,
+   "ours": 5.473,
+   "why": "Sinister Strike is a normalised strike for the weapon's damage. At 45 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.133 weapon hits a second, so a slower main hand hits harder with it.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Combat",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.7279,
+   "why": "Sinister Strike is a normalised strike for the weapon's damage. At 45 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.133 weapon hits a second, so a slower main hand hits harder with it.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "dps",
+   "pawn": 7.52,
+   "ours": 6.4274,
+   "why": "Mutilate strikes with both weapons for 100% weapon damage each, normalised. At 60 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.1 weapon hits a second with each hand.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.6427,
+   "why": "Mutilate strikes with both weapons for 100% weapon damage each, normalised. At 60 energy with 60% of a rogue's 10 energy a second on builders, it adds 0.1 weapon hits a second with each hand.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohdps",
+   "pawn": 3.34,
+   "ours": 2.8547,
+   "why": "Mutilate's second strike is with the off-hand weapon and needs a dagger: an off-hand weapon of another kind adds nothing to it.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Mutilate's second strike is with the off-hand weapon and needs a dagger: an off-hand weapon of another kind adds nothing to it.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohdmg15",
+   "pawn": 0,
+   "ours": 0.2855,
+   "why": "Mutilate's second strike is with the off-hand weapon and needs a dagger: an off-hand weapon of another kind adds nothing to it.",
+   "set": "leveling"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "dps",
+   "pawn": 6.97,
+   "ours": 4.4936,
+   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
+   "set": "leveling"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.7504,
+   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
+   "set": "leveling"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "dps",
+   "pawn": 6.55,
+   "ours": 4.8677,
+   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.701,
+   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "2",
+   "spec": "Retribution",
+   "stat": "dps",
+   "pawn": 5.95,
+   "ours": 4.3654,
+   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "2",
+   "spec": "Retribution",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.4802,
+   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "7",
+   "spec": "Enhancement",
+   "stat": "dps",
+   "pawn": 6.52,
+   "ours": 5.0154,
+   "why": "Stormstrike is a normalised strike for 100% weapon damage every 8 seconds: 0.125 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "7",
+   "spec": "Enhancement",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.6269,
+   "why": "Stormstrike is a normalised strike for 100% weapon damage every 8 seconds: 0.125 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdps",
+   "pawn": 6.0,
+   "ours": 4.0883,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg2",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg3",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rdmg18",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdps",
+   "pawn": 6.5,
+   "ours": 4.429,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg2",
+   "pawn": 0,
+   "ours": 0.7396,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg3",
+   "pawn": 0,
+   "ours": 0.7396,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rdmg18",
+   "pawn": 0,
+   "ours": 0.7396,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdps",
+   "pawn": 6.0,
+   "ours": 4.0883,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg",
+   "pawn": 0,
+   "ours": 0.0,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg2",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg3",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "rdmg18",
+   "pawn": 0,
+   "ours": 0.6827,
+   "why": "Aimed Shot and Multi-Shot are normalised shots for the weapon's damage on one shared 6 second cooldown: 0.167 weapon hits a second. Both need a bow, gun or crossbow, so a thrown weapon adds nothing to them.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "dps",
+   "pawn": 6.0,
+   "ours": 4.4749,
+   "why": "Carve strikes with both melee weapons for 65% weapon damage every 6 seconds and Flanking Strike for 100% every 30: 0.142 weapon hits a second with the main hand.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "dmg",
+   "pawn": 0,
+   "ours": 0.6354,
+   "why": "Carve strikes with both melee weapons for 65% weapon damage every 6 seconds and Flanking Strike for 100% every 30: 0.142 weapon hits a second with the main hand.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "ohdps",
+   "pawn": 2.67,
+   "ours": 2.1204,
+   "why": "Carve strikes with the off-hand weapon too: 0.108 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "ohdmg",
+   "pawn": 0,
+   "ours": 0.229,
+   "why": "Carve strikes with the off-hand weapon too: 0.108 weapon hits a second.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Assassination",
+   "stat": "ohswing",
+   "pawn": 0,
+   "ours": 35.9934,
+   "why": "Below level 60 Instant Poison is counted at rank 2, 28 damage: 5.6 damage a strike.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Combat",
+   "stat": "ohswing",
+   "pawn": 0,
+   "ours": 30.6488,
+   "why": "Below level 60 Instant Poison is counted at rank 2, 28 damage: 5.6 damage a strike.",
+   "set": "leveling"
+  },
+  {
+   "class": "4",
+   "spec": "Subtlety",
+   "stat": "ohswing",
+   "pawn": 0,
+   "ours": 27.9306,
+   "why": "Below level 60 Instant Poison is counted at rank 2, 28 damage: 5.6 damage a strike.",
    "set": "leveling"
   }
  ]

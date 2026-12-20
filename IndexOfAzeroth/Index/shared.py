@@ -37,6 +37,7 @@ CARD = (("name", "questName"), ("npc", "npc"), ("zone", "zone"), ("min", "min"),
         ("things", "things"),
         ("req", "req"),
         ("face", "face"), ("map", "map"), ("limit", "limit"),
+        ("ac", "acceptStarts"),
         ("pre", "pre"), ("any", "any"), ("par", "par"), ("dis", "dis"),
         ("what", "what"), ("need", "need"), ("key", "key"), ("cost", "cost"),
         ("cash", "cash"), ("spend", "spend"), ("gain", "gain"),
@@ -212,6 +213,10 @@ def addon_line(version):
     return f"  addon = {lua_string(version)}," if version else ""
 
 
+def notices_line(switches):
+    return f"  notices = {lua_value(switches)}," if switches else ""
+
+
 def rock_line(maps):
     return f"  rock = {lua_value(sorted(maps))}," if maps else ""
 
@@ -308,7 +313,7 @@ def epic_lines(name, epic, indent="  "):
 
 def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None, rewards=None, nxt=None, towns=None,
            places=None, roles=None, profs=None, nodes=None, rock=None, prices=None, group=None, offer=None,
-           group_offer=None, addon=None, group_join=None, group_plan=None):
+           group_offer=None, addon=None, group_join=None, group_plan=None, notices=None):
     if not has_rewards(rewards):
         rewards = None
     if not has_next(nxt):
@@ -319,7 +324,7 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
         prices = None
     if not data and not quiet and not watch and not stars and not legacy and not services and not rewards and not nxt \
             and not towns and not places and not roles and not profs and not nodes and not rock and not prices \
-            and not group and not addon:
+            and not group and not addon and not notices:
         return HEADER + "IndexOfAzerothShared = nil\n"
     lines = [HEADER.rstrip("\n"), "IndexOfAzerothShared = {"]
     if data:
@@ -334,6 +339,8 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
         lines.append(stars_line(stars))
     if legacy:
         lines.append(legacy_line(legacy))
+    if notices:
+        lines.append(notices_line(notices))
     if rock:
         lines.append(rock_line(rock))
     if group:
@@ -870,7 +877,9 @@ def speed_note(speed, steps=(), reaches=None):
     g = speed.get("grind")
     return {"to": speed["to"], "upTo": (reaches or {}).get("to") or speed["to"],
             **({"grind": {k: g[k] for k in SPEED_GRIND if g.get(k) is not None}} if g else {}),
-            **({"eta": round(speedplan.to_target(steps, g))} if steps else {})}
+            **({"eta": round(speedplan.to_target(steps, g))} if steps else {}),
+            **({"start": speed["start"]} if speed.get("start") else {}),
+            **({"ways": speed["ways"]} if speed.get("ways") else {})}
 
 
 def epic_notes(record):
@@ -1034,6 +1043,7 @@ class Shared:
         self.places = None
         self.roles = None
         self.rock = None
+        self.notices = None
         self.group = None
         self.offer = None
         self.group_offer = None
@@ -1281,6 +1291,9 @@ class Shared:
             except OSError:
                 return None
 
+    def set_notices(self, switches):
+        return self.set_part("notices", switches or None, notices_line)
+
     def set_rock(self, maps):
         return self.set_part("rock", sorted(maps) if maps else None, rock_line)
 
@@ -1345,7 +1358,8 @@ class Shared:
             dress_steps(epic["steps"], self.find_spawns, legs_start(epic))
         return render(data, self.quiet, self.watch, self.stars, self.legacy, self.services, self.rewards, self.next,
                       self.towns, self.places, self.roles, self.profs if profs is None else profs, self.nodes, self.rock,
-                      self.prices, self.group, self.offer, self.group_offer, self.addon, self.group_join, self.group_plan)
+                      self.prices, self.group, self.offer, self.group_offer, self.addon, self.group_join, self.group_plan,
+                      self.notices)
 
     def plan_report(self, key, stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None,
                     rounds=None, tried=None, walked=None, won=None):

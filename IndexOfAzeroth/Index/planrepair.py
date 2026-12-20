@@ -398,8 +398,8 @@ def least_held(steps):
 
 
 def takes(s):
-    return s.get("kind") in ("pickup", "turnin") and not s.get("maybe") and not s.get("group") and not s.get("limit") \
-        and not s.get("aside")
+    return s.get("kind") in ("pickup", "turnin") and not s.get("maybe") and not s.get("group") \
+        and not plansteps.starts_work(s) and not s.get("aside")
 
 
 def taken_in(out, start, need, vs, k, m, room, held):
@@ -409,7 +409,7 @@ def taken_in(out, start, need, vs, k, m, room, held):
     chunk, done_by = [j], {id(o) for o in out[:vs[k][-1] - lead + 1]}
     while chunk[-1] + 1 < len(out) and chunk[-1] + 1 + lead in there:
         c = out[chunk[-1] + 1]
-        asked = c.get("kind") == "pickup" and c.get("maybe") and not c.get("group") and not c.get("limit") \
+        asked = c.get("kind") == "pickup" and c.get("maybe") and not c.get("group") and not plansteps.starts_work(c) \
             and not c.get("aside")
         if not (takes(c) or asked) or not need.get(id(c), set()) <= done_by | {id(out[x]) for x in chunk}:
             break

@@ -238,9 +238,9 @@ def house_holdings(snap, house, coming=(), only=None):
                 if where == "mail":
                     for k, n in waiting.get(who, {}).items():
                         items[k] = items.get(k, 0) + n
-                out.extend((c.get("name"), where, k, n, b) for k, n, b in split_bound(rec, items))
+                out.extend((c.get("name"), where, k, n, b, who) for k, n, b in split_bound(rec, items))
     if only is None and snap.get("warband"):
-        out.extend((None, "warband", k, n, b) for k, n, b in split_bound(snap["warband"], counts_of(snap["warband"])))
+        out.extend((None, "warband", k, n, b, None) for k, n, b in split_bound(snap["warband"], counts_of(snap["warband"])))
     return out
 
 
@@ -249,7 +249,7 @@ SELL_FROM = ("bags", "bank", "mail", "warband")
 
 def sell_places(snap, house, coming=(), only=None):
     out, bound = {}, {}
-    for who, where, k, n, b in house_holdings(snap, house, coming, only):
+    for who, where, k, n, b, _ in house_holdings(snap, house, coming, only):
         if where in SELL_FROM:
             name = "Warband bank" if where == "warband" else who or "?"
             spot = (bound if b else out).setdefault(k, {}).setdefault(name, {})
@@ -284,10 +284,10 @@ def held(hub, house=None, now=None, which="all"):
     if only is None and snap.get("warband"):
         out["characters"].append({"who": None, "places": {"warband": snap["warband"].get("at")}})
     goods = house_holdings(snap, key, trades.to_mail(acted(hub, hub.auction.listing_of(key), snap)), only)
-    infos = hub.auction.infos(sorted({k for _, _, k, _, _ in goods}))
+    infos = hub.auction.infos(sorted({k for _, _, k, _, _, _ in goods}))
     classes = gamedata.item_classes()
     used = set()
-    for who, where, k, n, b in goods:
+    for who, where, k, n, b, _ in goods:
         info = infos.get(k) or {}
         v = value_of(k, prices, gamedata.item_sell_price, b)
         cls = am.subclass_of(classes, k).split(".")[0]

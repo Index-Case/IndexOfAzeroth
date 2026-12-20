@@ -5,7 +5,7 @@ const HEIGHTS = { header: 16, version: 1, coarseFlag: 1, groundFlag: 2, coarseHe
 const KIND = { ground: 0, building: 1, tree: 2, water: 3 };
 
 const RELIEF = { ring: 1, keep: 400, scale: 0.5, cell: 1600 / 3 / 128, fineYards: 600, reach: 4000, farPx: (1600 / 3 / 16) * 0.5 / 2,
-  coarseStep: 1600 / 3 / 16, shadow: 0.6, roofJump: 3, floor: 0.35, water: 0.5, bias: 0.25, thinEdge: 0.75 };
+  coarseStep: 1600 / 3 / 16, shadow: 0.6, roofJump: 3, floor: 0.35, water: 0.5, bias: 0.25, thinEdge: 0.75, shrink: 4 };
 
 function decodeHeights(buf) {
   if (!buf || buf.byteLength < HEIGHTS.header) return null;
@@ -1378,9 +1378,10 @@ class Relief {
     }
   }
 
-  place(gl, instance, keys, far = false) {
+  place(gl, instance, keys, far = false, held = false) {
     const cr = keys.map((k) => k.split("_").map(Number)), span = (i) => (cr.length ? Math.max(...cr.map((p) => p[i])) - Math.min(...cr.map((p) => p[i])) + 1 : 1);
-    const [kx, ky] = [Math.max(span(0), this.atlas.kx), Math.max(span(1), this.atlas.ky)];
+    const a0 = this.atlas, [vx, vy] = [span(0), span(1)];
+    const [kx, ky] = !held && a0.kx * a0.ky >= RELIEF.shrink * vx * vy ? [vx, vy] : [Math.max(vx, a0.kx), Math.max(vy, a0.ky)];
     if (kx > this.most || ky > this.most) return null;
     if (kx !== this.atlas.kx || ky !== this.atlas.ky) this.allocate(gl, kx, ky);
     const S = HEIGHTS.most, a = this.atlas, inView = [];
@@ -1442,7 +1443,7 @@ class Relief {
     const far = Math.hypot(world[0], world[1]) >= RELIEF.farPx;
     this.want(instance, far || held ? [] : keys);
     const heldBack = !far && held && keys.some((key) => !this.files.has(`${instance}/${key}`));
-    const gl = this.gl, files = this.place(gl, instance, keys, far);
+    const gl = this.gl, files = this.place(gl, instance, keys, far, held);
     if (!files) return false;
     const light = under ? underLight() : oneLightAt(hour, night, sun), coarse = this.coarseMap(gl, instance);
     const high = Math.max(coarse.top, ...files.map((f) => f.top)), top = Number.isFinite(high) ? high : 0;

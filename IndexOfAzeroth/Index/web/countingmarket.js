@@ -150,6 +150,9 @@ function ctmGoldDayTip(r) {
     ctmW("cell.goldday.rare"), carries].join("\n");
 }
 
+const ctmDoubt = (d) => `<span class="muted" title="${esc(ckW("doubt.tip", { asked: moneyText(Math.round(d.asked)),
+  siblings: moneyText(Math.round(d.siblings)), n: num(d.n) }))}">${esc(ckW("doubt"))}</span>`;
+
 function ctmColumns(now, crafts = true, rate = true) {
   const pooled = (r) => String(r.item).endsWith(":pooled");
   const flags = (r) => [pooled(r) && ["pooled", "flag.pooled"], r.vendor && ["vendor", "flag.vendor"], r.bait && ["bait", "flag.bait"],
@@ -185,7 +188,8 @@ function ctmColumns(now, crafts = true, rate = true) {
     { key: "item", label: ctmW("col.item"), value: (r) => (r.name || r.item).toLowerCase(), cell: name },
     { key: "state", label: ctmW("col.state"), value: (r) => r.change, cell: (r) => (r.state ? `<span class="ctm-state ck-tone-${ckToneOf(r.state)}"
       title="${esc(ctmHeldTip(ctm.data, r.state, true))}">${esc(ctmState(r.state, r.uncertain))}</span>` : "") },
-    { key: "price", label: ctmW("col.price"), num: true, value: (r) => r.price, cell: (r) => (r.price ? ckGold(Math.round(r.price)) : thin) },
+    { key: "price", label: ctmW("col.price"), num: true, value: (r) => r.price,
+      cell: (r) => (r.price ? ckGold(Math.round(r.price)) : r.doubt ? ctmDoubt(r.doubt) : thin) },
     ...craft,
     { key: "change", label: ctmW("col.change"), tip: ctmW("col.change.tip"), num: true, value: (r) => r.change, cell: (r) => (r.change == null ? "" : esc(ctmChange(r.change))) },
     { key: "listed", label: ctmW("col.listed"), tip: ctmW("col.listed.tip"), num: true, value: (r) => r.listed,

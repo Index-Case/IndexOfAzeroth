@@ -71,11 +71,15 @@ class PROCESSENTRY32W(ctypes.Structure):
                 ("szExeFile", ctypes.c_wchar * 260)]
 
 
+def kernel32_held():
+    return ctypes.PyDLL("kernel32", use_last_error=True)
+
+
 def running_folders():
     if live_off():
         return []
     programs = {exe.lower() for exe in CLIENT_EXES}
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32 = kernel32_held()
     kernel32.CreateToolhelp32Snapshot.restype = wt.HANDLE
     snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)
     if snap in (None, wt.HANDLE(-1).value):
@@ -266,7 +270,7 @@ def from_registry():
 
 
 def fixed_drives():
-    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32 = kernel32_held()
     mask = kernel32.GetLogicalDrives()
     return [f"{d}:\\" for i, d in enumerate(string.ascii_uppercase) if mask >> i & 1 and kernel32.GetDriveTypeW(f"{d}:\\") == 3]
 

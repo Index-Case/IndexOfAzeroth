@@ -68,7 +68,7 @@ const isWished = (id) => !!dungeon.stars?.includes(id);
 function starredLoot(b, det) {
   const ids = (b?.loot || []).filter((id) => isWished(id) && det.items[id]);
   if (!ids.length) return "";
-  const names = ids.map((id) => `<span class="q${esc(det.items[id].q)}" data-tip="${id}">${esc(det.items[id].n)}</span>`);
+  const names = ids.map((id) => `<span class="q${esc(det.items[id].q)}" data-tip="${id}">${esc(det.items[id].n)}</span>${copyKeyHtml(det.items[id].n)}`);
   return word("page.dungeon.stars.next", { name: esc(b.name), loot: names.join(", ") });
 }
 

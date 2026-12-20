@@ -1,0 +1,6 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: item, name, count, line
+
+on = Use {item} on {name}
+on.count = Use {item} on {count} {name}
+line = Use {item} on {name} for {count} {line}

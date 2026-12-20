@@ -1,6 +1,27 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.27-alpha
+
+### Questing
+- New: Speed leveling compares quests and travel from your current position to your target level.
+- New: Turn automatic flights on or off beside the guide settings. Hold Shift to choose one flight yourself.
+- Changed: More priority for nearby objectives after pickup and quick finishes on quests already in progress.
+- Fixed: Guidance switching to another pickup as you reach a hand-in.
+- Fixed: Missing turns on the addon map after a reload.
+
+### Travel
+- New: See boat and zeppelin countdowns in Places after a crossing. Connected players share the latest times.
+- New: Ships and zeppelins on the map and wings under your class arrow during flights.
+- Changed: Route comparisons include short waits for your Hearthstone and the risk of meeting much higher level players on PvP realms.
+- Fixed: Routes cutting through walls at Gurubashi Arena.
+- Fixed: Slow map dragging in rain.
+
+### Gear and auctions
+- New: My Next Upgrades highlights auction finds for your character.
+- Changed: Faster comparisons when you change your buying budget.
+- Fixed: Blank progress displays while the Auction House works out what to buy or sell.
+
 ## 0.1.26-alpha
 
 **This release needs the new installer.** The Index can't update itself to this release. Download the new installer to get this release.

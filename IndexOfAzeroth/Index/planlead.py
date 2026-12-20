@@ -10,7 +10,7 @@ import ticks
 from plansteps import EPIC_CODE, log_load, log_room, split_work, step_ids
 
 TODO, DONE, WAIT, PARKED = 0, 1, 2, 4
-FIELDS = (("npc", "npc"), ("min", "min"), ("req", "req"), ("limit", "limit"), ("pre", "pre"), ("any", "any"),
+FIELDS = (("npc", "npc"), ("min", "min"), ("req", "req"), ("limit", "limit"), ("ac", "acceptStarts"), ("pre", "pre"), ("any", "any"),
           ("par", "par"), ("dis", "dis"), ("maybe", "maybe"), ("grp", "group"), ("trip", "trip"), ("cq", "cq"),
           ("what", "what"), ("need", "need"), ("en", "escortNpc"), ("get", "get"),
           ("ni", "npcId"), ("oi", "objectId"),
@@ -22,6 +22,10 @@ FIELDS = (("npc", "npc"), ("min", "min"), ("req", "req"), ("limit", "limit"), ("
 
 def dist(ax, ay, bx, by):
     return math.sqrt((ax - bx) ** 2 + (ay - by) ** 2)
+
+
+def starts_work(e):
+    return bool(e.get("ac") or e.get("limit"))
 
 
 def entries(steps):
@@ -317,14 +321,14 @@ class Look:
     def takes(self, e, s, b):
         if e["k"] == "T":
             return s == TODO or (s == PARKED and b == TODO)
-        if e["k"] != "P" or e.get("limit") or not self.expected(e):
+        if e["k"] != "P" or starts_work(e) or not self.expected(e):
             return False
         if s == TODO:
             return True
         return s == WAIT and e.get("req") is not None and self.waits_on(e) is None and self.level >= e["req"]
 
     def open(self, e, s, b):
-        return s != PARKED and self.takes(e, s, b) and not e.get("maybe") and not e.get("grp") and not e.get("limit")
+        return s != PARKED and self.takes(e, s, b) and not e.get("maybe") and not e.get("grp") and not starts_work(e)
 
     def after(self, s, t):
         a = (s.get("ids") or [None])[0]

@@ -2,6 +2,7 @@
 import re
 
 import director_rules
+import gamedata
 import mapzones
 import words
 
@@ -84,12 +85,28 @@ def objective(q, t, sentence):
     if own and (verb_first(own) or t.get("creditNpcs")):
         return own
     title = t.get("title") or t["name"]
+    used = used_on(t, title, own)
+    if used:
+        return used
     count = f"{t['count']} " if t.get("count", 1) > 1 else ""
     verb = KIND_VERBS.get(t.get("kind"))
     if verb:
         return f"{verb} {count}{title}"
     named = t["name"] if t.get("kind") == "explore" and verb_first(t["name"]) else None
     return next((s for s in (fronted(own), named, fronted(sentence(q, t["name"]))) if s), f"{GO} {title}")
+
+
+def used_on(t, title, own):
+    if t.get("kind") != "use" or not t.get("item") or not t.get("mobs"):
+        return None
+    item = gamedata.item_name(t["item"])
+    if not item:
+        return None
+    count = t.get("count") or 1
+    values = {"item": the(item), "name": title, "count": count}
+    if own and own.strip()[-1:] not in PUNCT:
+        return words.say("both.use.line", {**values, "line": own.strip()})
+    return words.say("both.use.on.count" if count > 1 else "both.use.on", values)
 
 
 def game_objective(q, said, sentence):

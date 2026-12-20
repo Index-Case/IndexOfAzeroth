@@ -138,14 +138,15 @@ def index_install():
         except (OSError, ValueError, game.GameNotFound):
             return
         path = os.path.join(ICONS, "index.json")
-        if build in _indexed["tried"] or (store.load_json(path, {}) or {}).get("build") == build:
+        was = store.load_json(path, {}) or {}
+        if build in _indexed["tried"] or (was.get("build"), was.get("naming")) == (build, icons.NAMING):
             return
         _indexed["tried"].add(build)
         try:
             names = icons.names(build, stored=True)
         except (OSError, ValueError, KeyError):
             return
-        store.save_json(path, {"build": build, "names": names}, indent=None)
+        store.save_json(path, {"build": build, "naming": icons.NAMING, "names": names}, indent=None)
 
 
 def make_icon(fid):
@@ -200,22 +201,13 @@ SPELL_TIPS = ItemTips("spell")
 
 
 _tables = {}
-_looked = {}
-LOOK_AGAIN = 1.0
 
 
 def client_table(name, key):
     path = os.path.join(ROOT, "data", name)
-    now, seen = time.monotonic(), _looked.get(path)
-    if seen and now - seen[0] < LOOK_AGAIN:
-        mtime = seen[1]
-    else:
-        try:
-            mtime = os.path.getmtime(path)
-        except OSError:
-            _looked.pop(path, None)
-            return None, {}, {}
-        _looked[path] = (now, mtime)
+    mtime = store.paced(path, lambda: store.stamp(path))
+    if mtime is None:
+        return None, {}, {}
     got = _tables.get((name, key))
     if not got or got[0] != mtime:
         data = store.load_json(path, {}).get(key, {})

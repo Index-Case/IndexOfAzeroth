@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: n, ago, span, word, lost
+# placeholders: n, ago, span, word, lost, asked, siblings
 
 age.min = {n} min
 age.h = {n} h
@@ -29,6 +29,9 @@ range.all = All
 range.tip = Sets the time span for every panel. Dragging across a time chart sets a custom span.
 range.picked = Custom
 range.picked.tip = This custom span comes from dragging across a time chart. Press 24h, 7d, 30d, 90d or All to go back to a set range.
+snapshot.in = Next auction house snapshot in {n} min
+snapshot.due = Next auction house snapshot is due
+snapshot.tip = Blizzard makes a new snapshot of this auction house about once an hour. The Index takes in the new prices as soon as the snapshot is out.
 
 card.age = Scan age: {span}
 card.count = Scans behind this figure: {n}
@@ -49,3 +52,6 @@ legend.noscan = No scan
 legend.noscan.tip = No scan covers this stretch of time.
 legend.scan = Scan
 legend.range = 90% range
+
+doubt = Price not believable
+doubt.tip = The listings of this suffix ask {asked}. The other {n} suffixes of this item sell for about {siblings}, and no stat on this suffix is worth that much more to any spec. The Index gives this suffix no market price from these listings.

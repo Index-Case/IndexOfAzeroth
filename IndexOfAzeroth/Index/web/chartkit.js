@@ -7,6 +7,7 @@ const CK_GAP_TIMES = 3;
 const CK_FADES = [[CK_DAY, 1], [CK_WEEK, 0.6], [Infinity, 0.3]];
 const CK_OLD = CK_DAY;
 const CK_RANGES = [["24h", CK_DAY], ["7d", CK_WEEK], ["30d", 30 * CK_DAY], ["90d", 90 * CK_DAY], ["all", 0]];
+const CK_SNAPSHOT_TICK_MS = 60000;
 const CK_VIEWS = ["chart", "diagram", "table"];
 const CK_STEPS = 5;
 const CK_SERIES = 6;
@@ -142,6 +143,20 @@ function ckRangeHtml(range, picked = false) {
     title="${esc(ckW("range.tip"))}">${esc(ckW(`range.${k}`))}</button>`).join("");
   const pick = picked ? `<span class="ck-picked" title="${esc(ckW("range.picked.tip"))}">${esc(ckW("range.picked"))}</span>` : "";
   return `<span class="ck-range" role="group">${keys}${pick}</span>`;
+}
+function ckSnapshotHtml(due, now = Date.now() / 1000) {
+  if (!due) return "";
+  ckSnapshotTicks();
+  return `<span class="ck-snapshot" data-ck-due="${+due}" title="${esc(ckW("snapshot.tip"))}">${esc(ckSnapshotText(+due, now))}</span>`;
+}
+const ckSnapshotText = (due, now) => (due > now ? ckW("snapshot.in", { n: Math.ceil((due - now) / 60) }) : ckW("snapshot.due"));
+let ckSnapshotTimer = 0;
+function ckSnapshotTicks() {
+  if (ckSnapshotTimer) return;
+  ckSnapshotTimer = setInterval(() => {
+    const now = Date.now() / 1000;
+    for (const el of document.querySelectorAll(".ck-snapshot[data-ck-due]")) el.textContent = ckSnapshotText(+el.dataset.ckDue, now);
+  }, CK_SNAPSHOT_TICK_MS);
 }
 function ckRangeClick(e) {
   const b = e.target.closest?.("button[data-ck-range]");
@@ -288,7 +303,7 @@ function ckItemHtml(it, o = {}) {
   const tip = ckTipKey(it.key), q = it.q != null ? [`q${it.q}`] : [], tag = o.open ? "button" : "span";
   const icon = o.icon === false ? "" : `<img class="${["mt-ico", ...q].join(" ")}" src="/icon/${esc(it.icon || "inv_misc_questionmark")}.jpg" alt="">`;
   return `<${tag}${o.open ? ` type="button" ${o.open}` : ""} class="${["ck-item", ...q, ...(o.cls || [])].join(" ")}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${
-    icon}${esc(it.name || it.key || "")}</${tag}>`;
+    icon}${esc(it.name || it.key || "")}</${tag}>${copyKeyHtml(it.name)}`;
 }
 
 const ckSorts = {};

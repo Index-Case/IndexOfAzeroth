@@ -2,6 +2,8 @@
 import math
 import time
 
+import stripreads
+
 import dayrecord
 
 from dungeons import share_stars
@@ -75,6 +77,17 @@ class Pages:
         return [got[k] for k in sorted(got)]
 
 
+class LogPages(Pages):
+
+    def __init__(self):
+        super().__init__()
+        self.whole = None
+
+    def drop(self):
+        self.sends.clear()
+        self.whole = None
+
+
 def name_items(index, e, q):
     also = [q["item"]] if q and q.get("item") else []
     for line in [*e["objectives"], *([e] if e.get("text") else [])]:
@@ -84,10 +97,16 @@ def name_items(index, e, q):
 
 
 def take_questlog(hub, coming, data):
-    pages = coming.add((hub.characters.current, data["gen"]), data["page"], data["pages"], data["entries"])
-    if pages is None:
+    pages = coming.add(data["gen"], data["page"], data["pages"], data["entries"])
+    if pages is not None:
+        coming.whole = [e for page in pages for e in page]
+    return questlog_known(hub, coming)
+
+
+def questlog_known(hub, coming):
+    if coming.whole is None or not hub.characters.confirmed():
         return None
-    entries = [e for page in pages for e in page]
+    entries, coming.whole = coming.whole, None
     book = questplan.book()
     if hub.questpois.note(entries, book, lambda m, x, y: world_pos(m, x / 100, y / 100)) and getattr(hub, "watch", None):
         hub.watch.poke()
@@ -104,7 +123,7 @@ def take_questlog(hub, coming, data):
         if learnt:
             e["poiLearnt"] = learnt
     held, char = hub.extra.get("questlog") or {}, hub.characters.current
-    if not hub.characters.confirmed() or (held.get("char") == char and held.get("entries") == entries):
+    if held.get("char") == char and held.get("entries") == entries:
         return None
     return {"char": char, "at": round(time.time()), "entries": entries}
 
@@ -117,8 +136,21 @@ def party_gone_after(stats, now):
 
 
 CHARACTER_EXTRAS = ("run", "guide", "group", "quests", "epic", "questlog", "loaded", "equipped", "rolls", "auras",
-                    "watched", "queue", "legacyPoints", "director", "loopStops", "camps", "sides", "roster", "sheet")
+                    "watched", "queue", "notices", "legacyPoints", "director", "loopStops", "camps", "sides", "roster", "sheet")
 ROSTER_GONE = 150.0
+NOTICE_LIVE = 600
+OPEN_LISTS = {"rolls": "rolls", "notices": None}
+
+
+def ended_lists(hub, now):
+    out = {}
+    for kind, field in OPEN_LISTS.items():
+        value = hub.extra.get(kind)
+        entries = (value or {}).get(field) if field else value
+        kept = [e for e in entries or () if e["ends"] > now]
+        if len(kept) < len(entries or ()):
+            out[kind] = {**value, field: kept} if field else kept
+    return out
 
 
 def game_epic_report(hub, report):
@@ -139,7 +171,7 @@ class Reading:
         self.trainer = Pages()
         self.proftrainer = Pages()
         self.recipes = Pages()
-        self.questlog = Pages()
+        self.questlog = LogPages()
         self.explored = Pages()
         self.sheet = Pages()
         self.group_seen = 0.0
@@ -157,9 +189,39 @@ class Reading:
         self.walked = None
         self.setups, self.setups_until = {}, 0.0
 
+    def strip_back(self):
+        self.questlog.drop()
+
     def read(self):
         self.state = self.status = self.bars = None
         self.extra = {}
+
+
+class FirstKnown:
+
+    def __init__(self):
+        self.first, self.at, self.said = None, {}, False
+
+    def look(self, hub, r, now):
+        if self.said:
+            return
+        if self.first is None:
+            self.first = now
+        me = hub.characters.confirmed()
+        if me is None:
+            return
+        log = hub.extra.get("questlog") or {}
+        if isinstance((r.state or {}).get("level"), int):
+            self.at.setdefault("level", now - self.first)
+        known = {"who": True, "side": bool(me.get("faction")) and "level" in self.at,
+                 "log": log.get("char") == hub.characters.current and log.get("at", 0) >= int(self.first)}
+        for what, yes in known.items():
+            if yes:
+                self.at.setdefault(what, now - self.first)
+        if all(k in self.at for k in ("who", "side", "log")):
+            self.said = True
+            log_note(f"the strip's first read: who plays known after {self.at['who']:.1f} s, the side and level after "
+                     f"{self.at['side']:.1f} s, the whole quest log after {self.at['log']:.1f} s")
 
 
 FRAME_KINDS = {}
@@ -567,12 +629,27 @@ def take_queue(hub, r, data):
     keep_extra(hub, r, "queue", queue)
 
 
+@handles("notices")
+def take_notices(hub, r, data):
+    held, now = {e["n"]: e for e in hub.extra.get("notices") or []}, time.time()
+    places = {d["key"]: d["name"] for d in getattr(getattr(hub, "dungeons", None), "list", None) or []}
+    out = []
+    for e in data:
+        was = held.get(e["n"]) or {}
+        same = was.get("kind") == e["kind"] and was.get("name") == e["name"]
+        what = item_name(e["item"]) if e["kind"] == "trade" else places.get(e["dungeon"])
+        at = held_time(was.get("at") if same else None, e["ago"], now)
+        out.append({**{k: v for k, v in e.items() if k != "ago"}, "what": what, "at": at, "ends": at + NOTICE_LIVE})
+    keep_extra(hub, r, "notices", out)
+
+
 @handles("character")
 def take_character(hub, r, data):
     if hub.characters.identity(data):
         r.extra.update(dict.fromkeys(CHARACTER_EXTRAS))
         r.new_character()
         hub.routes.fly = FLY
+    keep_questlog(hub, r, questlog_known(hub, r.questlog))
     hub.world.pace.current = hub.characters.current
     hub.respawns.sync()
 
@@ -646,7 +723,11 @@ def take_legacy(hub, r, data):
 
 @handles("rolls")
 def take_rolls(hub, r, data):
-    keep_extra(hub, r, "rolls", data)
+    key = lambda roll: roll.get("key", roll["item"])
+    held, now = {key(e): e["ends"] for e in (hub.extra.get("rolls") or {}).get("rolls") or ()}, time.time()
+    out = [{**{k: v for k, v in roll.items() if k != "left"}, "ends": held_time(held.get(key(roll)), -roll["left"], now)}
+           for roll in data["rolls"]]
+    keep_extra(hub, r, "rolls", {**data, "rolls": out})
 
 
 @handles("gathers")
@@ -772,8 +853,12 @@ def take_completed(hub, r, data):
 @handles("questlog")
 def take_questlog_frame(hub, r, data):
     logged = take_questlog(hub, r.questlog, data)
-    got = len(r.questlog.sends.get((hub.characters.current, data["gen"]), ()))
+    got = len(r.questlog.sends.get(data["gen"], ()))
     hub.questlog_coming = (got, data["pages"]) if got else None
+    keep_questlog(hub, r, logged)
+
+
+def keep_questlog(hub, r, logged):
     if logged:
         r.extra["questlog"] = logged
         if getattr(hub, "watch", None):
@@ -887,27 +972,36 @@ def reload_frame(reloads, kind, now):
         reloads.back(now)
 
 
-def strip_loop(hub):
-    from capture import StripReader
-    reader = StripReader()
+def strip_loop(hub, source=None):
+    stats = LinkStats()
+    if source is None:
+        stats.gauge()
+    source = source or stripreads.Process()
+    source.pace(READ_INTERVAL)
     r = Reading()
     reloads = Reloads()
     reloading = None
-    stats = LinkStats()
+    first_known = FirstKnown()
     last_frame, last_message, last_window, reads, errors = None, None, None, 0, 0
     trails_saved = time.time()
     last_read = 0.0
-    window_start = time.time()
-    while True:
-        started, seq, payload = time.time(), None, None
+    window_start = None
+    for read in source:
+        at, seq, payload = read.at, None, None
+        window_start = at if window_start is None else window_start
         try:
-            seq, payload, info = reader.read()
+            if read.raised is not None:
+                raise read.raised
+            if read.error is not None:
+                raise StripError(read.error)
+            seq, payload, info = read.seq, read.payload, read.info
             tap = getattr(hub, "strip_tap", None)
             if tap:
                 tap(seq, payload, info)
-            if time.time() - last_read > STRIP_GAP:
+            if at - last_read > STRIP_GAP:
                 hub.characters.hold()
-            last_read = hub.read_at = time.time()
+                r.strip_back()
+            last_read = hub.read_at = at
             hub.auction.strip_read(last_read)
             reads += 1
             r.read()
@@ -917,23 +1011,23 @@ def strip_loop(hub):
             else:
                 message = "reading strip"
                 new = (seq, payload) != last_frame
-                stale = new and stats.behind(seq, time.time())
+                stale = new and stats.behind(seq, at)
                 if new and not stale:
                     try:
                         kind, data = parse_frame(payload)
-                        stats.frame(seq, kind, time.time())
+                        stats.frame(seq, kind, at)
                     except StripError as e:
                         kind, data = "unread", None
-                        if stats.unread(seq, str(e), time.time()):
+                        if stats.unread(seq, str(e), at):
                             log_note(f"a strip frame this server doesn't read: {e}")
-                    reload_frame(reloads, kind, time.time())
+                    reload_frame(reloads, kind, at)
                     handler = FRAME_KINDS.get(kind)
                     if handler:
                         handler(hub, r, data)
             if hub.paths.terrain.trails_dirty and time.time() - trails_saved > 60:
                 hub.paths.terrain.save_trails()
                 trails_saved = time.time()
-            if hub.extra.get("group") and time.time() - r.group_seen > party_gone_after(stats, time.time()):
+            if hub.extra.get("group") and time.time() - r.group_seen > party_gone_after(stats, at):
                 r.extra["group"] = None
             if hub.extra.get("roster") and time.time() - r.roster_seen > ROSTER_GONE:
                 r.extra["roster"] = None
@@ -943,8 +1037,10 @@ def strip_loop(hub):
                 hub.publish(state=r.state, status=r.status, bars=r.bars,
                             link={"ok": True, "message": message, "block": info["block"], "window": "shown"}, **r.extra)
             last_frame, last_message, last_window = (last_frame if stale else (seq, payload)), message, "shown"
-            stats.work(time.time() - started, time.time())
+            stats.work(read.late, at)
+            stats.handled(at, read.sent, read.taken, time.time())
             look_moves(hub)
+            first_known.look(hub, r, at)
         except StripError as e:
             errors += 1
             reloads.lost()
@@ -954,12 +1050,10 @@ def strip_loop(hub):
                 tap(None, None, {"error": message})
             if message == "anchor not found":
                 message = "The strip isn't visible. Is the WoW window on screen and uncovered?"
-            window = reader.sight() if hasattr(reader, "sight") else None
+            window = read.sight if read.error is not None else "shown"
             if message != last_message or window != last_window:
                 hub.publish(link={"ok": False, "message": message, "window": window})
                 last_message, last_window = message, window
-            if "not found" in message or "minimized" in message:
-                time.sleep(1)
         except Exception as e:
             errors += 1
             log_error("strip reader")
@@ -968,18 +1062,20 @@ def strip_loop(hub):
             if message != last_message:
                 hub.publish(link={"ok": False, "message": message})
                 last_message = message
-        note = reloads.link(time.time())
+        ended = ended_lists(hub, time.time())
+        if ended:
+            hub.publish(**ended)
+        note = reloads.link(at)
         if note != reloading:
             hub.publish(link={"reloading": note})
             reloading = note
-        elapsed = time.time() - window_start
+        elapsed = at - window_start
         if elapsed >= 2:
-            hub.publish(link={"reads": reads, "errors": errors, "rate": round(reads / elapsed, 1), **stats.summary(time.time()),
-                              "gameRunning": bool(game.seen_running())})
+            hub.publish(link={"reads": reads, "errors": errors, "rate": round(reads / elapsed, 1), **stats.summary(at),
+                              "gameRunning": read.running})
             reads = errors = 0
-            window_start = time.time()
-        interval = SCAN_READ_INTERVAL if hub.auction.running() else READ_INTERVAL
-        time.sleep(max(0, interval - (time.time() - started)))
+            window_start = at
+        source.pace(SCAN_READ_INTERVAL if hub.auction.running() else READ_INTERVAL)
 
 
 KILL_AFTER_FIGHT = 1.5

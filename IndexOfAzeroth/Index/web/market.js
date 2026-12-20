@@ -26,8 +26,11 @@ const market = {
   finder: { text: "", full: false, ask: 0, busy: false, failed: false, found: [], more: false, wait: 0,
             hunt: { line: -1, last: -1, shown: 0, held: false, timer: 0, lines: AH_LINES } },
   view: "search",
-  up: { ask: 0, busy: false, failed: false, known: true, slots: [], apart: [], rows: [], open: new Set() },
+  up: { ask: 0, busy: false, waiting: false, failed: false, known: true, slots: [], apart: [], rows: [], open: new Set(), colours: true,
+        picked: new Set(), goTo: false },
   givers: { ask: 0, busy: false, failed: false, find: null, list: null, from: "search", heat: null },
+  finds: null,
+  popped: null,
 };
 const UP_LINES = Object.values(wordsOf("page.items.up.wait"));
 const UP_ICON = "inv_chest_cloth_17";
@@ -55,6 +58,7 @@ function takeSnapshot(snap) {
     Object.assign(market, { seen: brief, version: v, character: who });
     loadMarket();
   }
+  takeFinds(snap.upgradeFinds);
 }
 function briefChanged(was) {
   if (scanWhy(was) && !scanWhy(market.brief) && market.brief?.lastScanComplete) {
@@ -312,11 +316,12 @@ function findPrice(a) {
   if (!a?.last) return "";
   return html`<span class="market-older">${inCoins(a.last.price)}</span><small>${word("page.items.price.older", { when: ago(a.last.at) })}</small>`;
 }
-function findRow(e, i, line = findLine(e)) {
+function findRow(e, i, line = findLine(e), source = null) {
   const src = e.iconStored ? `${e.icon}.jpg` : market.iconsIn.has(e.item) ? `${e.icon}.jpg?in=1` : "inv_misc_questionmark.jpg";
   const price = findPrice(e.ah);
-  return html`<div class="market-row" data-find="${i}"><span class="market-item" data-tip="${e.item}" data-tip-ah="full"><img class="market-ic q${e.q}"
-    src="/icon/${src}" alt=""><span class="market-name q${e.q}">${e.name}<small>${line}</small></span><span class="market-price">${price}</span></span><span
+  const behind = source ? html`<span class="up-src-name" aria-hidden="true">${word(`page.items.up.source.${source}`)}</span>` : "";
+  return html`<div class="market-row${source ? " up-src" : ""}"${source ? raw(` data-src="${source}"`) : ""} data-find="${i}">${behind}<span class="market-item" data-tip="${e.item}" data-tip-ah="full"><img class="market-ic q${e.q}"
+    src="/icon/${src}" alt=""><span class="market-name q${e.q}">${e.name}${raw(copyKeyHtml(e.name))}<small>${line}</small></span><span class="market-price">${price}</span></span><span
     class="market-keys">${ITEM_KEYS.map((k) => itemKeyHtml(e, i, k))}</span></div>`;
 }
 
@@ -324,11 +329,12 @@ function findRow(e, i, line = findLine(e)) {
 const UP_TAG = { clear: "up", weak: "gold", debatable: "debatable" };
 function upTime(w) {
   if (w.abroad) return word("page.items.up.time.far");
+  if (w.unplaced) return word("page.items.up.time.unplaced");
   return w.away == null ? "" : wordCount("page.items.up.time", Math.max(1, Math.round(w.away)));
 }
 const UP_WAYS = {
   quest: (w) => (w.before ? wordCount("page.items.up.way.chain", w.before, { quest: w.quest }) : word("page.items.up.way.quest", { quest: w.quest })),
-  vendor: (w) => word("page.items.up.way.vendor", { vendor: w.vendor }),
+  vendor: (w) => word(w.pvp ? "page.items.up.way.vendor.pvp" : "page.items.up.way.vendor", { vendor: w.vendor }),
   auction: () => word("page.items.up.way.auction"),
   drop: (w) => word("page.items.up.way.drop", { mob: w.mob, kills: num(w.kills) }),
   once: (w) => wordCount("page.items.up.way.once", w.respawn, { mob: w.mob, kills: num(w.kills) }),
@@ -343,6 +349,10 @@ const UP_WAYS = {
     return w.chance ? wordCount("page.items.up.way.run", w.runs, { from }) : word("page.items.up.way.run.any", { from });
   },
 };
+const UP_SOURCES = { quest: "quest", vendor: "vendor", auction: "auction", drop: "grind", once: "named", run: "dungeon",
+  craft: "profession", gather: "gathering" };
+const UP_SOURCES_APART = { run: { raid: "raid" }, vendor: { pvp: "pvpvendor" } };
+const upSource = (w) => Object.entries(UP_SOURCES_APART[w.kind] || {}).find(([flag]) => w[flag])?.[1] || UP_SOURCES[w.kind] || null;
 const upWhere = (w) => (w.zone ? word("page.items.up.where", { zone: w.zone }) : "");
 function rareMark(way) {
   if (!way.rare) return "";
@@ -357,14 +367,39 @@ function dropChance(way) {
   return word("page.gear.upgrades.drop", { chance: chanceText(way.drop) });
 }
 const upWay = (w) => [[UP_WAYS[w.kind](w), dropChance(w), upWhere(w), upTime(w)].filter(Boolean).join(", "), rareMark(w)].filter(Boolean).join(". ");
-function upLine(e) {
-  return html`${raw(levelUpMark(e.up, e.from))}<span class="j-tag ${UP_TAG[e.kind] || "gold"}">${e.tag}</span> ${upWay(e.way)}`;
+function upPurse(w, f) {
+  const silver = Math.ceil((w.short || 0) / 100);
+  const short = silver >= 100 ? wordCount("page.items.up.short", Math.ceil(silver / 100))
+    : silver ? wordCount("page.items.up.short.silver", silver) : "";
+  const fair = (key, copper) => raw(lineHtml(wordMoney(key, { price: Math.round(copper / 100) * 100 })));
+  const good = f ? f.good && f.fair : w.good && w.typical;
+  return html`${short ? html`. <span class="fit red">${short}</span>` : ""}${w.dear
+    ? html`. <span class="fit yellow">${fair("page.items.up.dear", w.typical)}</span>` : ""}${good
+    ? html`. <span class="fit green">${fair("page.items.up.good", good)}</span>` : ""}`;
 }
+function upLine(e, i) {
+  const f = e.find;
+  const mark = f?.new ? html`<span class="up-new" title="${word("page.items.up.find.new")}">!</span>` : "";
+  const gains = (e.gains || []).map(([k, d]) => statWords(k, d, true)).join(", ");
+  const over = f ? html`<span class="up-over">${e.hand ? `${upHandText(e)}: ${gains}`
+    : e.moves?.name ? word("page.items.up.find.over.moves", { item: e.over?.name, moved: e.moves.name, gains })
+    : e.over?.name ? word("page.items.up.find.over", { item: e.over.name, gains })
+    : word("page.items.up.find.over.empty", { gains })}<button type="button" class="mob-go up-dismiss" data-up-dismiss="${i}"
+    title="${word("page.items.up.find.dismiss.tip")}">${word("page.items.up.find.dismiss")}</button></span>` : "";
+  return html`${mark}${raw(levelUpMark(e.up, e.from))}<span class="j-tag ${UP_TAG[e.kind] || "gold"}">${e.tag}</span> ${upWay(e.way)}${upPurse(e.way, f)}${f ? "" : upHand(e)}${over}`;
+}
+const upHandText = (e) => (e.hand ? handLine({ slot: e.slot, over: e.over?.name || "", moved: e.moves?.name || "", also: e.hand.also }) : "");
+const upHand = (e) => (e.hand ? html`. <span class="up-hand">${upHandText(e)}</span>` : "");
 const upSlotName = (slot) => (GEAR_SLOTS.find(([s]) => s === slot) || [slot, ""])[1];
+const upPicked = (e) => market.up.picked.has(String(e.item));
 function upSlotHtml(s, fold) {
   const u = market.up, open = u.open.has(fold), more = s.items.length > 1;
-  const rows = (open ? s.items : s.items.slice(0, 1)).map((e) => findRow(e, u.rows.indexOf(e), upLine(e)));
-  const name = html`<span>${upSlotName(s.slot)}</span><small>${num(s.items.length)}</small>`;
+  const rows = (open ? s.items : s.items.slice(0, 1)).map((e) => {
+    const row = findRow(e, u.rows.indexOf(e), upLine(e, u.rows.indexOf(e)), u.colours ? upSource(e.way) : null);
+    return upPicked(e) ? html`<div class="up-picked">${row}</div>` : row;
+  });
+  const hidden = !open && s.items.slice(1).some((e) => e.find?.new);
+  const name = html`${hidden ? html`<span class="up-new" title="${word("page.items.up.find.new")}">!</span>` : ""}<span>${upSlotName(s.slot)}</span><small>${num(s.items.length)}</small>`;
   const head = more ? html`<button type="button" class="up-slot-head fold-plus" data-up-slot="${fold}" aria-expanded="${String(open)}">${name}</button>`
     : html`<div class="up-slot-head">${name}</div>`;
   return html`<div class="up-slot${open ? " open" : ""}">${head}${rows}</div>`;
@@ -372,22 +407,31 @@ function upSlotHtml(s, fold) {
 function upgradesHtml() {
   const u = market.up;
   const prio = statWeights.data ? prioLine() : "";
-  const head = html`<div class="up-head"><button type="button" class="qz-back" id="market-up-back">${word("page.items.up.back")}</button><b>${word("page.items.up.key")}</b>${raw(helpButton("upgrades"))}</div>
+  const colours = html`<label class="ql-close up-colours${u.colours ? "" : " off"}" title="${word("page.items.up.colours.tip")}"><input type="checkbox"
+    id="market-up-colours"${u.colours ? raw(" checked") : ""}> ${word("page.items.up.colours")}</label>`;
+  const head = html`<div class="up-head"><button type="button" class="qz-back" id="market-up-back">${word("page.items.up.back")}</button><b>${word("page.items.up.key")}</b>${colours}${raw(helpButton("upgrades"))}</div>
     <div class="up-weigh">${prio ? html`<p class="g-prio">${prio}</p>` : ""}${raw(statOrderKeyHtml())}</div>`;
+  if (u.waiting) return html`${head}<div class="up-empty">${word("page.items.up.ready")}</div>`;
   if (u.busy || u.failed) return head;
   if (!u.known) return html`${head}<div class="up-empty">${word("page.items.up.unknown")}</div>`;
   const apart = u.apart.length ? html`<div class="up-apart">${word("page.items.up.apart")}</div>${u.apart.map((s) => upSlotHtml(s, `a${s.slot}`))}` : "";
   if (!u.slots.length && !apart) return html`${head}<div class="up-empty">${word("page.items.up.empty")}<small>${word("page.items.up.empty.quip")}</small></div>`;
   return html`${head}${u.slots.map((s) => upSlotHtml(s, String(s.slot)))}${apart}`;
 }
-function askUpgrades() {
+function upColoursShown(on) {
+  market.up.colours = on;
+  if (market.view === "upgrades" && $("market-found")) renderMarketFound();
+}
+function askUpgrades(again = false) {
   const u = market.up, mine = ++u.ask;
   market.view = "upgrades";
   loadStatWeights();
-  Object.assign(u, { busy: true, failed: false });
-  marketHuntStart(UP_LINES);
-  renderMarketFound();
-  marketPaintHunt();
+  if (!again || u.waiting) {
+    Object.assign(u, { busy: true, failed: false });
+    marketHuntStart(UP_LINES);
+    renderMarketFound();
+    marketPaintHunt();
+  }
   const asked = getJson("/api/nextupgrades", { key: null });
   if (!asked) {
     u.busy = false;
@@ -395,10 +439,20 @@ function askUpgrades() {
   }
   return asked.then((j) => {
     if (mine !== u.ask) return;
-    Object.assign(u, { busy: false, known: j.known !== false, slots: j.slots || [], apart: j.apart || [], open: new Set() });
+    if (j.ready === false) {
+      u.waiting = true;
+      return renderMarketFound();
+    }
+    Object.assign(u, { busy: false, waiting: false, known: j.known !== false, slots: j.slots || [], apart: j.apart || [],
+                       open: again ? u.open : new Set() });
     u.rows = [...u.slots, ...u.apart].flatMap((s) => s.items);
+    for (const [s, fold] of [...u.slots.map((s) => [s, String(s.slot)]), ...u.apart.map((s) => [s, `a${s.slot}`])]) {
+      if (s.items.slice(1).some(upPicked)) u.open.add(fold);
+    }
     renderMarketFound();
     marketPaintHunt();
+    upGoTo();
+    findsSeen();
   }, (e) => {
     if (mine !== u.ask) return;
     Object.assign(u, { busy: false, failed: true });
@@ -407,10 +461,59 @@ function askUpgrades() {
     askFailed("No upgrades", e);
   });
 }
+function takeFinds(f) {
+  if (!f) return;
+  const was = market.finds;
+  market.finds = f;
+  const looking = market.view === "upgrades" && !$("market-menu")?.hidden;
+  $("btn-market")?.classList.toggle("finds-blink", f.new > 0 && !looking);
+  if (market.view === "upgrades" && (market.up.waiting || looking && was && was.version !== f.version)) askUpgrades(true);
+  if (f.big && f.big.scan !== market.popped && keptOr("cc.upgradePopup", true) !== false) popFinds(f.big);
+}
+function findsSeen() {
+  const seen = market.up.rows.filter((e) => e.find?.new).map((e) => [e.find.key, e.find.level]);
+  $("btn-market")?.classList.toggle("finds-blink", false);
+  if (seen.length) postJson("/api/upgradefinds", { seen }, { quiet: true });
+}
+function popFinds(big) {
+  market.popped = big.scan;
+  postJson("/api/upgradefinds", { popped: big.scan }, { quiet: true });
+  const items = big.items.map((b) => {
+    const hand = upHandText(b);
+    return { key: b.item, name: b.name, q: b.q, icon: b.icon,
+             line: [...wordMoney("page.items.up.pop.item", { price: b.price, fair: b.fair }), ...(hand ? [` ${hand}`] : [])] };
+  });
+  const more = big.items.length > 1;
+  ask({ key: `upgrade-finds:${big.scan}`, title: more ? word("page.items.up.pop.title.more") : word("page.items.up.pop.title"),
+        text: more ? word("page.items.up.pop.text.more") : word("page.items.up.pop.text"), items,
+        yes: word("page.items.up.pop.yes"), no: word("page.items.up.pop.no"), onYes: () => showFinds(big.items.map((b) => b.item)) });
+}
+function showFinds(items) {
+  Object.assign(market.up, { picked: new Set(items.map(String)), goTo: true });
+  market.view = "upgrades";
+  market.toggle(true);
+}
+function upGoTo() {
+  if (!market.up.goTo) return;
+  const row = $("market-found").querySelector(".up-picked"), box = row?.closest(".mob-scroll");
+  if (!box) return;
+  market.up.goTo = false;
+  box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - row.offsetHeight) / 2;
+}
+function dismissFind(e) {
+  if (!e?.find) return;
+  postJson("/api/upgradefinds", { dismiss: [e.find.key, e.find.level] }, { quiet: true });
+  const u = market.up;
+  for (const s of [...u.slots, ...u.apart]) s.items = s.items.filter((x) => x !== e);
+  u.slots = u.slots.filter((s) => s.items.length);
+  u.apart = u.apart.filter((s) => s.items.length);
+  u.rows = [...u.slots, ...u.apart].flatMap((s) => s.items);
+  renderMarketFound();
+}
 function showSearch() {
   if (market.view === "search") return;
   market.view = "search";
-  Object.assign(market.up, { busy: false });
+  Object.assign(market.up, { busy: false, waiting: false, picked: new Set(), goTo: false });
   market.up.ask++;
   market.givers.ask++;
   leaveGivers();
@@ -592,6 +695,11 @@ function drawGiverHeat(s, size, scale) {
 const shownFinds = () => (market.view === "upgrades" ? market.up.rows : market.view === "givers" ? [market.givers.find] : market.finder.found);
 function marketClicked(e) {
   if (itemKeyClicked(e)) return true;
+  const gone = e.target.closest?.("button[data-up-dismiss]");
+  if (gone) {
+    dismissFind(market.up.rows[+gone.dataset.upDismiss]);
+    return true;
+  }
   if (market.view === "givers" && giversClicked(e)) return true;
   const item = market.view !== "givers" && e.target.closest?.(".market-row[data-find] .market-item");
   if (item) {
@@ -733,6 +841,7 @@ function openMarket() {
   paintScan();
   renderMarketFound();
   marketPaintHunt();
+  if (market.view === "upgrades") askUpgrades(true);
   tickScan();
   loadMarket();
   setTimeout(() => $("market-find")?.focus(), 0);
@@ -740,7 +849,10 @@ function openMarket() {
 function startMarket() {
   const menu = $("market-menu");
   market.toggle = dropdown($("btn-market"), menu, "k", openMarket, { el: $("market-bar"), title: word("page.items.title"), help: "market" });
-  menu.addEventListener("input", (e) => { if (e.target.id === "market-find") marketTyped(e.target.value); });
+  menu.addEventListener("input", (e) => {
+    if (e.target.id === "market-find") marketTyped(e.target.value);
+    else if (e.target.id === "market-up-colours") options.set("upgradecolours", e.target.checked);
+  });
   menu.addEventListener("click", marketClicked);
   menu.addEventListener("submit", (e) => {
     if (e.target.id !== "market-form") return;
@@ -764,6 +876,7 @@ if (typeof module === "object") {
                      itemKeyHtml, itemKeyClicked, farmForIt, gatherFor, questForIt, startCraftEpic, craftIt, buyItem, renderMarketFound, lookUp, openMarket, startMarket,
                      GIVER_KINDS, askGivers, giversBack, leaveGivers, giverZone, GIVER_ROWS, GIVERS_TABLE, giverRows, giverKey, GIVER_COLUMNS, giverRowAttrs, giversHtml, giverAt,
                      showGiver, farmGiver, giversClicked, giverLook, drawGiverHeat, chanceText,
-                     UP_LINES, UP_ICON, UP_TAG, UP_WAYS, upTime, rareMark, dropChance, upWay, upLine, upSlotName, upSlotHtml, upgradesHtml, askUpgrades, showSearch,
+                     UP_LINES, UP_ICON, UP_TAG, UP_WAYS, UP_SOURCES, UP_SOURCES_APART, upSource, upColoursShown, upTime, rareMark, dropChance, upWay, upLine, upHandText, upSlotName, upSlotHtml, upgradesHtml, askUpgrades, showSearch,
+                     takeFinds, findsSeen, popFinds, showFinds, upGoTo, upPicked, dismissFind,
                      shownFinds, marketClicked, keyHas, marketHuntBusy, COUNTING_ICON, countingKeyHtml };
 }

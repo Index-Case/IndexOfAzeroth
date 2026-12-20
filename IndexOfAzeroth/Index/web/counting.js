@@ -19,7 +19,7 @@ const cthRisk = (v) => {
   return Math.min(CTH_RISK_MOST, Math.max(CTH_RISK_LEAST, Math.round(r * 100) / 100));
 };
 const cth = { open: false, data: null, failed: false, house: null, tab: "scans", range: ckRangeOf(), picked: null,
-  show: ckStored("budget") === "all" ? "all" : "here", vendor: ckStored("vendor") === "1", risk: cthRisk(ckStored("risk")),
+  show: ckStored("budget") === "all" ? "all" : "here", vendor: ckStored("vendor") !== "0", risk: cthRisk(ckStored("risk")),
   timer: 0, again: 0, scroll: 0, recalc: false };
 const cthShow = () => `show=${cth.show}`;
 const CTH_W = wordsOf("page.counting.window"), CTS_W = wordsOf("page.counting.scans");
@@ -103,12 +103,17 @@ function cthRecalcHtml(d) {
     title="${esc(cthW(busy ? "recalc.busy.tip" : "recalc.tip"))}">${cthIcon("inv_misc_pocketwatch_01")}${esc(cthW("recalc"))}</button>`;
 }
 
+function cthSnapshotHtml(d) {
+  const s = market.brief?.served;
+  return s?.on && s.known && s.house === d.house ? ckSnapshotHtml(s.nextSnapshot) : "";
+}
+
 function cthHeaderHtml(d, all, shown) {
   const now = d.now;
   const list = ctpListKeyHtml();
   const working = cthWorking(d) ? `<p class="cth-line muted">${esc(cthW("working"))}</p>` : "";
   return `<div class="cth-head"><div class="cth-row">${cthHouseHtml(d)}<span class="cth-field"><span class="cth-label">${esc(cthW("range"))}</span>${
-    ckRangeHtml(cth.range, !!cth.picked)}</span></div>
+    ckRangeHtml(cth.range, !!cth.picked)}${cthSnapshotHtml(d)}</span></div>
     <div class="cth-row">${cthShowHtml(d)}${list}${cthRecalcHtml(d)}</div>${cthScansLine(all, shown, now)}${working}</div>`;
 }
 

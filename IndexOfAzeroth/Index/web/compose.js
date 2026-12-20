@@ -11,7 +11,8 @@ const compose = { since: 0, mode: null, view: null, loading: false, raf: 0, stre
 function producing(t) {
   if (!t || t.kind !== "epic" || t.waiting) return false;
   if (!t.startedAt) return false;
-  if (!t.data) return !askState("epic")?.error;
+  if (!t.data) return !askState("epic")?.error || planWorked(t);
+  if (!(t.data.steps || []).some((s) => s.at && epicCode(s))) return false;
   return !planWritten(t) && !planAskFailed() && !planBroke(t);
 }
 function planWritten(t) {

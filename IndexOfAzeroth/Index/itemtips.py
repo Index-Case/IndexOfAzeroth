@@ -84,7 +84,8 @@ class ItemTips:
         self.read = (NOT_READ, frozenset(), {})
 
     def none(self):
-        stamp = (store.stamp(self.index), store.stamp(self.fallback))
+        stamp = store.paced(("tooltips", self.index, self.fallback),
+                            lambda: (store.stamp(self.index), store.stamp(self.fallback)))
         with self.lock:
             if self.read[0] == stamp:
                 return self.read[1], self.read[2]

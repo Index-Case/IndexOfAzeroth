@@ -1,0 +1,6 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+# placeholders: delay, most
+
+delay = Delay from read to page, last minute
+delay.value = {delay} ms on average, the longest {most} ms
+lag = A lost frame is one the game drew and the Index never read. A stall is the reader coming to a frame later than a frame shows. The delay is the time from a frame's read to the page having it. All three are lag. Every and Longest gap show how long each kind of frame waits for its turn on the strip.

@@ -65,6 +65,7 @@ class AskError extends Error {
     this.name = "AskError";
     this.url = url;
     this.status = status;
+    this.at = Date.now();
   }
 }
 
@@ -102,6 +103,10 @@ function askState(key) {
   const a = asks.get(key);
   return a ? { out: !!a.out, error: a.out ? null : a.error } : null;
 }
+function askUnanswered(key, since = 0) {
+  const e = asks.get(key)?.error;
+  return e?.status === 0 && e.at > since;
+}
 function askNow(key) {
   const a = asks.get(key);
   if (a) a.until = 0;
@@ -117,9 +122,9 @@ function getJson(url, { key = url, init, accept = [], ...how } = {}) {
 
 const getBytes = (url) => fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null), () => null);
 
-const getPicture = (url, priority, signal) => fetch(url, { priority, signal })
+const getPicture = (url, priority, signal, written = true) => fetch(url, { priority, signal })
   .then((r) => (r.ok ? r.blob() : null))
-  .then((blob) => blob && createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" }))
+  .then((blob) => blob && createImageBitmap(blob, written ? { premultiplyAlpha: "none", colorSpaceConversion: "none" } : {}))
   .catch(() => null);
 
 const pictureSrc = (path, stamp) => (stamp == null || stamp === "" ? path : `${path}?v=${encodeURIComponent(stamp)}`);
@@ -249,6 +254,25 @@ function showToast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, TOAST_MS);
 }
+const COPY_KEY_ICON = `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><path d="M8.5 1.5h-6a1 1 0 0 0-1 1v6"/></svg>`;
+function copyKeyHtml(name) {
+  if (!name) return "";
+  const tip = esc(word("page.commands.name.copy"));
+  return `<button type="button" class="copy-key" data-copy-name="${esc(name)}" title="${tip}" aria-label="${tip}">${COPY_KEY_ICON}</button>`;
+}
+function copyName(name) {
+  const done = () => showToast(word("page.commands.name.copied", { name }));
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(name).then(done, () => fallbackCopy(name, done));
+  else fallbackCopy(name, done);
+}
+function copyKeyClicked(e) {
+  const key = e.target.closest?.("button[data-copy-name]");
+  if (!key) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  copyName(key.dataset.copyName);
+  return true;
+}
 function askFailed(what, e) {
   showToast(e?.status === 404 ? word("page.ask.failed.old", { what })
     : e?.status ? word("page.ask.failed.error", { what, status: e.status })
@@ -356,7 +380,7 @@ function moveCharStores(was, key) {
 }
 
 if (typeof module === "object") {
-  module.exports = { step, on, emit, UNFOCUSED_FPS, UNFOCUSED_EARLY_MS, frameCapMs, askFrame, dropFrame, ASK_WAIT_FIRST, ASK_WAIT_MOST, AskError, askFor, askWait, askState, askNow, getJson, postJson, noteGap, askLines,
+  module.exports = { step, on, emit, UNFOCUSED_FPS, UNFOCUSED_EARLY_MS, frameCapMs, askFrame, dropFrame, ASK_WAIT_FIRST, ASK_WAIT_MOST, AskError, askFor, askWait, askState, askUnanswered, askNow, getJson, postJson, noteGap, askLines,
                      getBytes, getPicture, pictureSrc, fetchUntil, PICTURE_AGAIN_MS, pictureFailed, linkBack, sameData, pressed, released, moved, setHtml, TOAST_MS, showToast, askFailed, tipPlace, inWindow, SLIDE_GAP, slidePlace, FLY_INTO_MS, flyInto, RecentMap,
                      keptOr, keepIn, CHAR_STORES, charStore, moveCharStores, columnSide, columnRoom };
 }

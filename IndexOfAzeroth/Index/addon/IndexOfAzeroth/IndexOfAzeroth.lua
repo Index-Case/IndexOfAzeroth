@@ -160,10 +160,9 @@ local function Apply()
 end
 
 local SLOW_EVERY = 3
-local SLOTS = { "status", "group", "bars", "status", "entrances", "group", "run", "status", "guide",
-                "group", "quests", "addons", "kills", "enemies", "gathers", "character", "taxi", "equipped", "bags", "bank",
-                "warband", "rolls", "epic", "sides", "refused", "loopstops", "heights", "legacy", "director", "directortext",
-                "camps" }
+local SLOTS = { "status", "bars", "entrances", "run", "guide", "group", "quests", "addons", "kills", "enemies",
+                "status", "gathers", "taxi", "equipped", "bags", "group", "bank", "warband", "rolls", "epic",
+                "status", "sides", "refused", "loopstops", "heights", "group", "legacy", "director", "directortext", "camps" }
 local SLOT_WHEN = { sides = function() return ns.SidesRunning and ns.SidesRunning() end,
                     refused = function() return ns.RefusedKept and ns.RefusedKept() end,
                     enemies = function() return ns.EnemiesDue and ns.EnemiesDue() end }
@@ -190,6 +189,7 @@ local ENCODERS = {
   regen = function() return ns.EncodeRegen() end,
   tracking = function() return ns.EncodeTracking() end,
   queue = function() return ns.Lfg.EncodeQueue() end,
+  notices = function() return ns.EncodeNotices() end,
   character = function() return ns.EncodeCharacter() end,
   characterNow = function() return ns.EncodeCharacter() end,
   taxi = function() return ns.EncodeTaxi() end,
@@ -246,7 +246,7 @@ local CHANGE_EVENTS = {
   PLAYER_EQUIPMENT_CHANGED = { "equipped" }, TAXIMAP_OPENED = { "taxi" }, SKILL_LINES_CHANGED = { "character" },
   PLAYER_GUILD_UPDATE = { "character" }, GROUP_ROSTER_UPDATE = { "roster" },
 }
-local RESEND = { character = 5, addons = 15, taxi = 30, equipped = 30, legacy = 60, roster = 30 }
+local RESEND = { addons = 15, taxi = 30, equipped = 30, legacy = 60, roster = 30 }
 local IDLE_KINDS = { "roster" }
 local SAME_KIND = { characterNow = "character", rollsNow = "rolls" }
 local changed, lastSent, sentAt = {}, {}, {}
@@ -274,6 +274,12 @@ local function IdleOverdue()
     if IdleDue(kind, 2) then return kind end
   end
 end
+local WHO_EVERY = 3
+local whoTried = -math.huge
+local function WhoDue()
+  return GetTime() - math.max(sentAt.character or -math.huge, whoTried) >= WHO_EVERY
+end
+ns.WHO_EVERY = WHO_EVERY
 local function NextChanged()
   for _, kind in ipairs(CHANGED_ORDER) do
     if changed[kind] then
@@ -355,13 +361,15 @@ ns.OnTick(ticker, "the strip", nil, function(_, dt)
     if live and ns.guideDirty then
       what = "guide"
     elseif live and ns.characterDirty then
-      what, ns.characterDirty = "characterNow", false
+      what, ns.characterDirty, whoTried = "characterNow", false, GetTime()
     elseif live and ns.statusDirty then
       what, ns.statusDirty = "status", false
     elseif live and ns.rollsDirty then
       what, ns.rollsDirty = "rollsNow", false
     elseif live and ns.queueDirty then
       what, ns.queueDirty = "queue", false
+    elseif live and ns.Notices and ns.Notices.dirty then
+      what = "notices"
     elseif live and ns.epicDirty then
       what = "epic"
     elseif live and not (ns.Auction and ns.Auction.Active()) and IdleOverdue() then
@@ -371,10 +379,10 @@ ns.OnTick(ticker, "the strip", nil, function(_, dt)
       what, paged = "sheet", true
     elseif live and pagesRun < PAGES_RUNNING and ns.LedgerDue and ns.LedgerDue() then
       what, paged = "ledger", true
-    elseif live and pagesRun < PAGES_RUNNING and ns.CompletedPending and ns.CompletedPending() then
-      what, paged = "completed", true
     elseif live and pagesRun < PAGES_RUNNING and ns.QuestLogPending and ns.QuestLogPending() then
       what, paged = "questlog", true
+    elseif live and pagesRun < PAGES_RUNNING and ns.CompletedPending and ns.CompletedPending() then
+      what, paged = "completed", true
     elseif live and pagesRun < PAGES_RUNNING and ns.SpellsPending and ns.SpellsPending() then
       what, paged = "spells", true
     elseif live and pagesRun < PAGES_RUNNING and ns.PetSpellsPending and ns.PetSpellsPending() then
@@ -399,6 +407,9 @@ ns.OnTick(ticker, "the strip", nil, function(_, dt)
       what, made, part = NextChanged()
     elseif not what and changed.status then
       what, changed.status = "status", nil
+    end
+    if not what and live and WhoDue() then
+      what, whoTried = "characterNow", GetTime()
     end
     if not what then
       repeat
@@ -433,6 +444,10 @@ ns.OnTick(ticker, "the strip", nil, function(_, dt)
     if live and ns.Lfg.QueueDue() then
       local ok, bytes, queuePart = pcall(ENCODERS.queue)
       if not ok then Report("queue", bytes) elseif Sendable("queue", bytes, queuePart) and ns.DrawStrip(bytes) then return end
+    end
+    if live and ns.Notices and ns.Notices.Due() then
+      local ok, bytes, noticesPart = pcall(ENCODERS.notices)
+      if not ok then Report("notices", bytes) elseif Sendable("notices", bytes, noticesPart) and ns.DrawStrip(bytes) then return end
     end
     if live and ns.EnemiesDue and ns.EnemiesDue() then
       local ok, bytes = pcall(ENCODERS.enemies)

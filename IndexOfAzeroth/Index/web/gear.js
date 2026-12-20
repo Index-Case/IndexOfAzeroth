@@ -41,6 +41,8 @@ const CLASS_NAMES = { 1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "P
 const STAT_WORDS = wordsOf("page.stats.short");
 const PERCENT_STATS = new Set(["hit", "crit", "spellhit", "spellcrit", "haste", "spellhaste", "expertise", "dodge", "parry", "block"]);
 const WEAPON_DAMAGE = new Set(["dps", "ohdps", "rdps", "wdps"]);
+const weaponStat = (k) => WEAPON_DAMAGE.has(k) || WEAPON_TRAITS.test(k);
+const traitHand = (k) => { const m = WEAPON_TRAITS.exec(k); return m ? (m[1] || "") + "dps" : null; };
 const NO_PLUS = new Set([...WEAPON_DAMAGE, "armor"]);
 
 function statWords(k, v, change, bare) {
@@ -110,7 +112,7 @@ const PRIO_WORDS = wordsOf("page.stats.long");
 const PER_BUDGET = { ap: 2, rap: 2.5, fap: 2.5, sp: 1.17, heal: 2.2, spfire: 1.4, spfrost: 1.4, sparcane: 1.4, spshadow: 1.4,
   spnature: 1.4, spholy: 1.4, hit: 0.1, spellhit: 0.1, crit: 0.071, spellcrit: 0.071, haste: 0.1, spellhaste: 0.1, expertise: 0.1, dodge: 0.083, parry: 0.05, block: 0.2,
   def: 0.83, blockvalue: 1.5, mp5: 0.4, hp5: 0.33, armor: 10, resist: 0.25, dps: 0.2, ohdps: 0.2, rdps: 0.2, wdps: 0.2 };
-const statRow = (w) => Object.keys(w).filter((k) => !WEAPON_DAMAGE.has(k))
+const statRow = (w) => Object.keys(w).filter((k) => !weaponStat(k))
   .sort((a, b) => perBudget(w, b) - perBudget(w, a) || (a < b ? -1 : a > b ? 1 : 0));
 function prioLine() {
   const { name, w, leveling, picked } = specInfo(), you = statWeights.data?.you;
@@ -136,13 +138,13 @@ function gearScore(it, w = weights()) {
 }
 
 const perBudget = (w, k) => (w[k] || 0) * (PER_BUDGET[k] ?? 1);
-const bestPerBudget = (w) => Math.max(0, ...Object.keys(w).filter((k) => !WEAPON_DAMAGE.has(k)).map((k) => perBudget(w, k)));
+const bestPerBudget = (w) => Math.max(0, ...Object.keys(w).filter((k) => !weaponStat(k)).map((k) => perBudget(w, k)));
+const foughtWith = (w) => Object.keys(w).filter((k) => weaponStat(k) && (w[k] || 0) > 0 && (w[traitHand(k) || k] || 0) >= WEAPON_OWN);
 const chaseCache = new WeakMap();
 function chaseStats(w) {
   if (chaseCache.has(w)) return chaseCache.get(w);
   const best = bestPerBudget(w);
-  const chase = new Set(Object.keys(w).filter((k) => !WEAPON_DAMAGE.has(k) && perBudget(w, k) >= best * CHASE_OF));
-  for (const k of WEAPON_DAMAGE) if ((w[k] || 0) >= WEAPON_OWN) chase.add(k);
+  const chase = new Set([...Object.keys(w).filter((k) => !weaponStat(k) && perBudget(w, k) >= best * CHASE_OF), ...foughtWith(w)]);
   chaseCache.set(w, chase);
   return chase;
 }
@@ -156,7 +158,7 @@ function othersStats(st, w, cls) {
   const best = bestPerBudget(w), specs = classes.filter((c) => c !== kin).flatMap((c) => c.specs);
   const own = (k) => perBudget(w, k) >= best * OURS_OF || (PAIR[k] && st[PAIR[k]] === st[k] && perBudget(w, PAIR[k]) >= best * OURS_OF)
     || (perBudget(w, k) >= best * KIN_OF && (kin?.specs || []).some((s) => chaseStats(s.w).has(k)));
-  return Object.keys(st).filter((k) => st[k] > 0 && !EVERYONE.has(k) && !WEAPON_DAMAGE.has(k) && !own(k)
+  return Object.keys(st).filter((k) => st[k] > 0 && !EVERYONE.has(k) && !weaponStat(k) && !own(k)
     && specs.some((s) => chaseStats(s.w).has(k)));
 }
 function classWeaponBudget(st, w, cls) {
@@ -166,7 +168,7 @@ function classWeaponBudget(st, w, cls) {
   return k ? st[k] / PER_BUDGET[k] : 0;
 }
 function budgetOf(st, keys) {
-  return keys.filter((k) => st[k] > 0 && k !== "armor" && !WEAPON_DAMAGE.has(k) && !(k.startsWith("spell") && PAIR[k] && st[PAIR[k]] === st[k]))
+  return keys.filter((k) => st[k] > 0 && k !== "armor" && !weaponStat(k) && !(k.startsWith("spell") && PAIR[k] && st[PAIR[k]] === st[k]))
     .reduce((sum, k) => sum + st[k] / (PER_BUDGET[k] ?? 1), 0);
 }
 
@@ -174,8 +176,7 @@ const ownCache = new WeakMap();
 function ownStats(w) {
   if (ownCache.has(w)) return ownCache.get(w);
   const best = bestPerBudget(w);
-  const own = new Set(Object.keys(w).filter((k) => !WEAPON_DAMAGE.has(k) && perBudget(w, k) >= best * OURS_OF));
-  for (const k of WEAPON_DAMAGE) if ((w[k] || 0) >= WEAPON_OWN) own.add(k);
+  const own = new Set([...Object.keys(w).filter((k) => !weaponStat(k) && perBudget(w, k) >= best * OURS_OF), ...foughtWith(w)]);
   ownCache.set(w, own);
   return own;
 }
@@ -197,7 +198,7 @@ function compareGear(item, worn, w = weights(), who = specLabel(), cls = app.sta
   if (net >= real && owned >= 0) {
     const holder = gains.filter((g) => !own.has(g[0])).sort((x, y) => y[2] - x[2])[0]?.[0];
     if (othersShare >= OTHERS_SHARE) [kind, why] = ["debatable", "others"];
-    else if (owned < real) [kind, why] = ["debatable", WEAPON_DAMAGE.has(holder) ? "holder" : "barely"];
+    else if (owned < real) [kind, why] = ["debatable", holder && weaponStat(holder) ? "holder" : "barely"];
     else if (owned >= Math.max(CLEAR_MIN, base * CLEAR_OF) && chased >= gain * CHASE_SHARE && loss <= gain * CLEAR_LOSS) kind = "clear";
     else [kind, why] = ["weak", chased < gain * CHASE_SHARE ? "offstats" : loss > gain * CLEAR_LOSS ? "trade" : "small"];
   }
@@ -209,9 +210,32 @@ function oneHit(list) {
     const a = list.find((e) => e[0] === melee), b = list.find((e) => e[0] === spell);
     if (a && b && Math.abs(a[1] - b[1]) < 0.01) { a[2] += b[2]; list.splice(list.indexOf(b), 1); }
   }
+  for (const e of list.filter((x) => /^(oh|r)?dmg\d+$/.test(x[0]))) {
+    const key = e[0].replace(/\d+$/, ""), a = list.find((x) => x[0] === key);
+    if (a) a[2] += e[2]; else list.push([key, e[1], e[2]]);
+    list.splice(list.indexOf(e), 1);
+  }
   return list;
 }
+function weaponRules(name = specInfo().name, cls = app.status?.classId) {
+  const s = (statWeights.data?.classes?.[cls]?.specs || []).find((x) => x.name === name);
+  return specSet(s, cls === app.status?.classId ? app.state?.level : 0).weapon || [];
+}
+const TRAIT_HAND = { "": "main", oh: "off", r: "ranged" };
+function weaponWords(cmp, rules) {
+  const moved = [...cmp.gains.map((g) => [g, "up"]), ...cmp.losses.map((l) => [l, "down"])]
+    .filter(([[k]]) => WEAPON_TRAITS.test(k)).sort((x, y) => y[0][2] - x[0][2]);
+  for (const [[k], way] of moved) {
+    const [, hand, what] = WEAPON_TRAITS.exec(k), trait = what === "swing" ? "procs" : "hits";
+    const rule = rules.find((r) => r.hand === TRAIT_HAND[hand || ""] && r.trait === trait);
+    if (rule) return word(`page.gear.verdicts.weapon.${trait}.${way}`, { ability: rule.ability });
+  }
+  return "";
+}
 function compareWords(cmp) {
+  return [statsWords(cmp), weaponWords(cmp, weaponRules()), cmp.hand].filter(Boolean).join(". ");
+}
+function statsWords(cmp) {
   const gains = cmp.gains.slice(0, 4).map(([k, d]) => statWords(k, d, true)).join(", ");
   const losses = cmp.losses.slice(0, 4).map(([k, d]) => statWords(k, -d, false, true)).join(", ");
   const verdict = { clear: word("both.upgrades.clear"), weak: word("both.upgrades.weak"), debatable: word("both.upgrades.debatable") };
@@ -236,12 +260,44 @@ function compareWords(cmp) {
   return said(cmp.why === "offstats" ? word("page.gear.verdicts.weak.offstats", fill) : word("page.gear.verdicts.weak.slight", fill), ...also);
 }
 
-function replaced(inv) {
-  const slots = inv === 13 && !wornIn(17)?.st?.ohdps ? [16] : SLOTS_FOR[inv] || [];
-  const worn = slots.map((s) => wornIn(s));
-  if (!worn.length || worn.some((w) => w === undefined)) return { known: false, against: null };
-  const weakest = worn.map((w, i) => ({ w, slot: slots[i], score: w ? gearScore(w) : -Infinity })).sort((x, y) => x.score - y.score)[0];
-  return { known: true, against: weakest.w, againstId: weakest.w ? app.equipped[weakest.slot - 1] : null, slot: weakest.slot };
+function replaced(inv, st = null) {
+  const off = wornIn(17), dual = inv === 13 && !!off?.st?.ohdps;
+  const slots = inv === 13 && !dual ? [16] : SLOTS_FOR[inv] || [];
+  const have = slots.map((s) => ({ slot: s, w: wornIn(s) }));
+  if (!have.length || have.some((p) => p.w === undefined)) return { known: false, against: null };
+  const main = dual ? have[0].w : null;
+  if (main && main.inv === 13) have.splice(1, 0, { slot: 16, w: { ...main, st: handsGivenUp(main.st || {}, off.st || {}), moves: true } });
+  const gain = (p) => (p.w ? gearScore({ st: inSlot(st, p.slot) }) - gearScore(p.w) : Infinity);
+  const ways = have.map((p) => ({ ...p, gain: gain(p) })).sort((x, y) => (y.gain > x.gain) - (y.gain < x.gain)), best = ways[0];
+  return { known: true, against: best.w, againstId: best.w ? app.equipped[best.slot - 1] : null, slot: best.slot, ways, inv };
+}
+function alsoIn(r, st) {
+  if (r.inv !== 13 || !r.ways) return null;
+  const other = r.ways.slice(1).find((p) => p.slot !== r.slot && compareGear({ st: inSlot(st, p.slot) }, p.w)?.kind);
+  return other ? other.slot : null;
+}
+const ONE_HANDERS = new Set([13, 21, 22]);
+function handWords(r, st) {
+  if (!r?.known || ![16, 17].includes(r.slot) || !ONE_HANDERS.has(r.inv)) return "";
+  const named = (slot) => gear.worn[app.equipped?.[slot - 1]]?.n || "";
+  const moves = !!r.against?.moves;
+  return handLine({ slot: r.slot, over: r.against ? named(moves ? 17 : r.slot) : "", moved: moves ? named(16) : "", also: alsoIn(r, st) });
+}
+function handLine({ slot, over, moved, also }) {
+  const hand = word(slot === 16 ? "page.gear.verdicts.hand.main" : "page.gear.verdicts.hand.off");
+  const line = moved ? word("page.gear.verdicts.hand.moves", { moved, item: over })
+    : over ? word("page.gear.verdicts.hand.replaces", { hand, item: over })
+    : word("page.gear.verdicts.hand.empty", { hand });
+  const lower = (s) => word(s === 16 ? "page.gear.verdicts.hand.main.lower" : "page.gear.verdicts.hand.off.lower");
+  return also ? `${line}. ${word("page.gear.verdicts.hand.both", { other: lower(also), hand: lower(slot) })}` : line;
+}
+function handsGivenUp(main, off) {
+  const moved = inSlot(main, 17), out = {};
+  for (const k of new Set([...Object.keys(main), ...Object.keys(off), ...Object.keys(moved)])) {
+    const v = (main[k] || 0) + (off[k] || 0) - (moved[k] || 0);
+    if (v) out[k] = v;
+  }
+  return out;
 }
 function inSlot(st, slot) {
   return slot === 18 ? asRanged(st) : slot === 17 ? damageAs(st, "ohdps") : st;
@@ -343,7 +399,9 @@ function gearRow(r, runnerUp, whyKey) {
   const w = weights();
   const stats = oneHit(Object.entries(it.st || {}).filter(([k]) => w[k] && k !== "armor").map(([k, v]) => [k, v, 0]))
     .map(([k, v]) => statWords(k, v)).join(", ");
-  const cmp = worn !== undefined ? compareGear({ ...it, st: inSlot(it.st, r.slot) }, worn) : null;
+  const got = worn !== undefined ? compareGear({ ...it, st: inSlot(it.st, r.slot) }, worn) : null;
+  const put = got && it.inv ? replaced(it.inv, it.st) : null;
+  const cmp = got && { ...got, hand: put?.slot === r.slot ? handWords(put, it.st) : "" };
   const warn = wearAt ? `<span class="fit red">${levelUpMark(r.up, wearAt)} ${word("page.gear.upgrades.worn-from", { level: wearAt })}</span>` : "";
   const open = gear.why.has(whyKey);
   const over = worn && { gain: esc(gainText(it, worn)), item: itemNamed(worn.n, wornId, worn.n) };

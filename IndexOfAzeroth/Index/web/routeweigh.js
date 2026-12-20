@@ -3,7 +3,8 @@
 
 const WEIGH_AFTER = 500;
 const WEIGH_POLL = 250;
-const WEIGH_SETTLE = 1200;
+const WEIGH_SETTLE = 600;
+const WEIGH_FADE = 750;
 const WEIGH_TINT = "gold";
 const weighing = new Map();
 let weighAsks = 0;
@@ -82,7 +83,7 @@ function weighStrength(w, x, now) {
   if (x.replaced) return 0;
   if (!w.answered) return 1;
   const since = now - w.answered - (w.won != null && x.c.includes(w.won) ? WEIGH_SETTLE : 0);
-  return lessMotion() ? (since < 0 ? 1 : 0) : clamp01(1 - since / PLAN_WAYS_FADE);
+  return lessMotion() ? (since < 0 ? 1 : 0) : clamp01(1 - since / WEIGH_FADE);
 }
 
 function animateRouteWeighing(now) {
@@ -107,6 +108,6 @@ function drawRouteWeighing(size, scale) {
 }
 
 if (typeof module === "object") {
-  module.exports = { WEIGH_AFTER, WEIGH_POLL, WEIGH_SETTLE, WEIGH_TINT, weighing, weighRoute, weighAnswered, readWeighing,
+  module.exports = { WEIGH_AFTER, WEIGH_POLL, WEIGH_SETTLE, WEIGH_FADE, WEIGH_TINT, weighing, weighRoute, weighAnswered, readWeighing,
     weighSaid, weighedIn, rideWay, weighStrength, animateRouteWeighing, drawRouteWeighing };
 }

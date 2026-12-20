@@ -361,7 +361,7 @@ function findResults(d) {
   add("Warband bank", "", d.warband);
   const rows = Object.entries(found).sort(([a], [b]) => app.itemInfo[a].n.localeCompare(app.itemInfo[b].n)).slice(0, 30).map(([id, holders]) => {
     const info = app.itemInfo[id], total = holders.reduce((sum, h) => sum + h.n, 0);
-    return `<div class="find-row">${altItemIcon(id, 0)}<span class="find-text"><span class="find-name q${info.q}" data-tip="${esc(id)}">${esc(info.n)}</span>
+    return `<div class="find-row">${altItemIcon(id, 0)}<span class="find-text"><span class="find-name q${info.q}" data-tip="${esc(id)}">${esc(info.n)}</span>${copyKeyHtml(info.n)}
       <small>${num(total)} in all: ${holders.map((h) => `${esc(h.who)} ${num(h.n)}${h.where ? ` in ${h.where}` : ""}`).join(", ")}</small></span></div>`;
   }).join("");
   return `<div class="find-results">${rows || `<p class="muted">No item by that name is in the bags or bank of any character on the board.</p>`}</div>`;

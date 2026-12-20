@@ -10,6 +10,7 @@ import layers
 from mapzones import world_pos
 import moblevels
 import profepics
+import protocol
 
 QUEST_ABOVE = 4
 GATHER_LAYERS = {"mining": "Mining", "herbalism": "Herbalism"}
@@ -240,7 +241,7 @@ class Lookup:
         cd = self.pd.cd
         return ({int(i) for i in self.rewards} | set(layers.seller_index(self.farm.world.services, sure=True))
                 | {int(i) for i in self.farm.world.item_drops()} | {int(i) for i, e in cd.items.items() if e.get("made")}
-                | set(self.loot()) | {int(i) for i in listed})
+                | set(self.loot()) | {k for k in map(protocol.parse_key, listed) if k is not None})
 
 
     def givers(self, item):
@@ -336,6 +337,10 @@ class Lookup:
 
 
     def keys(self, item, ah=None):
+        if protocol.split_key(item)[1]:
+            ah = self.auction([item]).get(str(item)) if ah is None else ah
+            return {"grind": None, "quest": None, "craft": None, "buy": None,
+                    "auction": (self.auctioneer() or {}).get("name") if (ah or {}).get("auctions") else None}
         quests, npc = self.quests(item), self.seller(item)
         house = None
         if not npc:
@@ -345,9 +350,11 @@ class Lookup:
                 "craft": True if self.crafts(item) else None, "buy": npc["name"] if npc else None, "auction": house}
 
     def sources(self, item, runs_only=False):
-        if runs_only:
-            return {"item": item, "auction": None, "auctioneer": None, "vendor": None, "grind": [], "once": [], "gather": [],
-                    "quests": [], "crafts": [], "runs": self.runs(item), "keys": None}
+        if runs_only or protocol.split_key(item)[1]:
+            ah = None if runs_only else self.auction([item]).get(str(item))
+            return {"item": item, "auction": ah, "auctioneer": self.auctioneer() if ah else None, "vendor": None,
+                    "grind": [], "once": [], "gather": [], "quests": [], "crafts": [],
+                    "runs": self.runs(item) if runs_only else [], "keys": None if runs_only else self.keys(item, ah or {})}
         nodes = [{"layer": layer, "name": node["n"], "skill": node.get("skill", 0)} for layer, node in self.nodes(item)]
         ah = self.auction([item]).get(str(item))
         return {"item": item, "auction": ah, "auctioneer": self.auctioneer() if ah else None, "vendor": self.vendor(item),

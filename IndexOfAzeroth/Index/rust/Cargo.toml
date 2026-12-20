@@ -1,0 +1,35 @@
+# The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
+[package]
+name = "wayloop"
+version = "0.1.0"
+edition = "2021"
+description = "The way search's loop and graph join for nav.py, the interpreter let go while they run"
+
+[lib]
+name = "wayloop"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module"] }
+numpy = "0.30"
+waycore = { path = "core" }
+
+[lints]
+
+[profile.release]
+codegen-units = 1
+lto = true
+
+[workspace]
+members = ["core"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+todo = "deny"
+dbg_macro = "deny"

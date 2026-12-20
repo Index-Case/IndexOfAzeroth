@@ -1,5 +1,4 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-import collections
 import math
 import time
 
@@ -163,7 +162,7 @@ def item(hub, house=None, key=None, since=0):
            "pooled": bool(info.get("pooled")),
            "vendor": gamedata.item_sell_price(key) if ident.isdigit() else None, "now": now, "summarising": got["summarising"], "seen": False, "scans": [],
            "band": [], "price": None, "support": None, "state": None, "volatility": [], "changes": [], "resets": [],
-           "breaks": [], "depth": None, "cheapest": None, "sales": None}
+           "breaks": [], "depth": None, "cheapest": None, "sales": None, "doubt": None}
     if not got["folder"] or not ident.isdigit():
         return out
     model = ad.load_model(got["folder"])
@@ -218,6 +217,7 @@ def item(hub, house=None, key=None, since=0):
                           "p90": round(ad.quantile([(v, 1) for v in sorted(recent)], 0.9), 2), "scans": len(recent)}
     out["volatility"] = [[t, round(v, 4)] for t, v in ad.volatility([(p[0], p[1]) for p in priced])]
     house_m = am.load(got["folder"]) or {}
+    out["doubt"] = next((r.get("doubt") for r in house_m.get("items") or () if r["item"] == key), None)
     import gamedata
     prior = (house_m.get("priors") or {}).get(am.subclass_of(gamedata.item_classes(), key), am.PRIOR_LEAST)
     shown = [(r, s, o) for r, s, o in zip(rows, states, out["scans"]) if r["t"] >= (since or 0)]
@@ -229,7 +229,7 @@ def item(hub, house=None, key=None, since=0):
 MARKET_COLUMNS = ["item", "name", "q", "icon", "sub", "price", "profit", "margin", "low", "high", "steps", "scans",
                   "state", "change", "listed", "average", "auctions", "cheapest", "wall", "seen", "bait", "reset",
                   "vendor", "day", "dayLow", "dayHigh", "daySteps", "dayCraft", "from", "pairs", "resetUnits",
-                  "uncertain"]
+                  "uncertain", "doubt"]
 HOLD_LEAST = 0.5
 
 
@@ -305,7 +305,7 @@ def market_row(r, info, holds, crafts=None):
             r["average"], r["auctions"], r["cheapest"], r["wall"], r["seen"], r["bait"], r["reset"], r["vendor"],
             s.get("day"), s.get("low"), s.get("high"), s.get("steps"), day_craft, s.get("from"), s.get("pairs"),
             s.get("reset"),
-            uncertain_state(st, holds)["uncertain"] if st.get("state") else None]
+            uncertain_state(st, holds)["uncertain"] if st.get("state") else None, r.get("doubt")]
 
 
 def market(hub, house=None):
@@ -394,65 +394,8 @@ def odds(hub, house=None):
     kept = backtest.load(got["folder"]) if got["folder"] else None
     if kept:
         out.update({k: kept.get(k) for k in ("made", "newest", "density", "price", "sales", "states", "picks")})
-    h = hub.auction.houses.get(got["house"]) if got["folder"] else None
-    m = am.load(got["folder"]) if got["folder"] else None
-    if h and m:
-        record, working = record_odds(h, hub.trades.view(got["house"]), m)
-        if record:
-            out["record"] = record["score"]
-        out["summarising"] = out["summarising"] or working
+        out["record"] = ((kept.get("picks") or {}).get("record") or {}).get("score") or out["record"]
     return out
-
-
-_record = {}
-_record_working = set()
-
-
-def record_odds(house, view, market, start=None):
-    import backtest
-    from serverlog import start_thread
-    ends = tuple(sorted((a["key"], a.get("outcome"), a.get("sure")) for a in view["auctions"]
-                        if a.get("outcome") in backtest.RECORD_ENDS))
-    stamp = (market.get("rests"), ends)
-    got = _record.get(house.folder)
-    if got and got[0] == stamp:
-        return got[1], False
-    if house.folder not in _record_working:
-        _record_working.add(house.folder)
-
-        def work():
-            try:
-                _record[house.folder] = (stamp, record_answer(house, view, market, ends))
-            finally:
-                _record_working.discard(house.folder)
-        (start or start_thread)("auction record odds", work)
-    got = _record.get(house.folder)
-    return (got[1] if got else None), house.folder in _record_working
-
-
-def record_answer(house, view, market, ends):
-    import auction
-    import auctionpicks
-    import backtest
-    import gamedata
-    ladders = {}
-
-    def ladder_at(sid, key):
-        if sid not in ladders:
-            read = ad.scan_rows(house, sid)
-            by = collections.defaultdict(list)
-            for r in (read or ([], None))[0]:
-                by[auction.row_key(r[0], r[1])].append(r)
-            ladders.clear()
-            ladders[sid] = None if read is None else {k: auctionpicks.ladder_of(v) for k, v in by.items()}
-        got = ladders[sid]
-        return None if got is None else got.get(key, [])
-    checks = []
-    if ends:
-        history = backtest.History(ad.day_files(house.folder), house.pool)
-        checks = backtest.record_checks(history, view["auctions"], ladder_at, (view.get("rules") or {}).get("durations"),
-                                        market.get("rules"), gamedata.item_classes())
-    return {"checks": checks, "score": backtest.score(checks)}
 
 
 def rounded(v):
@@ -460,7 +403,10 @@ def rounded(v):
 
 
 def state_answer(scans, price, now, low=None, high=None):
-    level, days = level_of(scans, now)
+    return state_at(*level_of(scans, now), price, low, high)
+
+
+def state_at(level, days, price, low=None, high=None):
     if level is None:
         return {"state": None, "days": days}
     change = price / level - 1
@@ -470,19 +416,58 @@ def state_answer(scans, price, now, low=None, high=None):
 
 
 def level_of(scans, now):
-    by_day = collections.defaultdict(list)
+    run, since = Level(), now - ad.LEVEL_DAYS * ad.DAY
     for s in scans:
-        if s["level"] is not None and s["t"] >= now - ad.LEVEL_DAYS * ad.DAY and not s.get("reset"):
-            by_day[day_of(s["t"])].append(s["level"])
-    if len(by_day) < ad.LEVEL_DAYS_LEAST:
-        return None, len(by_day)
-    return sum(sum(v) / len(v) for v in by_day.values()) / len(by_day), len(by_day)
+        if s["t"] >= since:
+            run.add(s["t"], s["level"], s.get("reset"))
+    return run.at(now)
+
+
+class Level:
+
+    def __init__(self):
+        self.places = {}
+        self.days = []
+        self.means = []
+        self.moved = set()
+
+    def add(self, t, level, reset=False):
+        if level is None or reset:
+            return
+        day = day_of(t)
+        at = self.places.get(day)
+        if at is None:
+            at = self.places[day] = len(self.days)
+            self.days.append(([], []))
+            self.means.append(None)
+        times, levels = self.days[at]
+        times.append(t)
+        levels.append(level)
+        self.moved.add(at)
+
+    def at(self, now):
+        means = self.means
+        for at in self.moved:
+            levels = self.days[at][1]
+            means[at] = sum(levels) / len(levels)
+        self.moved.clear()
+        since = now - ad.LEVEL_DAYS * ad.DAY
+        if self.days and self.days[0][0][0] < since:
+            means = []
+            for times, levels in self.days:
+                counted = [level for t, level in zip(times, levels) if t >= since]
+                if counted:
+                    means.append(sum(counted) / len(counted))
+        if len(means) < ad.LEVEL_DAYS_LEAST:
+            return None, len(means)
+        return sum(means) / len(means), len(means)
 
 
 HELD_SCANS = 3
+HELD_FOR = ad.DAY
 
 
-def state_run(scans, state, now, hold):
+def state_run(scans, state, now):
     priced = [s for s in scans if s["level"] is not None]
     since, run = now, 0
     for s in reversed(priced):
@@ -490,7 +475,7 @@ def state_run(scans, state, now, hold):
             break
         since, run = s["t"], run + 1
     before, _ = level_of([s for s in priced if s["t"] < since], now)
-    return {"since": since, "run": run, "held": run >= HELD_SCANS and now - since >= hold,
+    return {"since": since, "run": run, "held": run >= HELD_SCANS and now - since >= HELD_FOR,
             "before": None if before is None else round(before, 2)}
 
 
@@ -499,17 +484,30 @@ def house_fees(hub, house):
 
 
 
-def picks(hub, house=None, which="here", vendor_flips=False, risk=1.0):
+def picks_name(hub, which, vendor_flips, risk):
+    who = hub.characters.current if which == "here" else None
+    return f"{which}|{who or ''}|{int(vendor_flips)}|{risk:g}"
+
+
+def picks(hub, house=None, which="here", vendor_flips=True, risk=1.0):
     import auctionpicks
     import backtest
+    import countingcraft
+    import craftmoney
     import gamedata
     import goods
+    import profearn
     import trades
     got = hub.auction.listing_of(house)
     now = time.time()
     out = {"house": got["house"], "now": now, "summarising": got["summarising"], "made": None}
     m = am.load(got["folder"]) if got["folder"] else None
+    key = picks_name(hub, which, vendor_flips, risk)
     if not m or m.get("mark") != am.MARK:
+        kept = auctionpicks.answer_kept(got["folder"], key) if got["folder"] else None
+        if kept:
+            out.update(kept)
+            out.update(now=now, summarising=True)
         return out
     snap = hub.characters.snapshot()
     acts = goods.acted(hub, got, snap)
@@ -519,18 +517,23 @@ def picks(hub, house=None, which="here", vendor_flips=False, risk=1.0):
     purses = hub.characters.purses()
     money, fees = budget(purses, hub.characters.current, got["house"]), house_fees(hub, got["house"])
     tested = backtest.load(got["folder"]) or {}
+    books = countingcraft.books_of(hub, got["house"])
     rests = (auctionpicks.PICKS_MARK, m.get("rests"), which, vendor_flips, repr(risk), repr(money), repr(fees),
              tuple(sorted((k, tuple(sorted(v.items()))) for k, v in held.items())),
              tuple(sorted((k, tuple(sorted(v.items()))) for k, v in bound.items())), tested.get("newest"),
              repr(tested.get("marks")), gamedata.seen_prices.version if gamedata.seen_prices else 0, acts["mark"],
-             repr(sorted(paid.items())))
+             repr(sorted(paid.items())), tuple(sorted((b["name"], tuple(sorted(b["known"]))) for b in books.values())))
 
     def make():
-        keys = set(held) | set(bound) | {r["item"] for r in m["items"]}
+        recipes = countingcraft.house_recipes(books, {int(k) for k in held if ":" not in str(k)})
+        asks, _ = craftmoney.vendor_asks(hub, profearn.serving(hub, got["house"].partition("|")[2]))
+        keys = set(held) | set(bound) | {r["item"] for r in m["items"]} | \
+            {str(i) for r in recipes for i in [r["item"], *(g for g, _ in r["reagents"])]}
         return auctionpicks.answer(got["folder"], m, ad.load_model(got["folder"]), acts["listing"], got["scans"], held, money,
                                    which, hub.auction.infos(sorted(keys)), gamedata.item_sell_price, fees, time.time(),
-                                   tested.get("picks"), acts["yours"], paid, acts["emptied"], bound, vendor_flips, risk)
-    answer, working = auctionpicks.kept(got["folder"], f"{which}|{int(vendor_flips)}|{risk:g}", rests, make)
+                                   tested.get("picks"), acts["yours"], paid, acts["emptied"], bound, vendor_flips, risk,
+                                   recipes, asks)
+    answer, working = auctionpicks.kept(got["folder"], key, rests, make)
     if answer:
         out.update(answer)
     out["reposted"] = trades.reposted(hub.trades.view(got["house"]))

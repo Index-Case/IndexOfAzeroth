@@ -160,9 +160,13 @@ function areaGrid(g) {
 function zoneOfArea(p, maps = app.maps) {
   let other = null;
   for (const [id, m] of Object.entries(maps)) {
-    const z = m.areas ? areaZone(m, p) : null;
+    const z = m.areas && m.type !== 2 ? areaZone(m, p) : null;
     if (z === +id) return z;
     other ??= z;
+  }
+  for (const m of Object.values(maps)) {
+    if (other != null) break;
+    other = m.areas && m.type === 2 ? areaZone(m, p) : null;
   }
   return other;
 }

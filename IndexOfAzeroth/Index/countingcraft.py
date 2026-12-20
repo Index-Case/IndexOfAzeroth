@@ -1,207 +1,209 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-import math
+import os
 import time
 
-import numpy as np
-
-import auctiondays as ad
+import ahead
 from auction import in_house
 import auctionmarket as am
 import crafting
 import craftmoney
-import gamedata
-from counting import house_fees, steps_of
-
-DRAWS = 2000
-SEED = 1613
+import store
+import ticks
 
 
-class HouseSources(crafting.Sources):
-
-    def __init__(self, pd, prices):
-        super().__init__(None, pd, talk=0.0)
-        self.prices = prices
-
-    def recipe(self, item):
-        return None
-
-    def recipe_of(self, spell):
-        line = self.cd.recipe(spell).get("prof")
-        return {**self.info({"recipe": spell, "line": line, "profession": self.cd.names.get(int(line)) if line else None}),
-                "known": True}
-
-    def vendor(self, item):
-        def make():
-            price = self.pd.unit_price(item)
-            if price is None:
-                return None
-            sellers = self.cd.sellers(item)
-            return {"name": None, "price": price, "seconds": 0.0,
-                    "limited": bool(sellers) and all(self.cd.limit(n, item) for n in sellers)}
-        return self._kept("vendor", item, make)
-
-    def auction(self, item, spots):
-        w = craftmoney.market_worth(self.prices.get(str(item)))
-        return {"price": w["buy"], "cheaper": True, "seconds": 0.0} if w else None
-
-    def spot(self, item, way, short=None):
-        return None
-
-    def quest(self, item):
-        return None
-
-
-def shown_fees(fees):
-    return fees if fees["read"] else None
-
-
-def sold_at(sims, item, units, fees):
-    gross = sims * units
-    if not fees:
-        return gross
-    deposit = fees["deposit"]
-    paid = max(deposit["least"], deposit["share"] * (gamedata.item_sell_price(item) or 0) * units)
-    return gross * (1 - fees["cut"]) - paid
-
-
-def price_draws(row, rng, n=DRAWS):
-    p = row["price"]
-    sd = math.log(p["high"] / p["low"]) / (2 * ad.Z90) if p["low"] > 0 and p["high"] > p["low"] else 0.0
-    return p["price"] * np.exp(sd * rng.standard_normal(n))
-
-
-def figure(point, sims):
-    low, high = np.quantile(sims, [am.LOW_Q, am.HIGH_Q])
-    return {"mid": round(point), "low": round(float(low)), "high": round(float(high))}
-
-
-def priced(prices, item):
-    row = prices.get(str(item))
+def priced(rows, item):
+    row = rows.get(str(item))
     return row if row and row.get("price") else None
 
 
-def craft_row(src, spell, prices, fees, who):
-    rec = src.recipe_of(spell)
-    rng = np.random.default_rng([SEED, int(spell)])
-    made = crafting.materials([{"item": rec["item"], "count": rec["makes"], "recipe": rec}], {}, src, mode=crafting.CHEAP)
-    out = {"spell": int(spell), "name": rec["name"], "line": rec["line"], "profession": rec["profession"],
-           "item": rec["item"], "makes": rec["makes"], "who": who, "product": None, "reagents": [], "tools": [],
-           "value": None, "cost": None, "margin": None, "reagentsValue": None, "versus": None, "missing": [],
-           "steps": None, "scans": None, "seen": None, "odds": None}
-    used = []
-    row = priced(prices, rec["item"])
-    sells = craftmoney.market_worth(row) if row else None
-    product = price_draws(row, rng) * sells["scale"] if row else None
-    if row:
-        p, s = row["price"], row.get("sales") or {}
-        out["product"] = {"price": p["price"], "low": p["low"], "high": p["high"], "steps": p["steps"],
-                          "scans": row["scans"], "seen": row["seen"], "day": s.get("day"), "dayLow": s.get("low"),
-                          "dayHigh": s.get("high"), "daySteps": s.get("steps"), "worth": round(sells["sell"], 2),
-                          "why": sells["why"], "since": sells["since"]}
-        used.append(row)
-    else:
-        out["missing"].append("product")
-    cost, cost_mid, value, value_mid = np.zeros(DRAWS), 0.0, np.zeros(DRAWS), 0.0
-    costed = valued = True
-    for r in made["rows"][1:]:
-        if r["kind"] == "tool":
-            out["tools"].append({"item": r["item"], "name": r["name"]})
-        if r["kind"] != "material":
-            continue
-        item, n, way, market = r["item"], r["need"], r["pick"], priced(prices, r["item"])
-        got = {"item": item, "name": r["name"], "count": n, "way": way, "unit": None, "low": None, "high": None,
-               "sell": None, "sellUnit": None, "why": None, "since": None}
-        draws = price_draws(market, rng) if market else None
-        w = craftmoney.market_worth(market) if market else None
-        if w:
-            got.update(why=w["why"], since=w["since"])
-        if way == "vendor":
-            got["unit"] = r["ways"]["vendor"]["price"]
-            cost, cost_mid = cost + got["unit"] * n, cost_mid + got["unit"] * n
-        elif way == "auction" and w["why"]:
-            got.update(unit=w["buy"], low=w["buy"], high=w["buy"])
-            cost, cost_mid = cost + w["buy"] * n, cost_mid + w["buy"] * n
-        elif way == "auction":
-            p = market["price"]
-            got.update(unit=p["price"], low=p["low"], high=p["high"])
-            cost, cost_mid = cost + draws * n, cost_mid + p["price"] * n
-        else:
-            costed = False
-        pays = None if market else gamedata.item_sell_price(item)
-        if market:
-            got.update(sell="auction", sellUnit=round(w["sell"], 2))
-            value = value + sold_at(draws * w["scale"], item, n, fees)
-            value_mid += float(sold_at(np.array([w["sell"]]), item, n, fees)[0])
-            used.append(market)
-        elif pays:
-            got.update(sell="vendor", sellUnit=pays)
-            value, value_mid = value + pays * n, value_mid + pays * n
-        else:
-            valued = False
-        if way is None or got["sell"] is None:
-            out["missing"].append(item)
-        out["reagents"].append(got)
-    if costed:
-        out["cost"] = figure(cost_mid, cost)
-    if row:
-        worth = sold_at(product, rec["item"], rec["makes"], fees)
-        worth_mid = float(sold_at(np.array([sells["sell"]]), rec["item"], rec["makes"], fees)[0])
-        out["value"] = figure(worth_mid, worth)
-        if costed:
-            out["margin"] = figure(worth_mid - cost_mid, worth - cost)
-        if valued:
-            out["reagentsValue"] = figure(value_mid, value)
-            out["versus"] = figure(worth_mid - value_mid, worth - value)
-    lead = out["versus"] or out["margin"]
-    if lead:
-        out["scans"] = min(m["scans"] for m in used)
-        seen = [m["seen"] for m in used if m.get("seen")]
-        out["seen"] = min(seen) if seen else None
-        out["steps"] = steps_of(max(abs(lead["mid"]), 1e-9), lead["low"], lead["high"], out["scans"])
+def figure(mid, bad):
+    return {"mid": round(mid), "bad": round(bad)}
+
+
+def missing_of(bought, held):
+    out = []
+    for m in bought["missing"]:
+        why = "product" if m["side"] == "back" else "thin" if m["why"] == "thin" else "buy"
+        out.append({"item": m["item"], "why": why, "listed": m.get("listed")})
+    out += [{"item": m["item"], "why": "sell", "listed": None} for m in held["missing"] if m["side"] == "cost"]
     return out
 
 
-def recipes_for(cd, prices, known, every):
+def craft_row(market, rec, who):
+    item, makes = rec["item"], rec["makes"]
+    reagents = [(int(i), int(n)) for i, n in rec["reagents"]]
+    bought = market.craft((item, makes), reagents, 1)
+    held = market.craft((item, makes), reagents, 1, {i: n for i, n in reagents})
+    s, sales = bought["sale"], (market.rows.get(str(item)) or {}).get("sales") or {}
+    tools = [items[0] for _, items in rec["tools"]] + list(rec["totems"])
+    out = {"spell": rec["spell"], "name": rec["name"], "line": rec["line"], "profession": rec["profession"],
+           "item": item, "makes": makes, "who": who, "reagents": [], "tools": [{"item": t} for t in tools],
+           "value": None, "cost": None, "margin": None, "reagentsValue": None, "versus": None,
+           "spend": bought["spend"], "missing": missing_of(bought, held), "word": s["word"],
+           "scanned": min([k["scanned"] for k in (bought, held) if k["scanned"]], default=None),
+           "product": {**{k: s[k] for k in ("way", "price", "post", "sells", "days", "word", "seen", "hold", "vendor",
+                                            "cheapest", "why", "since", "before")},
+                       "day": sales.get("day"), "dayLow": sales.get("low"), "dayHigh": sales.get("high")}}
+    for b, h in zip(bought["reagents"], held["reagents"]):
+        buy, sold = b["buy"] or {}, market.sale(h["item"], h["need"])
+        out["reagents"].append({"item": b["item"], "count": b["need"], "way": buy.get("way"), "unit": buy.get("price"),
+                                "units": buy.get("units"), "spend": buy.get("cost"), "deep": buy.get("deep"),
+                                "spare": b["spare"], "spareGold": b["spareGold"], "sell": sold["way"],
+                                "sellGold": h["heldGold"], "sellPrice": sold["price"], "why": sold["why"],
+                                "since": sold["since"], "before": sold["before"]})
+    sells = s["gold"] is not None
+    costed = not any(m["side"] == "cost" for m in bought["missing"])
+    valued = not any(m["side"] == "cost" for m in held["missing"])
+    if sells:
+        out["value"] = figure(bought["back"], s["bad"])
+    if costed:
+        out["cost"] = figure(bought["cost"], bought["cost"])
+    if valued:
+        out["reagentsValue"] = figure(held["heldGold"], held["heldGold"])
+    if sells and costed:
+        out["margin"] = figure(bought["net"], bought["bad"])
+    if sells and valued:
+        out["versus"] = figure(held["net"], held["bad"])
+    return out
+
+
+def recipes_for(cd, rows, known, every):
     return [int(s) for s, r in cd.recipes.items()
-            if r.get("makes") and (s in known or (every and priced(prices, r["makes"][0])))]
+            if r.get("makes") and (s in known or (every and priced(rows, r["makes"][0])))]
 
 
-_kept = {}
+def worked_out(hub, market, m, pd, books):
+    import workers
+    known = {s for b in books for s in b["known"]}
+    spells = recipes_for(pd.cd, market.rows, known, True)
+    items = {int(i) for s in spells for i in [pd.cd.recipe(s)["makes"][0], *(g[0] for g in pd.cd.recipe(s).get("reagents") or ())]}
+    rows = workers.apart(craft_rows, craftmoney.plain(market, items), spells, books, what="the Crafting answers")
+    ids = sorted({r["item"] for r in rows if r["item"]} | {g["item"] for r in rows for g in r["reagents"] + r["tools"]})
+    infos = hub.auction.infos(ids) if ids else {}
+
+    def named(item):
+        info = infos.get(str(item)) or {}
+        return {"name": info.get("n") or pd.cd.item_name(item), "q": info.get("q"), "icon": info.get("icon")}
+    for r in rows:
+        info = named(r["item"])
+        r.update(itemName=info["name"], q=info["q"], icon=info["icon"])
+        for g in r["reagents"] + r["tools"]:
+            info = named(g["item"])
+            g.update(name=info["name"], icon=info["icon"])
+    fees = market.fees
+    return {"made": m.get("made"), "newest": m.get("newest"), "recipes": rows,
+            "fees": {"cut": fees["cut"], "deposit": fees["deposit"], "read": fees["read"]}}
+
+
+def craft_rows(inputs, spells, books):
+    import planning
+    market, pd = craftmoney.rebuilt(inputs), planning.prof_data()
+    src = crafting.Sources(None, pd, talk=0.0)
+    rows = []
+    for s in spells:
+        line = pd.cd.recipe(s).get("prof")
+        rec = src.info({"recipe": s, "line": line, "profession": pd.cd.names.get(int(line)) if line else None})
+        rows.append(craft_row(market, rec, sorted(b["name"] for b in books if str(s) in b["known"])))
+    return rows
+
+
+def books_of(hub, house):
+    return {k: b for k, b in hub.characters.recipe_books().items() if in_house(b["realm"], b["faction"], house)}
+
+
+def house_recipes(books, items):
+    import planning
+    pd = planning.prof_data()
+    src = crafting.Sources(None, pd, talk=0.0)
+    who = {}
+    for b in books.values():
+        for s in b["known"]:
+            who.setdefault(str(s), []).append(b["name"])
+    out = []
+    for s, names in sorted(who.items()):
+        r = pd.cd.recipe(s)
+        if not r.get("makes") or not any(int(i) in items for i, _ in r.get("reagents") or ()):
+            continue
+        line = r.get("prof")
+        rec = src.info({"recipe": s, "line": line, "profession": pd.cd.names.get(int(line)) if line else None})
+        out.append({"spell": rec["spell"], "name": rec["name"], "item": rec["item"], "makes": rec["makes"],
+                    "reagents": [(i, n) for i, n in rec["reagents"]], "who": sorted(set(names))})
+    return out
+
+
+MARK = 2
+EVERY = "all"
+
+
+def kept_name(show):
+    return f"craft|{show}"
+
+
+class Ahead(ahead.Houses):
+    what = "the Crafting answers worked out ahead"
+
+    def __init__(self, hub, log=None, start=lambda name, work: work()):
+        super().__init__(hub, log, start)
+        self.who = None
+
+    def name(self, house, show):
+        return kept_name(show)
+
+    def key_of(self, house, name):
+        return (house, name[len(kept_name("")):]) if name.startswith(kept_name("")) else None
+
+    def keys(self):
+        shows = self.shows()
+        return [(house, show) for house in self.houses() for show in shows]
+
+    def work(self, house, show):
+        import planning
+        import profearn
+        got = self.hub.auction.house_of(house)
+        m = am.load(got["folder"]) if got["folder"] else None
+        market = craftmoney.market_of(self.hub, got["house"], profearn.serving(self.hub, got["house"].partition("|")[2])) if m else None
+        if market is None:
+            return None, True
+        books = [b for k, b in books_of(self.hub, got["house"]).items() if show == EVERY or k == show]
+        pd = planning.prof_data()
+        rests = (MARK, market.stamp, store.stamp(ticks.PROFESSIONS),
+                 tuple(sorted((b["name"], tuple(sorted(b["known"]))) for b in books)))
+        return self.kept(got["folder"], (house, show), rests, lambda: worked_out(self.hub, market, m, pd, books))
+
+    def shows(self):
+        import profearn
+        self.who, _ = profearn.crafter(self.hub.characters.snapshot())
+        return [EVERY] + ([self.who] if self.who else [])
+
+    def signature(self, house, show):
+        import playerstores
+        ah = self.hub.auction
+        with ah.lock:
+            h = ah.houses.get(house)
+        if h is None or not h.keep:
+            return None
+        with h.lock:
+            newest = h.scans[-1]["id"] if h.scans else None
+        try:
+            market = os.path.getmtime(playerstores.standing(os.path.join(h.folder, am.MARKET)))
+        except OSError:
+            market = None
+        books = sorted((b["name"], tuple(sorted(b["known"]))) for k, b in books_of(self.hub, house).items()
+                       if show == EVERY or k == show)
+        return market, newest, store.stamp(ticks.PROFESSIONS), tuple(books)
 
 
 def answer(hub, house=None, every=False, which="all"):
-    import goods
-    import planning
-    got = hub.auction.house_of(house)
-    only = goods.shown(hub, which)
-    out = {"house": got["house"], "now": time.time(), "summarising": got["summarising"], "made": None, "newest": None,
+    key = hub.auction.key_of(house)
+    out = {"house": key, "now": time.time(), "summarising": False, "working": False, "made": None, "newest": None,
            "fees": None, "recipes": [], "every": bool(every)}
-    m = am.load(got["folder"]) if got["folder"] else None
-    if not m:
+    ahead = getattr(hub, "crafting", None)
+    if ahead is None or not key:
         return out
-    books = [b for k, b in hub.characters.recipe_books().items()
-             if in_house(b["realm"], b["faction"], got["house"]) and (only is None or k in only)]
-    known = {s for b in books for s in b["known"]}
-    pd = planning.prof_data()
-    fees = shown_fees(house_fees(hub, got["house"]))
-    stamp = (m.get("rests"), id(pd), tuple(sorted((b["name"], tuple(sorted(b["known"]))) for b in books)),
-             fees and (fees["cut"], fees["deposit"]["share"], fees["deposit"]["least"]))
-    slot = (got["folder"], bool(every), only is None)
-    kept = _kept.get(slot)
-    if kept and kept[0] == stamp:
-        return {**kept[1], "now": out["now"], "summarising": got["summarising"]}
-    prices = {r["item"]: r for r in m["items"]}
-    src = HouseSources(pd, prices)
-    rows = [craft_row(src, s, prices, fees, sorted(b["name"] for b in books if str(s) in b["known"]))
-            for s in recipes_for(pd.cd, prices, known, every)]
-    ids = sorted({r["item"] for r in rows if r["item"]} | {g["item"] for r in rows for g in r["reagents"]})
-    infos = hub.auction.infos(ids) if ids else {}
-    for r in rows:
-        info = infos.get(str(r["item"])) or {}
-        r.update(itemName=info.get("n") or pd.cd.item_name(r["item"]), q=info.get("q"), icon=info.get("icon"))
-        for g in r["reagents"]:
-            g["icon"] = (infos.get(str(g["item"])) or {}).get("icon")
-    out.update(made=m.get("made"), newest=m.get("newest"), recipes=rows,
-               fees=None if not fees else {"cut": fees["cut"], "deposit": fees["deposit"]})
-    _kept[slot] = (stamp, out)
+    show = EVERY if which == "all" else hub.characters.current or ahead.who or EVERY
+    kept, working = ahead.read(key, show)
+    out["working"] = working
+    if kept:
+        out.update({**kept, "recipes": kept["recipes"] if every else [r for r in kept["recipes"] if r["who"]]})
     return out
+

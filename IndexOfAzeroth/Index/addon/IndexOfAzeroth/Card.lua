@@ -160,7 +160,7 @@ function ui.Span(fs, at, on, x, y, right, rightX)
 end
 
 local cardTitle = ui.Line(cardHead, "GameFontHighlight", C.ivory)
-ui.Span(cardTitle, "TOPRIGHT", ring, 6, 0, cardHead, -76)
+ui.Span(cardTitle, "TOPRIGHT", ring, 6, 0, cardHead, -114)
 local cardSub = ui.Line(cardHead, "GameFontDisableSmall", C.muted)
 ui.Span(cardSub, "BOTTOMLEFT", cardTitle.box, 0, -2, cardHead, -8)
 ns.guideCardSub = cardSub
@@ -221,6 +221,71 @@ do
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   ns.cardOptionsButton = b
+end
+
+do
+  local b = Skin(CreateFrame("Button", nil, cardHead, "BackdropTemplate"), C.row, C.edge)
+  b:SetSize(36, 20)
+  b:SetPoint("RIGHT", ns.cardOptionsButton, "LEFT", -2, 0)
+  local mount = b:CreateTexture(nil, "ARTWORK")
+  mount:SetPoint("LEFT", 2, 0)
+  mount:SetSize(16, 16)
+  mount:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  local repeatMark = CreateFrame("Frame", nil, b)
+  repeatMark:SetSize(13, 12)
+  repeatMark:SetPoint("RIGHT", -3, 0)
+  for _, flip in ipairs({ false, true }) do
+    local function bar(x, y, w, h)
+      local t = repeatMark:CreateTexture(nil, "ARTWORK")
+      t:SetSize(w, h)
+      t:SetPoint("TOPLEFT", flip and 13 - x - w or x, -(flip and 12 - y - h or y))
+      t:SetColorTexture(C.cyan[1], C.cyan[2], C.cyan[3], 1)
+    end
+    bar(1, 2, 10, 2)
+    bar(0, 3, 2, 3)
+    bar(9, 0, 1, 6)
+    bar(10, 1, 1, 4)
+    bar(11, 2, 1, 2)
+  end
+  local off = Text(b, "GameFontDisableSmall", C.muted)
+  off:SetPoint("CENTER", repeatMark)
+  off:SetText("x")
+  local lit = b:CreateTexture(nil, "HIGHLIGHT")
+  lit:SetAllPoints()
+  lit:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 0.18)
+  local function Refresh()
+    local on = ns.Options().general.flights
+    local faction = Plain(Call(UnitFactionGroup, "player"))
+    mount:SetTexture(faction == "Horde" and 132268 or faction == "Alliance" and 132239 or "Interface\\GossipFrame\\TaxiGossipIcon")
+    mount:SetDesaturated(not on)
+    UI.Tint(b, on and C.rowOn or C.row, on and C.cyan or C.edge)
+    if on then repeatMark:Show(); off:Hide() else repeatMark:Hide(); off:Show() end
+  end
+  local function Tip()
+    local on = ns.Options().general.flights
+    GameTooltip:SetOwner(b, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine(on and "Auto flight is on" or "Auto flight is off")
+    GameTooltip:AddLine(on and "Click to turn off auto flight." or "Click to turn on auto flight.", 1, 1, 1)
+    if on then
+      GameTooltip:AddLine("Hold Shift at the flight master to choose this flight yourself.", 0.8, 0.8, 0.8, true)
+    else
+      GameTooltip:AddLine("The guide marks the destination. You choose the flight.", 0.8, 0.8, 0.8, true)
+    end
+    GameTooltip:Show()
+  end
+  b:SetScript("OnEnter", Tip)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:SetScript("OnClick", function()
+    local general = ns.Options().general
+    general.flights = not general.flights
+    ns.OptionsChanged()
+    Tip()
+  end)
+  b:SetScript("OnShow", Refresh)
+  ns.OnOptions(Refresh)
+  ns.On("PLAYER_LOGIN", Refresh)
+  ns.cardFlightButton = b
+  b.repeatMark, b.mount = repeatMark, mount
 end
 
 local STAGE_TICK, STAGE_H, STAGE_TICK_W = "Interface\\Buttons\\UI-CheckBox-Check", 14, 10
@@ -903,16 +968,20 @@ end
 function ui.RowKeys(g, id, k, o)
   for _, t in ipairs(g and g.steps or {}) do
     local mobs = type(t.mobs) == "table" and #t.mobs > 0 and t.mobs
-    if mobs and t.kind == "O" and t.ids and t.ids[1] == id and select(2, ns.StepObjective(t)) == k then return mobs end
-    if mobs and t.kind == "S" and t.key == id then return mobs end
+    if mobs and t.kind == "O" and t.ids and t.ids[1] == id and select(2, ns.StepObjective(t)) == k then
+      return mobs, ns.MobGives(t)
+    end
+    if mobs and t.kind == "S" and t.key == id then return mobs, true end
   end
-  return { ns.ObjectiveThing(ns.PlainText and ns.PlainText(o.text) or Plain(o.text)) }
+  return { ns.ObjectiveThing(ns.PlainText and ns.PlainText(o.text) or Plain(o.text)) }, false
 end
 function ui.RowColours(g, s, along)
   local keys, at, lefts = {}, {}, {}
   local function add(id, k, o)
     local n = #keys + 1
-    keys[n], at[n], lefts[n] = ui.RowKeys(g, id, k, o), id .. ":" .. k, ns.ObjectiveLeft(o)
+    local mobs, gives = ui.RowKeys(g, id, k, o)
+    keys[n] = mobs
+    at[n], lefts[n] = id .. ":" .. k, gives and ns.ObjectiveLeft(o) or nil
   end
   if s then
     local objs, from = Objectives(s)
