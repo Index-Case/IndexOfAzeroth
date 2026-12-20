@@ -166,6 +166,7 @@ class MeterDays:
         popen = popen or (lambda cmd, **kw: workers.hand_on(cmd, "the fight history's builder", **kw))
         self.popen, self.queue, self.clock, self.log_error = popen, queue, clock, log_error
         self.lock = threading.Lock()
+        self.rotation_cache = {}
         self.kept = {}
         self.follow = {}
         self.events = (None, [])
@@ -315,7 +316,38 @@ class MeterDays:
         return {"t": round(start, 2), "dps": round(dmg / max(now - start, 1.0), 1)}
 
 
-    def answer(self, key, since=None, until=None):
+    def recent_pulls(self, key, level):
+        if not key or not level or not self.reports:
+            return {}
+        now = self.clock()
+        since = now - 7 * 86400
+        reports = self.reports.of(key)
+        with self.lock:
+            recent = list((self.follow.get(key) or {}).get("fresh", ()))
+        rows = {f["t"]: f for f in recent if since <= f["t"] <= now}
+        for offset in range(8):
+            day = dayrecord.day_of(now - offset * 86400)
+            got = self.stored(key, day) or {}
+            for f in (got.get("fights") or [])[-300:]:
+                if since <= f["t"] <= now:
+                    rows[f["t"]] = f
+            if len(rows) >= 300:
+                break
+        pulls = {}
+        for stamp in sorted(rows, reverse=True)[:300]:
+            f = rows[stamp]
+            enemies = f.get("en")
+            if (not enemies or f.get("group") is not False or f.get("zn") or f.get("targets") != "mobs"
+                    or your_level(reports, stamp) != level):
+                continue
+            lost = bool(f.get("died")) or any(e[3] is None for e in enemies)
+            for mob in {str(e[0]) for e in enemies if e[0]}:
+                samples = pulls.setdefault(mob, [])
+                if len(samples) < 12:
+                    samples.append((len(enemies), lost))
+        return pulls
+
+    def answer(self, key, since=None, until=None, *, all_rows=False):
         since, until = _bounds(since, until)
         todo, fights, setups, picked = self._history(key, since, until)
         kinds = {}
@@ -337,12 +369,13 @@ class MeterDays:
             i = bisect.bisect_right(recorded, t)
             return events[i - 1].get("lvl") if i else None
 
-        rows = [{**compact({**f, **self.marked(f)}), "lvl": level(f["t"]), **setup_at(kinds, f["t"])}
-                for f in picked[-FIGHTS_MOST:]]
+        rows = [{**compact({**f, **self.marked(f)}), "lvl": level(f["t"]), **setup_at(kinds, f["t"]),
+                 **({"elite": any(self.rank(e[0]) in ELITE_RANKS for e in f.get("en") or () if e[0])} if all_rows else {})}
+                for f in (picked if all_rows else picked[-FIGHTS_MOST:])]
         live = self.now(key)
         return {"char": key, "building": todo, "fighting": self.fighting(key, live),
                 "last": {"t": fights[-1]["t"], "dps": fights[-1]["dps"]} if fights else None, "now": live,
-                "fights": rows, "cut": max(0, len(picked) - FIGHTS_MOST),
+                "fights": rows, "cut": len(picked) - len(rows),
                 "events": [m for m in marks(reports, setups) if since <= m["t"] <= until]}
 
     def _history(self, key, since, until):
@@ -384,12 +417,19 @@ class MeterDays:
 
     def fight(self, key, t):
         day = dayrecord.day_of(t)
+        events = self.day_events(key, day)
+        return self._fight_at(events, day, t)
+
+    def day_events(self, key, day):
         stamp = (key, day, self.record.stamp(key, day))
         with self.lock:
             kept = self.events
         events = kept[1] if kept[0] == stamp else self.record.day(key, day)
         with self.lock:
             self.events = (stamp, events)
+        return events
+
+    def _fight_at(self, events, day, t):
         walk = meter.Walk(events, min(self.clock(), dayrecord.day_start(day) + 86400))
         while not walk.done:
             got = walk.more(1, since=t)

@@ -371,6 +371,7 @@ def pass_over(look, me, gold, tips, listed=(), table=None, kind=None, earn=None)
     table = gamedata.client_table("items.json", "items")[1] if table is None else table
     life = ahead_for(look, me, tips, table)
     picks, prices = {}, set()
+    drops = []
     items = look.run_items(kind == "raid") if kind else look.items(listed)
     eligible = candidates(items, table, tips, me, profs, ahead, ready)
     for item, it, v in compared(eligible, me, profs, ahead, ready):
@@ -379,6 +380,8 @@ def pass_over(look, me, gold, tips, listed=(), table=None, kind=None, earn=None)
         if not got:
             continue
         later = max(0, (it.get("rl") or 0) - level)
+        if kind == "dungeon" and not later and could_be(it, me, profs, NOW):
+            drops.extend((x["key"], item) for x in got if x["open"] <= level)
         start = level + later
         until = life.replaced(v["slot"], upgrades.gear_score(upgrades.in_slot(it.get("st"), v["slot"]), me.get("w") or {}), start)
         share = wear_share(level, start, until, life.cap)
@@ -417,7 +420,8 @@ def pass_over(look, me, gold, tips, listed=(), table=None, kind=None, earn=None)
             r.update(name=info.get("n"), q=info.get("q"), icon=info.get("icon"), ah=ah.get(str(r["item"])),
                      iconStored=market.icon_stored(info["icon"]) if info.get("icon") else False,
                      keys=None if kind else look.keys(r["item"], ah.get(str(r["item"])) or {}))
-    return {"known": True, "slots": slots, **({"runs": where_to_run(slots)} if kind
+    return {"known": True, "slots": slots, **({"_drops": drops} if kind == "dungeon" else {}),
+            **({"runs": where_to_run(slots)} if kind
                                                else {"apart": apart, "purse": {"gold": gold, "prices": sorted(prices)}})}
 
 
@@ -440,6 +444,9 @@ def answer(hub, kind=None):
         earn = earning(book, time.time(),
                        lambda: look.farm.gold_hour(look.me["level"], look.me["faction"], here) if here else None)
     got = pass_over(look, me, gold, tips, () if kind else hub.auction.listed_keys(), kind=kind, earn=earn)
+    if kind == "dungeon":
+        import dungeon_picks
+        got["overview"] = dungeon_picks.overview(hub, look.plan, got.pop("_drops", []))
     if kind:
         return got
     rows = [r for s in got["slots"] + got["apart"] for r in s["items"]]

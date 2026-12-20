@@ -29,7 +29,7 @@ const combatEntry = (name, icon, glance) => `<div class="cb-entry"><button class
 function renderCombatMenu() {
   if (combatMenu.hidden) return;
   const list = $("combat-list"), glances = list.querySelectorAll(".cb-glance");
-  if (glances.length === 2) {
+  if (glances.length >= 2) {
     if (list.dataset.banner !== pvBanner()) {
       list.dataset.banner = pvBanner();
       list.querySelector('[data-combat="pvp"]').style.setProperty("--icon", `url(/icon/${pvBanner()}.jpg)`);
@@ -39,7 +39,7 @@ function renderCombatMenu() {
     return;
   }
   list.dataset.banner = pvBanner();
-  list.innerHTML = `<div class="cb-entries">${combatEntry("pvp", pvBanner(), combatPvpGlance())}${combatEntry("meter", METER_ICONS.meter, combatMeterGlance())}</div>`;
+  list.innerHTML = `<div class="cb-entries">${combatEntry("pvp", pvBanner(), combatPvpGlance())}${combatEntry("meter", METER_ICONS.meter, combatMeterGlance())}${combatEntry("rotation", METER_ICONS.spells, esc(cbW("rotation.detail")))}</div>`;
 }
 
 function askPvpHistory() {
@@ -78,7 +78,8 @@ function combatClicked(e) {
   if (!b) return;
   const name = b.dataset.combat;
   const fresh = cbt.for === app.character && cbt.requests && Date.now() - cbt.requests.at < METER_REFRESH_MS;
-  (name === "pvp" ? openPvp : openMeter)(fresh && !cbt[`${name}Failed`] ? cbt.requests[name] : undefined);
+  if (name === "rotation") openMeter(fresh ? cbt.requests.meter : undefined, true);
+  else (name === "pvp" ? openPvp : openMeter)(fresh && !cbt[`${name}Failed`] ? cbt.requests[name] : undefined);
   toggleCombatMenu(false);
 }
 combatMenu.addEventListener("click", combatClicked);

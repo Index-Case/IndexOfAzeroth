@@ -58,13 +58,14 @@ function loadGear() {
   loadStatWeights();
   if (!gear.data) getJson("/api/gear")?.then((j) => { gear.data = j; renderJournal(); }, () => renderJournal());
 }
-const upsSig = (kind) => JSON.stringify([kind, app.state?.level || 0, app.status?.classId || 0,
+const upsSig = (kind) => JSON.stringify([kind, app.character, kind === "dungeon" ? [app.quests?.done, app.quests?.log?.map(q => [q.id, q.complete])] : null, app.state?.level || 0, app.status?.classId || 0,
   [1, 2, 3].map((t) => app.status?.nums?.[`tree${t}Points`] || 0), app.equipped || null,
   statWeights.data?.you?.name || "", statWeights.data?.you?.row || []]);
 function loadUps() {
   const kind = jr.kind, sig = upsSig(kind);
   if (gear.ups[kind]?.sig === sig) return;
   getJson(`/api/nextupgrades?kind=${kind}`, { key: `nextupgrades:${kind}` })?.then((j) => {
+    if (sig !== upsSig(kind)) return;
     gear.ups[kind] = { sig, data: j };
     renderJournal();
   }, () => renderJournal());

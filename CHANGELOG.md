@@ -1,6 +1,19 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.30-alpha
+
+### Combat
+- Rotation review shows recurring habits across fights. Pick a fight to check individual casts.
+- Follow spell priorities for your build and hover over an ability to see the tooltip.
+
+### Dungeons
+- All dungeons highlights the best picks for quest XP and gear upgrades.
+
+### Questing
+- New routes preview nearby quests and kills that count toward objectives in your quest log.
+- Speed leveling takes recent solo fights into account when estimating how many enemies you can handle.
+
 ## 0.1.29-alpha
 
 ### Questing

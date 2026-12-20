@@ -983,6 +983,26 @@ function ui.AlongSteps(g, i)
       out[#out + 1] = s
     end
   end
+  for _, row in ipairs(shown.passing or {}) do
+    local p = row.sp and row.sp[1]
+    if p then
+      local s = {kind="O", ids={row.q}, inst=continent, wx=p[1], wy=p[2], target=row.target,
+                 text=row.target, mobs={row.target}, sp=row.sp}
+      local key = row.q .. "\n" .. row.target
+      local o = ns.StepObjective(s)
+      if o and not Plain(o.finished) and not seen[key] then
+        seen[key], yards[s], at[s] = true, ui.AlongYards(s, continent, px, py), math.huge
+        out[#out + 1] = s
+      end
+    end
+  end
+  for j, s in ipairs(g.steps) do
+    if j ~= i and s.kind == "P" and leg[s.p] and s.inst == continent and s.wx and g.state[j] == G.TODO
+       and not s.maybe and not s.group and not s.ac then
+      yards[s], at[s] = ui.AlongYards(s, continent, px, py), j
+      out[#out + 1] = s
+    end
+  end
   local after = g.decision and g.decision.afterStep
   for _, s in ipairs(ns.Arbiter.givers or {}) do
     if s ~= shown and s ~= after and not at[s] and s.wx and s.inst == continent then

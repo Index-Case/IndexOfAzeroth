@@ -447,7 +447,9 @@ fn box_walls<'py>(
 
 mod arrays;
 mod bends;
+mod coaching;
 mod components;
+mod dungeon_picks;
 mod exposure;
 mod floors;
 mod join;
@@ -459,8 +461,10 @@ mod nearby;
 mod ordering;
 mod picks;
 mod prices;
+mod priorities;
 mod regional;
 mod rides;
+mod rotation;
 mod sampling;
 mod search;
 mod straight;
@@ -471,6 +475,10 @@ mod upgrades;
 
 #[pymodule]
 fn wayloop(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(rotation::rotation_review, m)?)?;
+    m.add_function(wrap_pyfunction!(coaching::rotation_day, m)?)?;
+    m.add_function(wrap_pyfunction!(coaching::rotation_summary, m)?)?;
+    m.add_function(wrap_pyfunction!(dungeon_picks::dungeon_picks, m)?)?;
     m.add_function(wrap_pyfunction!(floors::floor_edges, m)?)?;
     m.add_function(wrap_pyfunction!(floors::meeting_pairs, m)?)?;
     m.add_function(wrap_pyfunction!(terrain::terrain, m)?)?;

@@ -2183,6 +2183,10 @@ def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, k
     wait_most = None if getattr(hub, "later", False) else director_rules.PLAN["wait_round_most"].value
     crowd, fights = speed_crowd(world, side, strength)
     chars = getattr(hub, "characters", None)
+    meter = getattr(hub, "meterdays", None)
+    pulls = meter.recent_pulls(getattr(chars, "current", None), level) if meter else {}
+    if not isinstance(pulls, dict):
+        pulls = {}
     build = chars.talent_build() if chars else None
     sp = speedplan.Speed(to, grind_rate(hub, side, set(zone_of.values())), kill, back, zone_of, 0.0,
                                    me.speed or questplan.RUN, elite_shares(hub, side),
@@ -2194,7 +2198,7 @@ def speed_measure(hub, key, book, level, side, race, class_id, done, log, cap, k
                                    bars=speedplan.bars_of(key),
                                    part=speedplan.part_of(key),
                                    stand=lambda spot: world.stand(spot[0], level, side)(spot),
-                                   crowd=crowd, fights=fights,
+                                   crowd=crowd, fights=fights, pulls=pulls, pull_level=level,
                                    capacity=strength.get("capacity"), above=strength.get("above"),
                                    strength=(lambda lv: strength_of(class_id, max(1, int(lv)), build)) if class_id else None,
                                    fight=speed_fight(hub, rise))
@@ -4763,6 +4767,42 @@ def reward_finder(hub, tips=None):
 
 
 ENDERS_MOST = 4
+
+
+def passing_finder(hub):
+    def passing(steps, start):
+        book = questplan.book().quests
+        log = log_objectives(hub)
+        return passing_kills(steps, start, log, book)
+    return passing
+
+
+def passing_kills(steps, start, log, book):
+    import shared
+    from plansteps import near_way
+
+    planned = {(qid, s.get("target")) for s in steps if s.get("k") == "O" for qid in s.get("ids", ())}
+    by_map = {}
+    for qid, rows in log.items():
+        for target in book.get(qid, {}).get("targets") or ():
+            name = target.get("name")
+            if target.get("kind") != "kill" or not name or (qid, name) in planned:
+                continue
+            if not any(not done and name in text for text, done, _ in rows):
+                continue
+            for m, x, y in target.get("spots") or ():
+                p = world_pos(m, x / 100, y / 100)
+                if p:
+                    by_map.setdefault(p[0], {}).setdefault((qid, name), []).append([round(p[1]), round(p[2])])
+    reach = director_rules.ALONG["reach"].value
+    for s, walks in zip(steps, shared.step_legs(steps, start)):
+        s.pop("passing", None)
+        if not walks or not shared.written_walk(s):
+            continue
+        for (qid, name), points in by_map.get(s["inst"], {}).items():
+            hits = near_way(points, walks, reach)
+            if hits:
+                s.setdefault("passing", []).append({"q": qid, "target": name, "sp": [points[i] for i in sorted(hits)]})
 
 
 def ends_finder(hub, book=None):

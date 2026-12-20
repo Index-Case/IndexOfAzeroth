@@ -1917,6 +1917,7 @@ local function GuideStep(e, i)
               pt = tonumber(e.pt),
               kh = tonumber(e.kh), kn = tonumber(e.kn),
               along = e.along and true or nil,
+              passing = type(e.passing) == "table" and e.passing or nil,
               al = type(e.al) == "table" and e.al or nil, sp = type(e.sp) == "table" and e.sp or nil,
               ic = type(e.ic) == "string" and e.ic or nil,
               en = tonumber(e.en),

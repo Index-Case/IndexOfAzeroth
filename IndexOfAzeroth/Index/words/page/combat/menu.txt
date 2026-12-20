@@ -2,7 +2,7 @@
 # placeholders: outcome, name, when, rate, dps
 
 key = Combat
-key.tip = Combat opens PvP and the damage meter (B)
+key.tip = Combat opens PvP, the damage meter and rotation review (B)
 title = Combat
 
 pvp = PvP
@@ -17,3 +17,7 @@ meter.tip = The damage meter lists your recent fights with their DPS, and each f
 meter.now = {dps} DPS in this fight
 meter.last = {dps} DPS in your last fight
 meter.none = No recorded fights
+
+rotation = Rotation review
+rotation.tip = Review your recent casts and compare similar fights
+rotation.detail = What to try next, with examples from your own fights

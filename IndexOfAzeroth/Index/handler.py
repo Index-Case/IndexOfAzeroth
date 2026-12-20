@@ -220,6 +220,13 @@ def get_hidden(h, hub):
     return h.send_json({"places": {str(k): v for k, v in hidden.places_now().items()}})
 
 
+@serves("GET", "/api/dungeonpicks")
+def get_dungeonpicks(h, hub):
+    import dungeon_picks
+    import planning
+    return h.send_json(dungeon_picks.overview(hub, planning.quest_reader(hub), []))
+
+
 @serves("GET", "/api/dungeons")
 def get_dungeons(h, hub):
     xp = hub.world.xp
@@ -1181,6 +1188,34 @@ def get_meter_spells(h, hub):
     if not key:
         return h.send_json({"char": None, "building": 0, "cut": 0, "spells": [], "auras": [], "fights": []})
     return h.send_json(hub.meterdays.spells(key, since, until))
+
+
+@serves("GET", "/api/meter/rotation")
+def get_rotation(h, hub):
+    import rotation
+    key = _asked_char(h, hub)
+    if key is None:
+        return None
+    if not key:
+        return h.send_json({"char": None, "fights": []})
+    when = h.query().get("t")
+    try:
+        anchor = float(when) if when else None
+    except ValueError:
+        return h.send_error(400)
+    with hub.characters.lock:
+        char = hub.characters.data["chars"].get(key) or {}
+        cid = char.get("classId") or 0
+    classes = (hub.class_spells or {}).get("classes", {})
+    if anchor is None:
+        playing = key == hub.characters.current
+        nums = ((hub.status or {}).get("nums") or {}) if playing else {}
+        points = [nums.get(f"tree{i}Points") for i in range(1, 4)]
+        current = {"talents": points if all(isinstance(n, int) for n in points) else None,
+                   "lvl": (hub.state or {}).get("level") if playing else None}
+        book = hub.characters.known_spells() if playing else None
+        return h.send_json(rotation.overview(hub.meterdays, key, cid, classes, current, book))
+    return h.send_json(rotation.review(hub.meterdays, key, cid, classes, anchor))
 
 
 @serves("GET", "/api/meter/fight")

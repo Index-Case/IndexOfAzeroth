@@ -1730,6 +1730,19 @@ img.q3 { box-shadow: 0 0 0 1px var(--quality-rare); } img.q4 { box-shadow: 0 0 0
   background: var(--panel) center / cover no-repeat; border: 1px solid var(--black); box-shadow: inset 0 0 0 1px var(--bronze-dark);
 }
 .j-card::before { content: ""; position: absolute; inset: 0; background: linear-gradient(color-mix(in srgb, var(--black) 62%, transparent), color-mix(in srgb, var(--black) 10%, transparent) 45%, color-mix(in srgb, var(--black) 72%, transparent)); }
+.j-card.j-run { height: 165px; }
+.j-run .j-alias { top: 34px; left: 12px; font: 13px/1.2 var(--sans); color: white; text-shadow: 0 1px 4px var(--black); }
+.j-run .j-alias small { font: 600 10px/1 var(--sans); color: var(--gold); letter-spacing: .07em; margin-right: 4px; }
+.j-run .j-card-name { text-shadow: 0 1px 3px var(--black), 0 2px 11px rgb(0 0 0 / 46%); right: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.j-run .j-card-count { left: 12px; top: 53px; text-shadow: 0 1px 3px var(--black), 0 0 5px var(--black); }
+.j-run .j-card-when { top: 80px; }
+.j-run .j-card-count s { opacity: .8; }
+.j-awards { display: flex; top: 80px; left: 10px; right: 10px; gap: 5px; }
+.j-award { display: inline-flex; gap: 5px; align-items: center; padding-right: 9px; font: 600 12px/1.1 var(--sans); color: var(--ivory); background: #070b10e8; border-radius: 22px; }
+.j-medal { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: radial-gradient(#303840, #070b10 72%); box-shadow: inset 0 0 0 1px var(--bronze-light), 0 2px 4px #000b; }
+.j-medal img { width: 25px; height: 25px; object-fit: contain; }
+.j-medal.gear img { border-radius: 7px; width: 22px; height: 22px; }
+.j-medal.gear::after { content: ""; position: absolute; width: 10px; height: 10px; right: 2px; bottom: 1px; border: solid #68ff60; border-width: 4px 4px 0 0; transform: rotate(-45deg); filter: drop-shadow(0 1px 2px black); }
 .j-card:hover { box-shadow: inset 0 0 0 1px var(--gold); }
 .j-card > span { position: absolute; }
 .j-card-name { top: 8px; left: 12px; font: 22px var(--serif); color: var(--gold); text-shadow: 0 1px 3px var(--black); }

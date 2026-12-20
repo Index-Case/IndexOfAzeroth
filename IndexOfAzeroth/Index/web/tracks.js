@@ -580,6 +580,54 @@ function drawLoopTargets(t, s, size, scale) {
   drawLit(label, LOOP_TARGET.color, () => renderHeat(pts, heatRadius(s.map, size, scale), heatRamp(LOOP_TARGET.color, LOOP_TARGET.hot)));
 }
 
+function pickupBranch(point, line, reach) {
+  let nearest = null, best = reach * reach;
+  for (let k = 1; k < line.length; k++) {
+    const [x,y] = line[k-1], dx = line[k][0]-x, dy = line[k][1]-y;
+    const length = dx*dx + dy*dy;
+    if (!length) continue;
+    const t = ((point[0]-x)*dx + (point[1]-y)*dy)/length;
+    if ((k === 1 && t < 0) || (k === line.length-1 && t > 1)) continue;
+    const u = Math.min(1, Math.max(0, t)), a = x+u*dx, b = y+u*dy;
+    const d = (point[0]-a)**2 + (point[1]-b)**2;
+    if (d <= best) { best = d; nearest = [a,b]; }
+  }
+  return nearest;
+}
+
+function drawPickupBranches(t, rest, screen) {
+  const g = gameGuide(), me = playerWorld();
+  if (!g?.cur || !g.states || !me || loadedPlan()?.epic?.key !== t.key || g.cur !== t.step?.planStep) return;
+  const steps = planSteps(), lead = steps?.[g.cur-1];
+  if (!lead || lead.inst !== me.inst || !rest?.length) return;
+  const line = [[me.n,me.w], ...rest], reach = DirectorRules.table.along.reach;
+  const seen = new Set();
+  for (const n of lead.al || []) {
+    const step = steps[n-1];
+    if (step?.k !== "P" || g.states[n-1] !== "todo" || step.inst !== me.inst || !step.at) continue;
+    const key = step.at.slice(0,2).join(",");
+    if (seen.has(key)) continue;
+    const foot = pickupBranch(step.at,line,reach);
+    if (!foot) continue;
+    const from = screen(foot), to = screen(step.at);
+    if (!from || !to || offView(...to)) continue;
+    seen.add(key);
+    ctx.save();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = "#ffda80";
+    ctx.globalAlpha = 0.75;
+    ctx.lineCap = "round";
+    ctx.setLineDash([1,4]);
+    ctx.beginPath();
+    ctx.moveTo(...from);
+    ctx.lineTo(...to);
+    ctx.stroke();
+    ctx.restore();
+    drawRingMarker(to[0], to[1], { r:5, ring:"#ebc372", fill:tint("black",0.7), width:1 });
+    noteMark(to[0], to[1], { name:step.text, sub:word("page.epic.along"), cat:"quest" });
+  }
+}
+
 function drawTrack(t, style, s, size, scale) {
   const inst = app.maps[s.map]?.instance, r = trackRoute(t);
   const screen = screenIn(t.inst, size, scale);
@@ -627,6 +675,7 @@ function drawTrack(t, style, s, size, scale) {
   const you = youOnScreen(size, scale);
   if (!tp || !you) return drawTrackMark(t, style, mark);
   const rest = drawWayFrom(you, tp, t.path, style.color, way);
+  if (t.kind === "epic" && !r && rest) drawPickupBranches(t, rest, way);
   drawTrackMark(t, endsCovered(t.path, rest) && !r ? { ...style, color: COVERED } : style, r ? mark : tp);
 }
 

@@ -29,18 +29,22 @@ const PET_WORDS = { known: "Known", learn: "At a pet trainer now", later: "You n
 const petWord = (s) => (s.pet === "trainer" || s.state !== "learn" ? PET_WORDS[s.state] : "Open to you at your level");
 
 const SPELL_TIP_AGAIN_MS = 2000;
+function playerSpellTip(id) {
+  const tip = id ? keptTip(spellTips, id) : null;
+  if (tip === undefined && !player.tipAsking.has(id)) {
+    player.tipAsking.add(id);
+    loadSpellTip(id).then((t) => {
+      player.tipAsking.delete(id);
+      if (t) refreshHover();
+      else if (spellTips[id] === undefined) setTimeout(refreshHover, SPELL_TIP_AGAIN_MS);
+    });
+  }
+  return tip;
+}
 function spellHoverHtml(name) {
   const [, id, level] = name.split(":"), s = player.chips[`${id}:${level}`];
   if (!s) return "";
-  const tip = s.id ? keptTip(spellTips, s.id) : null;
-  if (tip === undefined && !player.tipAsking.has(s.id)) {
-    player.tipAsking.add(s.id);
-    loadSpellTip(s.id).then((t) => {
-      player.tipAsking.delete(s.id);
-      if (t) refreshHover();
-      else if (spellTips[s.id] === undefined) setTimeout(refreshHover, SPELL_TIP_AGAIN_MS);
-    });
-  }
+  const tip = playerSpellTip(s.id);
   const head = spellTipHtml(tip) || `<b class="q">${esc(s.name)}</b>${s.rank ? ` <span class="q0">${esc(s.rank)}</span>` : ""}`;
   const word = tip && !tip.html ? `<div class="sp-line">${tipWord(tip)}</div>` : "";
   const cost = s.pet ? petSourceHtml(s) : s.state === "elsewhere" || s.cost == null ? ""

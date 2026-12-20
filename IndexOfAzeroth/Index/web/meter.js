@@ -90,7 +90,7 @@ function mtEnemyRow(e) {
 function mtFightHtml(f) {
   const tiles = [["dps", num(f.dps)], ["damage", num(f.dmg)], ["duration", esc(duration(f.len))], ["taken", num(f.taken)]]
     .map(([k, v]) => pvTile(mtW(`list.${k}`), v)).join("");
-  const head = `<h2 class="mt-heading">${esc(mtW("fight.heading", { name: mtFightName(f), when: pvWhen(f.t) }))}</h2><div class="mt-tiles">${tiles}</div>`;
+  const head = `<button class="key small" data-review="open">${esc(mtW("rotation.open"))}</button><h2 class="mt-heading">${esc(mtW("fight.heading", { name: mtFightName(f), when: pvWhen(f.t) }))}</h2><div class="mt-tiles">${tiles}</div>`;
   const o = mt.shown;
   if (!o) return `${head}<p class="muted">${esc(mt.fightFailed ? mtW("fight.failed") : mtW("fight.loading"))}</p>`;
   if (!o.spells.length) return `${head}<p class="muted mt-empty">${esc(mtW("fight.none"))}</p>`;
@@ -113,12 +113,21 @@ function askMeterIcons(spells) {
 
 function meterPosition() {
   const list = $("meter").querySelector(".mt-scroll");
-  return { top: $("meter").querySelector(".mt-body")?.scrollTop || 0, y: list?.scrollTop || 0, x: list?.scrollLeft || 0 };
+  const guide = [".rr-path", ".rr-react"].map(selector => {
+    const lane = $("meter").querySelector(selector);
+    return lane && {selector, mode:lane.dataset.mode, x:lane.scrollLeft};
+  });
+  return { guide, top: $("meter").querySelector(".mt-body")?.scrollTop || 0, y: list?.scrollTop || 0, x: list?.scrollLeft || 0 };
 }
 
 function restoreMeterPosition(pos, key) {
   const box = $("meter").querySelector(".mt-body"), list = $("meter").querySelector(".mt-scroll");
   if (box) box.scrollTop = pos.top;
+  for (const saved of pos.guide || []) {
+    if (!saved) continue;
+    const lane = $("meter").querySelector(saved.selector);
+    if (lane?.dataset.mode === saved.mode) lane.scrollLeft = saved.x;
+  }
   if (list) { list.scrollTop = pos.y; list.scrollLeft = pos.x; }
   if (!key) return;
   key.focus({ preventScroll: true });
@@ -156,11 +165,12 @@ function renderMeter(position = mt.open && meterPosition()) {
   let body;
   if (opened) body = mtFightHtml(mt.fight);
   else if (!mt.data) body = `<p class="muted">${esc(mt.failed ? mtW("window.failed") : mtW("window.loading"))}</p>`;
+  else if (mt.view === "rotation") body = rrHtml();
   else body = mt.view === "spells" ? meterSpellsHtml(mt.data) : mtListHtml(mt.data);
-  const tip = opened ? meterBackTo() : meterBackFrom();
+  const tip = mt.view === "rotation" ? null : opened ? meterBackTo() : meterBackFrom();
   const back = tip ? `<button class="key small" id="mt-back" data-back="1" title="${esc(tip)}">${esc(mtW("fight.back"))}</button>` : "";
   const active = position && $("meter").contains(document.activeElement) && document.activeElement?.id;
-  const changed = setHtml($("meter"), `<div class="j-bar"><span class="j-bar-keys">${back}</span><span class="j-bar-title">${esc(mtW("window.title"))}</span>
+  const changed = setHtml($("meter"), `<div class="j-bar"><span class="j-bar-keys">${back}</span><span class="j-bar-title">${esc(mtW(mt.view === "rotation" ? "rotation.title" : "window.title"))}</span>
     <span class="j-bar-end">${helpButton("meter")}<button class="key small square x-mark" data-close="1" title="${esc(mtW("window.close.tip"))}">&times;</button></span></div>
     <div class="j-body mt-body">${body}</div>`);
   drawMeterGraph();
@@ -188,10 +198,11 @@ function loadMeter(request = askMeter()) {
   });
 }
 
-function openMeter(request) {
+function openMeter(request, review = false) {
   if (mt.for !== app.character) Object.assign(mt, { data: null, failed: false, fight: null, shown: null });
   mt.open = true;
-  mt.view = "list";
+  if (review) rrStart();
+  else mt.view = "list";
   emit("window", "meter");
   $("meter").hidden = false;
   renderMeter(null);
@@ -208,6 +219,8 @@ function closeMeter() {
 
 $("meter").addEventListener("click", (e) => {
   const b = e.target.closest("button");
+  if (b?.dataset.review === "open") { rrStart(mt.fight); return renderMeter(null); }
+  if (b?.dataset.review) return rrAction(b.dataset.review);
   if (b?.dataset.close) return closeMeter();
   if (b?.dataset.back) return meterBack();
   if (b?.dataset.mtKind || b?.dataset.mtPlace || b?.dataset.mtTarget || b?.dataset.mtNear) {

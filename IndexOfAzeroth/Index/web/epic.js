@@ -999,25 +999,45 @@ function alongSteps(steps, from, states, me = playerWorld(), at = steps.map((_, 
   const key = (x) => `${x.ids?.[0] ?? ""}\n${x.target || x.text}`, shown = steps[from - 1], out = [];
   if (!shown?.at || !me || shown.inst !== me.inst) return out;
   const seen = new Set(), leg = new Set(shown.al || []);
+  const giver = DirectorRules.reach("giver", stretchRun(steps, states));
   steps.forEach((x, k) => {
-    if (k === from - 1 || x.k !== "O" || states[k] !== "todo" || seen.has(key(x)) || !x.at || x.inst !== me.inst) return;
+    if (k === from - 1 || states[k] !== "todo" || seen.has(key(x)) || !x.at || x.inst !== me.inst) return;
+    if (x.k === "P" && !(shown.k === "P" && x.npc && x.npc === shown.npc)
+        && (leg.has(at[k]) || alongYards(x,me) <= giver)
+        && !x.maybe && !x.group && !x.ac) {
+      seen.add(key(x));
+      out.push({ x, d:alongYards(x,me), k });
+    }
+    if (x.k !== "O") return;
     if (DirectorRules.onCard(shown.k, shown.ids, x.k, x.ids?.[0])) return;
     if (leg.has(at[k]) || DirectorRules.spawnedNear(x.sp, me.n, me.w)) {
       seen.add(key(x));
       out.push({ x, d: alongYards(x, me), k });
     }
   });
+  for (const row of shown.passing || []) {
+    const x = { k:"O", ids:[row.q], target:row.target, text:row.target, sp:row.sp, inst:shown.inst,
+      mobs:[row.target], at:row.sp[0], passingKill:true };
+    const objectives=logObjectives(row.q), index=stepObjective(x,objectives);
+    if (index < 0 || objectives[index].finished || seen.has(key(x)) || !x.at) continue;
+    seen.add(key(x));
+    out.push({ x, d:Math.min(...row.sp.map(p=>Math.hypot(p[0]-me.n,p[1]-me.w))), k:steps.length });
+  }
   return out.sort((a, b) => a.d - b.d || a.k - b.k).map((c) => c.x);
 }
 function alongHtml(steps, from, states, at) {
-  const rows = alongSteps(steps, from, states, playerWorld(), at)
-    .map((x) => {
+  const all = alongSteps(steps, from, states, playerWorld(), at);
+  const previews = all.filter(x=>x.k==="P" || x.passingKill).map(x=>{
+    const label = x.passingKill ? alongObjective(x)?.o?.text : x.text;
+    return `<div class="guide-line plan-along">${stepIcon(x)} ${esc(word("page.epic.along.label",{text:label || x.text}))}</div>`;
+  }).join("");
+  const rows = all.filter(x=>x.k!=="P" && !x.passingKill).map((x) => {
       const left = alongObjective(x)?.o;
       return `<div class="guide-line plan-along">${stepIcon(x)} ${
         left ? itemNamed(left.text, left.item, left.itemName) : esc(x.text)}</div>`;
     });
-  return rows.length ? plusFoldHtml("epic:along", "guide-line plan-list plan-along", "", `${word("page.epic.along")}: ${rows.length}`,
-    `<div class="plan-along-list">${rows.join("")}</div>`, LIST_TIP) : "";
+  return previews + (rows.length ? plusFoldHtml("epic:along", "guide-line plan-list plan-along", "", `${word("page.epic.along")}: ${rows.length}`,
+    `<div class="plan-along-list">${rows.join("")}</div>`, LIST_TIP) : "");
 }
 
 function failedInLog(ps) {
@@ -1775,7 +1795,8 @@ function alongTargets(t) {
   if (!i) return [];
   const out = [];
   for (const x of alongSteps(steps, i, states, playerWorld(), at)) {
-    const step = pageStep(t.data, x);
+    if (x.k === "P") continue;
+    const step = x.passingKill ? {inst:x.inst,spawns:x.sp} : pageStep(t.data, x);
     const label = alongLabel(x);
     if (step?.spawns?.length && label) out.push({ step, label, quests: x.ids || [] });
   }

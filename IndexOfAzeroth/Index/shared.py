@@ -115,7 +115,7 @@ PAGE_STEP = ("k", "ids", "text", "inst", "at", "name", "npc", "zone", "min", "tl
              "cov", "acov", "sd", "asd",
              "jf", "ajf",
              "ground",
-             "al", "sp",
+             "al", "sp", "passing",
              "fq", "rn",
              "pt",
              "nr",
@@ -788,14 +788,25 @@ def step_legs(out, start=None):
     return legs
 
 
+def written_walk(step):
+    return bool(step.get("way") or any(p.get("w") and p.get("i") == step.get("inst")
+                                        for p in step.get("route") or ()))
+
+
 def along_legs(out, start=None):
     reach = director_rules.ALONG["reach"].value
     targets = [(j, e) for j, e in enumerate(out) if e["k"] == "O" and e.get("sp")]
+    pickups = [(j, e) for j, e in enumerate(out) if e["k"] == "P" and e.get("at")
+               and not any(e.get(k) for k in ("maybe", "group", "ac"))]
     for k, (e, walks) in enumerate(zip(out, step_legs(out, start))):
         if not walks:
             e.pop("al", None)
             continue
         got = [j + 1 for j, t in targets if j != k and t["inst"] == e["inst"] and near_way(t["sp"], walks, reach)]
+        if written_walk(e):
+            got.extend(j + 1 for j, t in pickups if j > k and t["inst"] == e["inst"]
+                       and not (e["k"] == "P" and e.get("npc") and e["npc"] == t.get("npc"))
+                       and near_way([t["at"][:2]], walks, reach))
         if got:
             e["al"] = got
         else:
@@ -1060,6 +1071,7 @@ class Shared:
         self.prices = None
         self.find_rewards = None
         self.find_ends = None
+        self.find_passing = None
         self.find_spawns = None
         self.load()
 
@@ -1545,6 +1557,8 @@ class Shared:
             places = None
             try:
                 places = step_places(steps, self.find_place)
+                if self.find_passing and not (meta or {}).get("side"):
+                    self.find_passing(steps, (meta or {}).get("anchor"))
             except Exception:
                 if self.failed:
                     self.failed()
@@ -1644,6 +1658,8 @@ class Shared:
             places = None
             try:
                 places = step_places(whole, self.find_place)
+                if self.find_passing:
+                    self.find_passing(whole, legs_start(epic))
             except Exception:
                 if self.failed:
                     self.failed()

@@ -1,7 +1,33 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: kind, n
+# placeholders: kind, n, done, total
 
 dungeons = Dungeons
+aka = AKA
+alias.ragefirechasm = RFC
+alias.wailingcaverns = WC
+alias.deadmines = DM, VC
+alias.shadowfangkeep = SFK
+alias.blackfathomdeeps = BFD
+alias.stockade = Stocks
+alias.gnomeregan = Gnomer
+alias.razorfenkraul = RFK
+alias.scarletmonasterygraveyard = SM GY
+alias.scarletmonasterylibrary = SM Lib
+alias.scarletmonasteryarmory = SM Arm
+alias.scarletmonasterycathedral = Cath, SM Cath
+alias.razorfendowns = RFD
+alias.uldaman = Ulda
+alias.zulfarrak = ZF
+alias.maraudon = Mara
+alias.templeofatalhakkar = Sunken Temple, ST
+alias.blackrockdepths = BRD
+alias.diremauleast = DM East
+alias.diremaulwest = DM West
+alias.diremaulnorth = DM North
+alias.lowerblackrockspire = LBRS
+alias.upperblackrockspire = UBRS
+alias.scholomance = Scholo
+alias.stratholme = Strat
 raids = Raids
 battlegrounds = Battlegrounds
 title = Browse {kind}
@@ -17,3 +43,12 @@ asked = the dungeons
 quests = {n} quests
 quests.one = {n} quest
 starred = {n} starred
+progress = {done}/{total} quests done
+held = {n} in log
+xp = {n} quest XP
+xp.one = {n} quest XP
+xp.tip = Most quest XP in your level range. Counts unfinished quests in your log and quests you can pick up now. Excludes ready hand-ins and kill XP.
+gear = {n} upgrades
+gear.one = {n} upgrade
+weigh = Comparing gear with what you wear.
+gear.tip = Most distinct upgrades you can wear now in your level range, using your stat weights. A drop is never guaranteed.

@@ -1150,7 +1150,7 @@ class Speed:
     def __init__(self, to, rate_at, kill_seconds, back=(), zone_of=None, class_xp=0.0, run=RUN, elites=None,
                  drop_rate=None, share=None, mob_level=None, leg=None, near=(), rounds=0, closing=None, wait_most=None,
                  spare=(), escort=None, ground=None, bars=None, part=None, stand=None, crowd=None, fights=None,
-                 fight=None, capacity=None, above=None, strength=None):
+                 fight=None, capacity=None, above=None, strength=None, pulls=None, pull_level=None):
         self.to, self.rate_at, self.kill_seconds, self.mob_level = int(to), rate_at, kill_seconds, mob_level
         self.capacity = capacity
         self.above = director_rules.SOLO["above"].value if above is None else above
@@ -1159,6 +1159,7 @@ class Speed:
         self.fight, self.fights = fight, fights
         self.local = None
         self.crowd, self.crowds = crowd, {}
+        self.pulls, self.pull_level = pulls or {}, pull_level
         self.stand, self.spots, self.stood = stand, None, {}
         self.part = dict(part or {})
         self.ground = ground
@@ -1244,6 +1245,19 @@ class Speed:
         known = [lv for lv in (self.mob_level(m) for m in t.get("mobs") or ()) if lv] if self.mob_level else []
         return max(known) if known else q.get("level") or 0
 
+    def pull_count(self, mobs, count, level):
+        mapped = self.crowd(level)(mobs, count, None, True)
+        if not mapped or level != self.pull_level or len(mobs) != 1:
+            return mapped
+        samples = self.pulls.get(mobs[0], ())
+        if len(samples) < 3:
+            return mapped
+        total = sum(max(size, mapped + 1) if lost else size for size, lost in samples)
+        estimate = (4 * mapped + total) / (4 + len(samples))
+        if samples.count((1, False)) < 2:
+            return max(mapped, estimate)
+        return max(2 if mapped >= 3 else 1, estimate)
+
     def at_once(self, q, level=1):
         at = max(1, int(self.work_at(q, level)))
         key = (q.get("id"), at)
@@ -1251,7 +1265,7 @@ class Speed:
             most = 0.0
             for t in q.get("targets") or ():
                 if self.crowd and fought(t) and t.get("mobs"):
-                    most = max(most, self.crowd(at)([str(m) for m in t["mobs"]], t.get("count") or 1, None, True))
+                    most = max(most, self.pull_count([str(m) for m in t["mobs"]], t.get("count") or 1, at))
             self.crowding[key] = most
         return self.crowding[key]
 

@@ -32,7 +32,7 @@ from nextzones import NextZones
 import questplan
 import storewriter
 from serverlog import ASK_WAIT, log_error, log_note, log_threads, start_thread, watch_answers
-from planning import (QuestPicks, covered_points, ground_sides, indoor_points, dress_epic, ends_finder, epic_context, plan_epic, reward_finder,
+from planning import (QuestPicks, covered_points, ground_sides, indoor_points, dress_epic, ends_finder, passing_finder, epic_context, plan_epic, reward_finder,
                       plan_ways, group_levels, shared_ground_finder, shared_route_finder, shared_way_finder, spells_building,
                       table_spawns, unknown_giver, warm_paths, resume_stretches, stretch_end, go_on, planning_busy)
 from strip import strip_loop
@@ -316,6 +316,7 @@ def main():
         hub.shared.find_place = stepplaces.place_finder(hub)
         hub.shared.find_rewards = reward_finder(hub)
         hub.shared.find_ends = ends_finder(hub)
+        hub.shared.find_passing = passing_finder(hub)
         hub.shared.find_spawns = table_spawns(hub, lambda: ((hub.status or {}).get("strs") or {}).get("faction") or None)
         clock.mark("the plan's finders")
         for name, keep in (("Pending.lua", hub.pending), ("Shared.lua", hub.shared), ("MeterDetail.lua", hub.meterfile)):

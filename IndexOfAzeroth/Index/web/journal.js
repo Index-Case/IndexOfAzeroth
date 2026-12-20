@@ -297,16 +297,52 @@ function sourcesHtml() {
 
 const cardSrc = (d) => pictureSrc(`/card/${d.key}.jpg`, d.cardPicture);
 
+let journalPreview = null;
+function journalOverview() {
+  if (jr.kind !== "dungeon" || !app.character || !app.state?.level) return null;
+  loadUps();
+  const saved = gear.ups.dungeon, data = saved?.data.overview;
+  if (saved?.sig === upsSig("dungeon") && data?.char === app.character) return data;
+  const sig = JSON.stringify([app.character, app.state.level, app.status?.classId, app.quests?.done,
+    app.quests?.log?.map(q => [q.id, q.complete])]);
+  if (journalPreview?.sig === sig) return journalPreview.data;
+  getJson("/api/dungeonpicks")?.then(answer => {
+    if (!answer || answer.char !== app.character) return;
+    journalPreview = {sig, data:answer};
+    renderJournal();
+  }, () => {});
+  return null;
+}
+
+function journalAwards(d, picks) {
+  const values = picks?.counts[d.key];
+  if (!values) return "";
+  const [, , , xp, items] = values;
+  function award(type, icon, n) {
+    if (picks[type] !== d.key) return "";
+    const label = wordCount("page.journal.browse." + type, n);
+    return `<span class="j-award" title="${esc(word("page.journal.browse." + type + ".tip"))}">
+      <span class="j-medal ${type}"><img alt="" src="${icon}"></span>${esc(label)}</span>`;
+  }
+  return `<span class="j-awards">${award("xp", "/ui/pickup.png", xp)}${award("gear", "/icon/inv_misc_bag_08.jpg", items)}</span>`;
+}
+
 function homeHtml() {
+  const picks = journalOverview();
   const cards = dungeon.list.filter((d) => d.kind === jr.kind).map((d) => {
     const [fitText, fitClass] = fit(d);
     const quests = d.quests.filter((q) => questFits(q)).length;
     const stars = d.loot.filter(isWished).length;
     const when = whenText(d), size = playersText(d), note = levelsNote(d);
-    const count = [quests ? wordCount("page.journal.browse.quests", quests) : "", size].filter(Boolean).join(", ");
-    return `<button class="j-card${d.coming || d.notOpen ? " coming" : ""}" data-open="${d.key}"${d.card ? ` style="background-image:url('${cardSrc(d)}')"` : ""}>
-      <span class="j-card-name">${esc(d.name)}</span>${when ? `<span class="j-card-when">${esc(when)}</span>` : ""}
-      <span class="j-card-count">${esc(count)}${stars ? ` <b>${word("page.journal.browse.starred", { n: stars })}</b>` : ""}</span>
+    const alias = jr.kind === "dungeon" && Words["page.journal.browse.alias." + d.key];
+    const [done, total, held] = picks?.counts[d.key] || [];
+    const label = total ? word("page.journal.browse.progress", { done, total }) : quests ? wordCount("page.journal.browse.quests", quests) : "";
+    const progress = total && done === total ? `<s>${esc(label)}</s>` : esc(label);
+    const count = [progress, held ? esc(word("page.journal.browse.held", { n: held })) : "", esc(size)].filter(Boolean).join(", ");
+    return `<button class="j-card${jr.kind === "dungeon" ? " j-run" : ""}${d.coming || d.notOpen ? " coming" : ""}" data-open="${d.key}"${d.card ? ` style="background-image:url('${cardSrc(d)}')"` : ""}>
+      <span class="j-card-name" title="${esc(d.name)}">${esc(d.name)}</span>
+      ${alias ? `<span class="j-alias"><small>${esc(word("page.journal.browse.aka"))}</small> ${esc(alias)}</span>` : ""}${when ? `<span class="j-card-when">${esc(when)}</span>` : ""}
+      ${journalAwards(d, picks)}<span class="j-card-count">${count}${stars ? ` <b>${word("page.journal.browse.starred", { n: stars })}</b>` : ""}</span>
       <span class="j-card-foot"><span${note ? ` title="${esc(levelsText(d))}: ${esc(note)}"` : ""}>${[levelsText(d), d.coming ? d.zone : ""].filter(Boolean).map(esc).join(", ")}${d.xpRun ? ` <small>${word("page.journal.dungeon.xp", { xp: num(d.xpRun) })}</small>` : ""}</span>
         <span class="fit ${fitClass}">${fitText}</span></span>
     </button>`;
@@ -317,7 +353,7 @@ function homeHtml() {
   const none = { dungeon: word("page.journal.browse.none.dungeon"), raid: word("page.journal.browse.none.raid"),
     battleground: word("page.journal.browse.none.battleground") };
   return `<div class="j-top"><div><h2>${word("page.journal.browse.title", { kind: title })}</h2>
-      <p class="muted">${pick[jr.kind] || pick.dungeon}</p></div>
+      <p class="muted">${pick[jr.kind] || pick.dungeon}${jr.kind === "dungeon" && app.character && gear.ups.dungeon?.sig !== upsSig("dungeon") ? " " + word("page.journal.browse.weigh") : ""}</p></div>
     ${sourcesHtml()}</div>
     <div class="j-cards">${cards || `<p class="muted">${askNote("dungeons", { have: dungeon.list.length > 0, none: none[jr.kind] || none.dungeon,
       what: word("page.journal.browse.asked"), again: () => { loadDungeons(app.state?.level || 0); renderJournal(); } })}</p>`}</div>`;
@@ -535,11 +571,11 @@ function renderJournal() {
     <span class="j-bar-title">${word("page.journal.window.title")}</span><span class="j-bar-end">${helpButton("journal")}<button class="key small square x-mark" data-close="1" title="${word("page.journal.window.close.tip")}">&times;</button></span></div>
     <div class="j-body">${html}</div>`;
   const scroller = box.querySelector(".j-detail, .j-single"), scroll = scroller?.scrollTop || 0;
-  const listScroll = box.querySelector(".j-list")?.scrollTop || 0;
+  const listScroll = box.querySelector(".j-list, .j-cards")?.scrollTop || 0;
   if (!setHtml(box, html)) return;
   const again = box.querySelector(".j-detail, .j-single");
   if (again) again.scrollTop = scroll;
-  const list = box.querySelector(".j-list");
+  const list = box.querySelector(".j-list, .j-cards");
   if (list) list.scrollTop = listScroll;
   placeJournal(box);
 }

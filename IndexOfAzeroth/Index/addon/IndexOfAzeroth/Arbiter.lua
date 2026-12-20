@@ -962,7 +962,8 @@ function A.Weigh(g, H, P, px, py, continent, putOff, keep, leading, skip, opened
     elseif c.train then
       c.takes = (c.i or 0) < P or c.s.cameBack == true or (not c.s.trip and Rules.Apart(c, w.plan))
     elseif c.open then
-      c.takes = not arriving and Rules.Apart(c, w.plan)
+      local passing = c.kind == "pickup" and leading == w.plan.key
+      c.takes = not passing and not arriving and Rules.Apart(c, w.plan)
     end
   end
   if leading and not skip and not w.byKey[leading] and A.Safe() then
