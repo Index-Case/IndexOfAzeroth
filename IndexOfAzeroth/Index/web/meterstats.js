@@ -13,7 +13,8 @@ const meterMoment = (m) => (m ? { t: m.t, dps: m.dps || 0 } : null);
 function meterAnswer(j) {
   const fight = (f) => ({ t: f.t, len: f.len || 0, dmg: f.dmg || 0, dps: f.dps || 0, taken: f.taken || 0, name: f.name || null,
     lvl: f.lvl || null, kills: f.kills || 0, gear: f.gear || null, weapons: f.weapons || null, talents: f.talents || null,
-    ne: f.ne || 0, multi: !!f.multi, main: f.main ?? null, ttk: f.ttk ?? null, dg: f.dg || null, boss: !!f.boss });
+    ne: f.ne || 0, multi: !!f.multi, main: f.main ?? null, ttk: f.ttk ?? null, dg: f.dg || null, boss: !!f.boss,
+    ...(f.targets && { targets: f.targets }), ...(f.levels && { levels: f.levels }), ...(f.timed && { timed: f.timed }) });
   return { char: j.char, building: j.building || 0, fighting: !!j.fighting, now: meterMoment(j.now), last: meterMoment(j.last),
     fights: (j.fights || []).map(fight), cut: j.cut || 0, events: j.events || [] };
 }
@@ -49,9 +50,13 @@ function meterSpellsAnswer(j) {
 
 const METER_KINDS = ["single", "multi", "all"];
 const METER_PLACES = ["world", "dungeon", "both"];
-const METER_CHOICE = { kind: "single", place: "both" };
+const METER_TARGETS = ["any", "mobs", "players"];
+const METER_CHOICE = { kind: "single", place: "both", target: "any", near: false };
 
-const meterOfChoice = (f, c) => (c.kind === "all" || (c.kind === "multi") === f.multi) && (c.place === "both" || (c.place === "dungeon") === !!f.dg);
+const meterOfChoice = (f, c) => (c.kind === "all" || (c.kind === "multi") === f.multi)
+  && (c.place === "both" || (c.place === "dungeon") === !!f.dg)
+  && (!c.target || c.target === "any" || c.target === f.targets)
+  && (!c.near || (f.lvl > 0 && !!f.levels && f.levels[0] >= f.lvl - 2 && f.levels[1] <= f.lvl + 1));
 
 const meterChosen = (m, c) => ({ ...m, fights: m.fights.filter((f) => meterOfChoice(f, c)) });
 

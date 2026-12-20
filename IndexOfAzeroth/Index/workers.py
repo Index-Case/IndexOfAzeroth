@@ -1,6 +1,7 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 import concurrent.futures
 import contextlib
+import ctypes
 import gc
 import json
 import multiprocessing
@@ -201,21 +202,47 @@ def machine_room(folder=None, root=None):
     return mine
 
 
-def commit():
+class _MemoryStatus(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total_phys", ctypes.c_uint64),
+                ("avail_phys", ctypes.c_uint64), ("total_commit", ctypes.c_uint64),
+                ("avail_commit", ctypes.c_uint64), ("total_virtual", ctypes.c_uint64),
+                ("avail_virtual", ctypes.c_uint64), ("avail_extended", ctypes.c_uint64)]
+
+
+def _memory_status():
     if sys.platform != "win32":
         return None
-    import ctypes
-
-    class Status(ctypes.Structure):
-        _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total_phys", ctypes.c_uint64),
-                    ("avail_phys", ctypes.c_uint64), ("total_commit", ctypes.c_uint64),
-                    ("avail_commit", ctypes.c_uint64), ("total_virtual", ctypes.c_uint64),
-                    ("avail_virtual", ctypes.c_uint64), ("avail_extended", ctypes.c_uint64)]
-    st = Status()
-    st.length = ctypes.sizeof(Status)
-    if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(st)):
+    st = _MemoryStatus()
+    st.length = ctypes.sizeof(st)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
         return None
-    return st.avail_commit, st.total_commit
+    return st
+
+
+def commit():
+    st = _memory_status()
+    return (st.avail_commit, st.total_commit) if st else None
+
+
+def physical():
+    st = _memory_status()
+    return (st.avail_phys, st.total_phys) if st and st.total_phys else None
+
+
+def ram_pressure():
+    room = physical()
+    return bool(room and room[0] <= (1 - MEMORY_BAR) * room[1])
+
+
+def ram_lanes(alive):
+    room = physical()
+    if not room:
+        return LANES_MOST
+    free, total = room
+    spare = free - (1 - MEMORY_BAR) * total
+    if spare <= 0:
+        return 0
+    return min(LANES_MOST, alive + int(spare // LANE_COMMIT))
 
 
 def memory_short(memory=commit):

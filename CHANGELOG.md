@@ -1,6 +1,30 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.29-alpha
+
+### Questing
+- Faster Quest Epic route comparisons.
+- Less memory used by background routes when your PC is low on RAM.
+- Corrected quest locations in Riverglades, including Fuzzle's cage.
+- Review chain openers or all quests in a zone and see which items you would lose before abandoning them.
+
+### Gear and talents
+- Shared stat weights in Items and gear and Dungeons, with vertical and horizontal views.
+- My Next Upgrades highlights the slot, stat gains and losses, dungeon and price. Select a dungeon or creature to find it.
+- Preview talent builds by level, follow a leveling build and see where your current talents differ.
+
+### Combat and PvP
+- Compare kill times and damage side by side. Filter fights by enemy type or level.
+- PvP win rates with fight counts and a warning when you hover over an enemy who killed you before.
+- Faster combat menus and a Back button that remembers your place.
+
+### Using the Index
+- Switch windows on one screen and keep working with the last data the game sent.
+- Zoom and reset time charts in Combat and the Auction House.
+- Collapse all alts at once.
+- Better spacing on small screens and new artwork on the guide.
+
 ## 0.1.28-alpha
 
 ### Speed leveling

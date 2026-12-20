@@ -3225,6 +3225,12 @@ REACH_SLACK = 1e-4
 
 def reach_hits(looks, rows, levels=None):
     looks, rows = np.asarray(looks), np.asarray(rows)
+    if (WAYLOOP in ("rust", "check") and looks.dtype == rows.dtype == np.float32
+            and looks.ndim == rows.ndim == 2 and len(looks) * len(rows) <= 2_000_000):
+        import native
+        result = native.call("path_exposure", np.ascontiguousarray(looks), np.ascontiguousarray(rows), levels)
+        if result is not None:
+            return result
     look_hit, row_hit = np.zeros(len(looks), bool), np.zeros(len(rows), bool)
     li = np.flatnonzero(np.isfinite(looks[:, :2]).all(1)) if len(looks) else np.zeros(0, np.intp)
     if not len(li) or not len(rows):
@@ -3263,6 +3269,14 @@ def reach_hits(looks, rows, levels=None):
 def mobs_passed(start, pts, mobs):
     if not len(mobs) or not pts:
         return 0
+    import native
+    if WAYLOOP in ("rust", "check") and native.available("walk_samples"):
+        line = np.asarray([start[:2], *(p[:2] for p in pts)], np.float32)
+        lengths = np.hypot(*np.diff(line, axis=0).T)
+        counts = np.maximum(1, lengths / 2).astype(np.int64)
+        samples = native.call("walk_samples", line.ravel(), counts)
+        if samples is not None:
+            return int(reach_hits(samples.reshape(-1, 2), mobs)[1].sum())
     way = [np.array(start[:2], np.float32)]
     prev = way[0]
     for p in pts:
@@ -3415,6 +3429,13 @@ class Paths:
         with afresh():
             moved = by(instance, MAP_BOX) != before
         return got, box, (None if moved else by(instance, box))
+
+    def release_map_cache(self):
+        with self.lock:
+            self.__dict__.pop("_travel", None)
+            self.buildings.clear()
+            self.terrain.forget()
+        navstore.release_groups()
 
     def reset(self):
         with self.lock:

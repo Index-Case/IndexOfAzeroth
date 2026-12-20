@@ -257,6 +257,7 @@ function leaveForLogin(line, kind = "go", title = null, paste = null) {
   const body = line ? { line, guide: (title ?? (loop ? app.tracks?.loop?.name : app.guide?.name)) || "", page: pageId() } : { clear: true, kind };
   if (loop && app.tracks?.loop?.what) body.what = app.tracks.loop.what;
   if (line && paste) body.paste = paste;
+  if (line && app.character && app.link?.ok === false) body.character = app.character;
   postJson("/api/pending", body).catch(() => {});
 }
 

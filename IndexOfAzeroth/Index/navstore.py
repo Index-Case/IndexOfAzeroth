@@ -29,6 +29,12 @@ _held = [0]
 _loading = {}
 
 
+def release_groups():
+    with _lock:
+        _groups.clear()
+        _held[0] = 0
+
+
 def _key(folder):
     return os.path.normcase(os.path.abspath(folder))
 

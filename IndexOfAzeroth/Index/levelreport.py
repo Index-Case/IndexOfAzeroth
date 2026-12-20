@@ -515,7 +515,7 @@ def talents_to_take(hub, key, cid, nums, levels, me=None):
     ranks = getattr(hub, "talentranks", None)
     got = talentplan.talent_plan(c, int(cid), (talentplan.builds().get("classes") or {}).get(str(cid)), nums,
                                  ranks.ranks(key) if ranks else None, levels[-1], hub.characters.talent_build(),
-                                 legacynodes.points(me))
+                                 legacynodes.points(me), hub.characters.leveling_build())
     return [s for s in (got or {}).get("steps") or () if s["level"] in levels]
 
 

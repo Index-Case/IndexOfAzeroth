@@ -219,6 +219,14 @@ let tipFor = null, tipEvent = null, comparing = false, tipCtrl = false;
 let tipEl = null;
 let tipFull = false;
 const tipAh = (id) => ahTipHtml(itemKey(id), tipFull, () => { if (tipFor === id) showTip(id, tipEvent); });
+function dungeonTipHtml(el) {
+  const row = el?.closest?.(".g-item, .market-row");
+  const place = row?.querySelector?.(".drop-dungeon, .up-origin")?.textContent;
+  if (!place) return "";
+  const source = row.querySelector(".drop-details, .g-from")?.textContent || "";
+  const changes = [...(row.querySelectorAll?.(".up-delta") || [])].map(s => `<span class="up-delta ${s.classList.contains("red") ? "red" : "green"}">${esc(s.textContent)}</span>`).join("");
+  return `<div class="tip-drop"><strong class="drop-dungeon">${esc(place)}</strong><span class="drop-details">${esc(source)}</span>${changes}</div>`;
+}
 function showTip(id, e) {
   const t = tipCache[id];
   if (!t || tipFor !== id) return;
@@ -230,7 +238,7 @@ function showTip(id, e) {
   const names = against.map((w) => esc(statCache[w]?.n || word("page.tooltip.compare.worn"))).join(` ${word("page.tooltip.compare.and")} `);
   const hint = ready && !comparing ? `<div class="tip-hint">${word("page.tooltip.compare", { names })}</div>` : "";
   const bare = () => `${t.name ? `<b class="q${t.quality ?? 1}">${esc(t.name)}</b>` : ""}<div class="tip-note">${tipWord(t)}</div>`;
-  itemTip.innerHTML = (!t.html ? bare() : comparing ? compareHtml(id, t) : itemTipHtml(t) + note + hint) + tipAh(id);
+  itemTip.innerHTML = (comparing ? "" : dungeonTipHtml(tipEl)) + (!t.html ? bare() : comparing ? compareHtml(id, t) : itemTipHtml(t) + note + hint) + tipAh(id);
   itemTip.classList.toggle("comparing", comparing);
   itemTip.hidden = false;
   if (e) placeTip(e);

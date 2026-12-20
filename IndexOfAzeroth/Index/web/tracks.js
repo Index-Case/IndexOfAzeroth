@@ -361,6 +361,7 @@ function trackGoal(t) {
 }
 
 function trackReached(t) {
+  if (app.state?.seen || app.link?.ok === false) return;
   const me = playerWorld();
   if (!t.loop || t.stops.length < 2 || !me || me.inst !== t.inst) return;
   const p = loopNearest(t, me);
@@ -858,6 +859,7 @@ function renderTracks() {
         : scouting ? (app.scout.what === "skin" ? "skin" : "xp") : t ? trackStyle(kind, t).look : "";
       if (box.dataset.look !== look) box.dataset.look = look;
     }
+    if (kind === "epic") guidePaint(box, !!(t || closed));
     box.hidden = !t && !looking && !scouting && !closed;
     box.classList.toggle("waits", !!t && ghostWaits());
     if (kind === "loop" && !looking) {

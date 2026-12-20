@@ -186,7 +186,9 @@ def cut(steps, reckon, to, held=(), whole=None, long=None, spot=None):
                     s = {**s, "grind": lift}
                 trim.append(s)
                 lift = 0
-            if long is None or not long(trim):
+            only_work = kept[-1].get("kind") == "objective" and not any(
+                s.get("quest") and s["quest"] not in unfinished for s in kept)
+            if not only_work and (long is None or not long(trim)):
                 for s in steps:
                     if s.get("quest") in unfinished:
                         gone.setdefault(s["quest"], name(s))

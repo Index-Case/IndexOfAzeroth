@@ -1,0 +1,77 @@
+/* The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. */
+.journal.pvp { width: min(1540px, calc(100% - 36px)); container: pvp / inline-size; }
+.pvp .pv-body { overflow: auto; }
+.pvp .pv-list { min-height: 210px; }
+.pvp .pv-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font: 600 14px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.pvp .pv-summary > span { margin-right: 10px; }
+.pvp #pv-reset { margin-left: auto; }
+.pvp #pv-point, .pvp #pv-keys { display: none; }
+.pvp #pv-plot:focus-visible ~ :is(#pv-point, #pv-keys) { display: block; overflow-wrap: anywhere; }
+.pvp #pv-plot:focus-visible .pv-selected { stroke: var(--ivory); stroke-width: 3px; r: 6px; }
+.pvp :is(#pv-plot, [data-pv-tip]):focus-visible { outline: 1px solid var(--gold); }
+.pvp .pv-row:focus-within { background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.pvp .pv-scroll { scroll-padding-top: 36px; min-height: 135px; }
+.pvp .pv-scroll .fight-open { scroll-margin-block: 4px; }
+.pvp .pv-note-body { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
+.pvp .pv-note-body small { margin-left: 0; flex-basis: 100%; }
+.pvp .pv-filters { flex-wrap: wrap; align-items: center; gap: 8px; }
+.pvp .pv-tabs, .pvp .pv-matchups { flex-wrap: wrap; }
+.pvp .pv-filters .find-box { flex: 1 1 210px; min-width: 0; }
+.pvp .pv-tile-sub, .pvp .pv-tile-rec { white-space: normal; text-align: center; }
+.pvp .pf-card-head, .pvp .pf-seq-bar, .pvp .pf-strip-head { flex-wrap: wrap; }
+.pvp :is(.pf-card, .pf-person, .pf-who, .pf-on, .pf-tag, .pf-used, .pf-side, .pf-fact, .pf-key, .pv-tile-n) {
+  min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal;
+}
+.pvp .pv-tile-n { flex-wrap: wrap; justify-content: center; }
+.pvp .pv-break-rec { white-space: normal; }
+.pvp .pf-recap-row { grid-template-columns: 46px minmax(0, 0.8fr) minmax(0, 1.2fr) auto auto 18px; }
+.pvp .pf-recap-row .pf-recap-hp { justify-self: end; }
+.pvp .pf-recap-row .pf-last-hit { grid-column: 2 / -1; color: var(--text-dim); }
+.pvp .pv-tile-group.details { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); }
+
+@container pvp (min-width: 1330px) {
+  .pvp .pv-body:has(.pv-tiles, .pv-matchups) {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+    grid-template-rows: auto minmax(210px, 1fr);
+  }
+  .pvp .pv-notice { grid-column: 1 / -1; }
+  .pvp .pv-body:has(.pv-tiles, .pv-matchups) > :is(.pv-stats, .pv-list) { grid-row: 2; min-width: 0; }
+  .pvp .pv-body:has(.pv-tiles, .pv-matchups) > .pv-stats { overflow-y: auto; padding: 2px 6px 2px 2px; }
+  .pvp .pv-stats > * { flex: none; }
+}
+
+@container pvp (max-width: 1163px) or (min-width: 1330px) {
+  .pvp .pv-tiles { grid-template-columns: 1fr; gap: 6px; }
+  .pvp .pv-tile-group { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); }
+  .pvp .pv-notes { grid-template-columns: repeat(auto-fit, minmax(174px, 1fr)); }
+  .pvp .pv-break { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pvp .pv-break-label { grid-column: 1 / -1; margin-top: 4px; }
+}
+
+@container pvp (max-width: 1163px) {
+  .pvp .pv-tabs { order: 1; flex-basis: 100%; }
+}
+
+@container pvp (max-width: 943px) {
+  .pvp .pf-top { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container pvp (max-width: 684px) {
+  .pvp .pf-band, .pvp .pf-under { grid-template-columns: minmax(0, 1fr); }
+  .pvp .pf-map { max-width: 100%; }
+  .pvp .pv-tab { padding: 0 8px; }
+  .pvp .pv-break { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pvp .pv-switch { flex-wrap: wrap; }
+}
+
+@media (max-height: 720px) {
+  .pvp .pv-body { padding: 8px 12px; gap: 6px; }
+}

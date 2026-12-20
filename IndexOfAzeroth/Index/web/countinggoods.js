@@ -12,7 +12,7 @@ const CYA_SMALL_MOST = 12;
 const CGO_TREE = 420;
 const CGO_TABLE_MOST = 400;
 const CGO_PLACES = ["bags", "bank", "mail", "auctions", "warband"];
-const cya = { data: null, asked: null, failed: false, item: null };
+const cya = { data: null, asked: null, failed: false, item: null, ranges: new Map() };
 const cgo = { data: null, asked: null, failed: false, path: [] };
 
 
@@ -22,6 +22,7 @@ function cgLoad(state, url, force) {
   const asks = cthAsks(state, asked, force, kept);
   if (!asks) return;
   if (asks === "new" && state.path) state.path = [];
+  if (asks === "new" && state === cya) cya.ranges.clear();
   getJson(`${url}?${asked}&${kept}`, { key: url, force: true })?.then((d) => {
     if (!cthAnswered(state, asked, kept)) return;
     state.data = d;
@@ -110,9 +111,19 @@ function cyaDiagramHtml(d) {
     <p class="ck-legend">${esc(cyaW("diagram.key"))}</p>`;
 }
 
+function cyaRange(id, d = cya.data) {
+  const r = d.auctions.find((a) => String(a.id) === id);
+  const whole = { from: Math.min(r.seen, r.history[0][0]), to: Math.max(d.now, r.history[r.history.length - 1][0]) };
+  return {
+    view: cya.ranges.get(id) || whole, whole,
+    set: (v) => v ? cya.ranges.set(id, v) : cya.ranges.delete(id),
+    preview: cthDrawPlots, draw: renderCounting,
+  };
+}
+
 function cyaSmallSvg(r, d, w) {
   const pts = r.history;
-  const from = Math.min(r.seen, pts[0][0]), to = Math.max(d.now, pts[pts.length - 1][0]);
+  const { from, to } = cyaRange(String(r.id), d).view;
   const most = Math.max(1, ...pts.map((p) => p[1]));
   return ckPlotSvg({ id: `cya-small-${r.id}`, width: w, high: CYA_SMALL, x: { from, to, ticks: timeScale(from, to, w).ticks },
     y: { ...ckAxis(0, most, 3), label: num }, lines: [{ points: pts.map(([t, v]) => ({ x: t, v })) }],
@@ -122,9 +133,10 @@ function cyaSmallSvg(r, d, w) {
 function cyaChartHtml(d) {
   const up = d.auctions.filter((r) => r.history.length).slice(0, CYA_SMALL_MOST);
   if (!up.length) return `<p class="muted">${esc(cyaW("chart.none"))}</p>`;
-  return `<h4 class="cth-sub">${esc(cyaW("chart.title"))}</h4><div class="cya-smalls">${up.map((r) => `<div class="cya-small"><h5 data-tip="${esc(r.key)}">${
-    esc(cyaW("chart.title.one", { name: r.name || String(r.item), units: num(r.units), coins: moneyText(Math.round(r.unit)) }))} <small class="muted">${esc(r.who || "")}</small></h5>
-    <div class="cg-plot" data-cg-plot="small" data-cya-id="${r.id}"></div></div>`).join("")}</div>${
+  return `<h4 class="cth-sub">${esc(cyaW("chart.title"))}</h4><div class="cya-smalls">${up.map((r) => `<div class="cya-small"><h5><span data-tip="${esc(r.key)}">${
+    esc(cyaW("chart.title.one", { name: r.name || String(r.item), units: num(r.units), coins: moneyText(Math.round(r.unit)) }))} <small class="muted">${esc(r.who || "")}</small></span>
+    ${ckReset(`id="cya-reset-${r.id}" data-cya-reset="${r.id}"`, cya.ranges.has(String(r.id)), "range.auction.tip")}</h5>
+    <div class="cg-plot ck-drag" data-cg-plot="small" data-cya-id="${r.id}"></div></div>`).join("")}</div>${
     ckLegendHtml([{ look: "line", name: cyaW("legend.ahead") }, { look: "dot", name: ckW("legend.scan") }], new Set(["line", "dot"]))}<p class="ck-legend">${esc(cyaW("chart.from"))}</p>`;
 }
 
@@ -321,7 +333,7 @@ function cgDraw() {
     if (what === "ladder" && cya.data) svg = cyaLadderSvg(cya.data, w);
     else if (what === "small" && cya.data) {
       const r = cya.data.auctions.find((x) => String(x.id) === host.dataset.cyaId);
-      svg = r ? cyaSmallSvg(r, cya.data, w) : "";
+      svg = r ? cyaSmallSvg(r, cya.data, w) + CK_PICK_BOX : "";
     } else if (what === "tree" && cgo.data) svg = cgoTreeSvg(cgo.data, w);
     else if (what === "bars" && cgo.data) {
       const { series, bars } = cgoBars(cgo.data);
@@ -332,6 +344,12 @@ function cgDraw() {
 }
 
 function cgClick(e) {
+  const reset = e.target.closest?.("button[data-cya-reset]");
+  if (reset) {
+    cya.ranges.delete(reset.dataset.cyaReset);
+    renderCounting();
+    return true;
+  }
   const pick = e.target.closest?.("button[data-cya-item]"), up = e.target.closest?.("button[data-cgo-up]");
   const tile = e.target.closest?.("[data-ck-tile]");
   if (pick) {

@@ -125,10 +125,11 @@ function panelBar(bar, title, help, key) {
 const dropdowns = [];
 const MENU_MARGIN = 8;
 function placeMenu(menu) {
-  const room = document.documentElement.clientWidth;
+  const { clientWidth: room, clientHeight } = document.documentElement;
   menu.style.maxWidth = `${room - 2 * MENU_MARGIN}px`;
   menu.style.transform = "";
   const r = menu.getBoundingClientRect();
+  if (clientHeight) menu.style.maxHeight = `${Math.max(0, Math.floor(clientHeight - r.top - MENU_MARGIN))}px`;
   const shift = Math.max(MENU_MARGIN - r.left, Math.min(0, room - MENU_MARGIN - (r.left + r.width)));
   menu.style.transform = shift ? `translateX(${Math.round(shift)}px)` : "";
 }
@@ -449,6 +450,8 @@ function apply(snap) {
   const changed = !sameData(snap, lastSnap, SNAP_CLOCKS);
   lastSnap = snap;
   app.link = snap.link;
+  app.lastFix = snap.character && snap.state && !snap.link?.confirming
+    ? { character: snap.character, state: snap.state } : null;
   if (snap.updates) {
     app.updates = snap.updates;
     app.webLoaded ??= snap.updates.web;
@@ -467,7 +470,7 @@ function apply(snap) {
   app.travelSpeed = snap.travelSpeed || null;
   app.options = snap.options || {};
   if (app.character) step("load tracks", () => loadTracks());
-  if (snap.state && !snap.lastSeen) {
+  if (snap.state && (!snap.lastSeen || (app.dungeon && snap.state.instance?.id === app.dungeon.instance))) {
     const s = { ...snap.state }, waited = lastSeenOnly();
     if (app.state?.map !== s.map) { app.trail = []; }
     app.state = s;
@@ -475,8 +478,15 @@ function apply(snap) {
     app.groundSide = snap.side ?? null;
     app.standHere = typeof snap.stand === "number" ? snap.stand : null;
     if (waited) step("last seen", () => endLastSeen());
-    step("life", () => updateLife(s));
-  } else step("last seen", () => takeLastSeen(snap.lastSeen));
+    if (!snap.lastSeen) step("life", () => updateLife(s));
+  } else {
+    step("last seen", () => takeLastSeen(snap.lastSeen));
+    if (app.lastFix) {
+      app.indoorsHere = snap.indoors ?? null;
+      app.groundSide = snap.side ?? null;
+      app.standHere = snap.stand ?? null;
+    }
+  }
   if (snap.status) {
     app.status = snap.status;
     step("player key", () => playerKey());
@@ -852,13 +862,57 @@ function pageVersion() {
   return { text: built ? `Page ${built}${stale ? ". Ctrl+F5 loads the newer page" : ""}` : "", stale };
 }
 
+function doorNearby(s) {
+  const m = app.maps?.[s?.map];
+  if (!s?.pos || !m?.world || s.instance?.id || s.flags?.taxi || typeof dungeon === "undefined") return false;
+  const me = toWorld(m.world, s.pos.x, s.pos.y);
+  const close = (p) => Math.hypot(me.n - p.n, me.w - p.w) <= 35;
+  return dungeon.list.some((d) => {
+    if (!d.index) return false;
+    const portals = (d.portals || []).filter((p) => p.inst === m.instance);
+    if (portals.length) return portals.some(close);
+    return d.entrances?.some((e) => {
+      const area = app.maps[e.map];
+      return area?.world && area.instance === m.instance && close(toWorld(area.world, e.x / 100, e.y / 100));
+    });
+  });
+}
+
+function stripNotice(problem, now = Date.now()) {
+  const l = app.link;
+  if (!problem || !l || l.ok || indexSilent()) return null;
+  const at = l.lastRead || app.state?.seen?.at;
+  const age = at ? Math.max(0, Math.floor(now / 1000 - at)) : null;
+  const elapsed = age == null ? "No data received yet." : age < 60
+    ? `Last data received ${age} second${age === 1 ? "" : "s"} ago.`
+    : `Last data received ${Math.floor(age / 60)} min ${age % 60} s ago.`;
+  const hints = wordsOf("page.alert");
+  if (l.gameRunning === false && !["shown", "covered", "minimized"].includes(l.window)) {
+    return { title: "World of Warcraft isn't running", short: "Game closed", elapsed, hint: hints.closed };
+  }
+  const hint = (HINTS.find(([re]) => re.test(problem)) || [null, "default"])[1];
+  const gap = ["window", "minimized", "hidden"].includes(hint) || problem === "anchor not found";
+  if (gap && l.lastRead && age < 30) {
+    const ride = app.crossing;
+    if (ride && ride.character === app.character && !ride.last?.across) {
+      return { title: "Probably travelling", short: "Travelling", elapsed, info: true };
+    }
+    if (app.lastFix?.character === app.character && doorNearby(app.lastFix?.state)) {
+      return { title: "Probably entering the dungeon", short: "Loading", elapsed, info: true };
+    }
+  }
+  return { title: "The pixel strip can't be read", short: "No signal", elapsed, hint: hints[hint] };
+}
+
 function checkAlert() {
-  const problem = linkProblem(), reload = reloadingNow(), busy = indexReach() === "busy";
+  const problem = linkProblem(), notice = stripNotice(problem), busy = indexReach() === "busy";
+  const reload = reloadingNow() && notice?.short !== "Game closed";
+  const loading = reload || notice?.info;
   const signal = $("signal");
-  signal.classList.toggle("ok", !problem && !reload && !busy);
-  signal.classList.toggle("bad", !!problem && !reload && !busy && !!app.badSince);
-  signal.classList.toggle("info", reload || busy);
-  $("signal-text").textContent = reload ? "Reloading" : busy ? word("page.signal.busy") : problem ? "No signal" : `Live ${app.link?.rate ?? 0}/s`;
+  signal.classList.toggle("ok", !problem && !loading && !busy);
+  signal.classList.toggle("bad", !!problem && !loading && !busy && !!app.badSince);
+  signal.classList.toggle("info", !!loading || busy);
+  $("signal-text").textContent = reload ? "Reloading" : busy ? word("page.signal.busy") : problem ? notice?.short || "No signal" : `Live ${app.link?.rate ?? 0}/s`;
   const version = pageVersion();
   $("signal-version").textContent = version.text;
   $("signal-version").classList.toggle("stale", version.stale);
@@ -867,7 +921,8 @@ function checkAlert() {
   const asks = !!indexAsks();
   document.querySelectorAll('.key[data-drawer="link"]').forEach((k) => k.classList.toggle("update-blink", asks));
   signal.title = waiting.length ? `Waiting to be loaded:\n${waiting.join("\n")}`
-    : busy ? word("page.signal.busy.tip") : "Shows whether the page can read the pixel strip";
+    : busy ? word("page.signal.busy.tip") : notice && !reload ? `${notice.title}. ${notice.elapsed} ${notice.hint || ""}`.trim()
+    : "Shows whether WoW is running and when the Index last read the strip";
 
   if (!problem && !reload) {
     app.badSince = null;
@@ -875,11 +930,11 @@ function checkAlert() {
     document.body.classList.remove("alerting");
     return;
   }
-  if (reload) {
+  if (loading) {
     app.badSince = null;
     $("alert").classList.add("info");
-    $("alert-title").textContent = RELOADING_TITLE;
-    $("alert-text").textContent = RELOADING_TEXT;
+    $("alert-title").textContent = reload ? RELOADING_TITLE : notice.title;
+    $("alert-text").textContent = reload ? RELOADING_TEXT : notice.elapsed;
     $("alert-hint").textContent = "";
   } else {
     app.badSince ??= Date.now();
@@ -888,12 +943,12 @@ function checkAlert() {
       document.body.classList.remove("alerting");
       return;
     }
-    const serverDown = /Index/.test(problem), addon = !serverDown && addonAwaited();
+    const serverDown = !notice, addon = !serverDown && notice.short !== "Game closed" && addonAwaited();
     const updating = serverDown && app.updates?.index?.news?.step === "installing";
     $("alert").classList.toggle("info", updating);
-    $("alert-title").textContent = updating ? word("page.update.restarting") : serverDown ? "The Index is offline" : "The pixel strip can't be read";
-    $("alert-text").textContent = updating ? word("page.update.restarting-text") : addon || problem.charAt(0).toUpperCase() + problem.slice(1);
-    $("alert-hint").textContent = addon || updating ? "" : wordsOf("page.alert")[(HINTS.find(([re]) => re.test(problem)) || [null, "default"])[1]];
+    $("alert-title").textContent = updating ? word("page.update.restarting") : serverDown ? "The Index is offline" : notice.title;
+    $("alert-text").textContent = updating ? word("page.update.restarting-text") : addon || notice?.elapsed || problem;
+    $("alert-hint").textContent = addon || updating ? "" : notice?.hint || wordsOf("page.alert").index;
   }
   $("alert").hidden = false;
   document.body.style.setProperty("--alert-h", `${$("alert").offsetHeight}px`);
@@ -1028,7 +1083,9 @@ function updateXp() {
 const DRAWERS = {
   link() {
     const l = app.link || {};
-    const problem = linkProblem();
+    const problem = linkProblem(), notice = stripNotice(problem);
+    const status = reloadingNow() && notice?.short !== "Game closed" ? RELOADING_TITLE
+      : notice ? `${notice.title}. ${notice.elapsed} ${notice.hint || ""}` : problem || l.message || "";
     const waiting = updateReasons();
     const kinds = Object.entries(l.kinds || {}).sort((a, b) => (b[1].most ?? 99) - (a[1].most ?? 99))
       .map(([k, s]) => `<tr><td>${esc(FRAME_WORDS[k] || k)}</td><td class="num">${s.n}</td><td class="num">${linkSecs(s.every)}</td>
@@ -1036,7 +1093,7 @@ const DRAWERS = {
     return `${indexUpdateHtml()}${realignHtml()}${waiting.length ? `<h2>Waiting to be loaded</h2><ul class="waiting">${waiting.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
       <h2>Pixel strip</h2>
       <table class="facts">
-        <tr><th>Status</th><td>${esc(problem || l.message || "")}</td></tr>
+        <tr><th>Status</th><td>${esc(status)}</td></tr>
         <tr><th>Reads per second</th><td>${l.rate ?? 0}</td></tr>
         <tr><th>Frames per second</th><td>${l.fps ?? 0}</td></tr>
         <tr><th>Frames lost, last minute</th><td>${l.lost ?? 0}${l.lost ? ` (${l.lostPct}%)` : ""}</td></tr>
@@ -1051,6 +1108,7 @@ const DRAWERS = {
       <p class="muted">${esc(word("page.strip.lag"))}</p>` : ""}
       <h3>How it works</h3>
       <p>The Index's addon draws a row of colored blocks in the top left corner of the game window. The Index copies that corner of the screen about 15 times a second and decodes position, facing, experience and the guide's waypoints from the colors.</p>
+      <p>Use Alt+Tab to switch between WoW and the Index. Plans and auctions use the last data received. Switch back to WoW when a request needs more information. Live tracking resumes when the strip returns.</p>
       <h3>In game</h3>
       <table class="facts">
         <tr><th><code>/ioa test</code></th><td>Draws a fixed pattern. This page shows "test pattern OK" when every value arrives intact.</td></tr>
@@ -1339,7 +1397,10 @@ function fitBar(bar, keys) {
 }
 {
   const bar = document.querySelector("header.bar"), keys = $("top-keys");
-  const fit = new ResizeObserver(() => fitBar(bar, keys));
+  const fit = new ResizeObserver(() => {
+    fitBar(bar, keys);
+    for (const menu of bar.querySelectorAll(".layer-menu:not([hidden])")) placeMenu(menu);
+  });
   for (const el of [document.documentElement, bar.querySelector(".brand-name"),
                     ...bar.querySelectorAll(".keys .key, .end-keys > .key, #signal, #btn-reload, #btn-options")]) fit.observe(el);
 }
@@ -4915,6 +4976,14 @@ function placeClearMiddle() {
   app.clearShown = clearView();
   redraw();
 }
+function fitMapPanels(stage, drawer) {
+  const room = stage.clientWidth - (drawer.hidden ? 0 : drawer.offsetWidth);
+  stage.classList.toggle("stacked-warnings", room < 1024);
+  stage.classList.toggle("stacked-status", room < 700);
+}
+const panelWatch = new ResizeObserver(() => fitMapPanels(canvas.parentElement, $("drawer")));
+panelWatch.observe(canvas);
+panelWatch.observe($("drawer"));
 const clearWatch = new ResizeObserver(placeClearMiddle);
 on("column", placeClearMiddle);
 for (const el of [canvas, $("status"), $("drawer"), document.querySelector(".sidestack"), document.querySelector("header.bar"),

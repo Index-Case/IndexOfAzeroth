@@ -13,7 +13,7 @@
       "sta": 0.1,
       "int": 0.6,
       "spi": 0.45,
-      "spellhit": 12.0,
+      "spellhit": 12,
       "spellcrit": 9.4,
       "spellhaste": 6.424,
       "sp": 1.0,
@@ -41,9 +41,9 @@
        "sta": 0.1,
        "int": 0.6,
        "spi": 0.45,
-       "spellhit": 12.0,
-       "spellcrit": 8.0,
-       "spellhaste": 5.0,
+       "spellhit": 12,
+       "spellcrit": 8,
+       "spellhaste": 5,
        "sp": 1.0,
        "mp5": 0.3,
        "armor": 0.005,
@@ -254,7 +254,27 @@
         ]
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Guardian (Method)",
+       "w": {
+        "str": 0.49,
+        "agi": 0.56,
+        "sta": 0.87,
+        "ap": 0.22,
+        "hit": 6.82,
+        "crit": 5.24,
+        "haste": 4.41,
+        "expertise": 20.2,
+        "dps": 3.16,
+        "armor": 0.21,
+        "def": 1.58,
+        "dodge": 1.78
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 3,
@@ -304,7 +324,34 @@
        "resnature": 0.04
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Restoration (Mobalytics)",
+       "w": {
+        "heal": 1.21,
+        "int": 1.37884,
+        "spellcrit": 14.2386,
+        "spellhaste": 5.79674,
+        "mp5": 3.65814,
+        "spi": 4.08023
+       },
+       "order": []
+      },
+      {
+       "name": "Restoration (Wowhead)",
+       "w": {},
+       "order": [
+        "spi",
+        "heal",
+        "spellcrit",
+        "spellhaste",
+        "mp5",
+        "int",
+        "sta"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -321,11 +368,11 @@
       "sta": 0.1,
       "int": 0.8,
       "spi": 0.7,
-      "ap": 0.37,
-      "rap": 0.37,
+      "ap": 0.4149,
+      "rap": 0.4149,
       "hit": 10.5,
-      "crit": 7.8,
-      "haste": 6.5,
+      "crit": 9.5851,
+      "haste": 7.8008,
       "expertise": 0.469,
       "mp5": 0.5,
       "armor": 0.005,
@@ -346,6 +393,24 @@
       "rdmg3": 0.6827,
       "rdmg18": 0.6827
      },
+     "talents": [
+      {
+       "node": 105008,
+       "id": 1223984,
+       "name": "Careful Aim",
+       "ranks": 5,
+       "tree": 2,
+       "level": 15,
+       "stat": "int",
+       "per": [
+        0.083,
+        0.166,
+        0.2489,
+        0.3319,
+        0.4149
+       ]
+      }
+     ],
      "weapon": [
       {
        "hand": "ranged",
@@ -385,7 +450,24 @@
        "rdmg3": 0.6827,
        "rdmg18": 0.6827
       },
-      "talents": [],
+      "talents": [
+       {
+        "node": 105008,
+        "id": 1223984,
+        "name": "Careful Aim",
+        "ranks": 5,
+        "tree": 2,
+        "level": 15,
+        "stat": "int",
+        "per": [
+         0.074,
+         0.148,
+         0.222,
+         0.296,
+         0.37
+        ]
+       }
+      ],
       "weapon": [
        {
         "hand": "ranged",
@@ -393,7 +475,20 @@
         "trait": "hits"
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Beast Mastery (SwingTimer)",
+       "w": {
+        "rap": 0.3333,
+        "agi": 1,
+        "crit": 13.6633,
+        "int": 0.374,
+        "ap": 0.3333
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
@@ -405,11 +500,11 @@
       "sta": 0.1,
       "int": 0.8,
       "spi": 0.7,
-      "ap": 0.35,
-      "rap": 0.35,
+      "ap": 0.3861,
+      "rap": 0.3861,
       "hit": 10.5,
-      "crit": 10.4,
-      "haste": 9.8,
+      "crit": 12.9189,
+      "haste": 7.1042,
       "expertise": 0.469,
       "mp5": 0.5,
       "armor": 0.005,
@@ -440,11 +535,11 @@
        "level": 15,
        "stat": "int",
        "per": [
-        0.07,
-        0.14,
-        0.21,
-        0.28,
-        0.35
+        0.0772,
+        0.1544,
+        0.2317,
+        0.3089,
+        0.3861
        ]
       }
      ],
@@ -512,7 +607,31 @@
         "trait": "hits"
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Marksmanship (SwingTimer)",
+       "w": {
+        "rap": 0.3336,
+        "agi": 1,
+        "crit": 13.4233,
+        "int": 0.3656,
+        "ap": 0.3336
+       },
+       "order": []
+      },
+      {
+       "name": "Marksmanship melee weave (SwingTimer)",
+       "w": {
+        "rap": 0.2032,
+        "agi": 1,
+        "crit": 11.4884,
+        "int": 0.4082,
+        "ap": 0.2032
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 3,
@@ -527,7 +646,7 @@
       "ap": 0.39,
       "rap": 0.34,
       "hit": 10.5,
-      "crit": 9.0,
+      "crit": 9,
       "haste": 7.2,
       "expertise": 3.7517,
       "mp5": 0.5,
@@ -551,6 +670,24 @@
       "dmg": 0.6354,
       "ohdmg": 0.229
      },
+     "talents": [
+      {
+       "node": 105008,
+       "id": 1223984,
+       "name": "Careful Aim",
+       "ranks": 5,
+       "tree": 2,
+       "level": 15,
+       "stat": "int",
+       "per": [
+        0.078,
+        0.156,
+        0.234,
+        0.312,
+        0.39
+       ]
+      }
+     ],
      "weapon": [
       {
        "hand": "ranged",
@@ -578,7 +715,7 @@
        "ap": 0.39,
        "rap": 0.34,
        "hit": 10.5,
-       "crit": 9.0,
+       "crit": 9,
        "haste": 7.2,
        "expertise": 3.7517,
        "mp5": 0.5,
@@ -602,7 +739,24 @@
        "dmg": 0.6354,
        "ohdmg": 0.229
       },
-      "talents": [],
+      "talents": [
+       {
+        "node": 105008,
+        "id": 1223984,
+        "name": "Careful Aim",
+        "ranks": 5,
+        "tree": 2,
+        "level": 15,
+        "stat": "int",
+        "per": [
+         0.078,
+         0.156,
+         0.234,
+         0.312,
+         0.39
+        ]
+       }
+      ],
       "weapon": [
        {
         "hand": "ranged",
@@ -620,7 +774,30 @@
         "trait": "hits"
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Survival melee (SwingTimer)",
+       "w": {
+        "ap": 0.3536,
+        "str": 0.396,
+        "agi": 1,
+        "crit": 15.4494,
+        "haste": 6.431
+       },
+       "order": []
+      },
+      {
+       "name": "Survival ranged (SwingTimer)",
+       "w": {
+        "rap": 0.3058,
+        "agi": 1,
+        "crit": 10.2092,
+        "int": 0.345
+       },
+       "order": []
+      }
+     ]
     }
    ]
   },
@@ -636,8 +813,8 @@
       "sta": 0.1,
       "int": 0.6,
       "spi": 0.5,
-      "spellhit": 12.0,
-      "spellcrit": 15.0,
+      "spellhit": 12,
+      "spellcrit": 15,
       "spellhaste": 4.7377,
       "sp": 1.0,
       "mp5": 0.75,
@@ -668,7 +845,7 @@
        "int": 0.6,
        "spi": 0.5,
        "spellhit": 5.5,
-       "spellcrit": 6.0,
+       "spellcrit": 6,
        "spellhaste": 4.7377,
        "sp": 1.0,
        "mp5": 0.75,
@@ -693,7 +870,31 @@
        "wdps": 1
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Arcane (SwingTimer)",
+       "w": {
+        "sp": 1,
+        "int": 1.11,
+        "spellcrit": 11,
+        "spellhit": 11.3,
+        "spi": 0.27
+       },
+       "order": []
+      },
+      {
+       "name": "Arcane Fire (SwingTimer)",
+       "w": {
+        "sp": 1,
+        "int": 1.22,
+        "spellcrit": 12.6,
+        "spellhit": 16.5,
+        "spi": 0.44
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
@@ -704,8 +905,8 @@
       "sta": 0.1,
       "int": 0.6,
       "spi": 0.5,
-      "spellhit": 12.0,
-      "spellcrit": 15.0,
+      "spellhit": 12,
+      "spellcrit": 15,
       "spellhaste": 6.5846,
       "sp": 1.0,
       "mp5": 0.75,
@@ -736,7 +937,7 @@
        "int": 0.6,
        "spi": 0.5,
        "spellhit": 5.5,
-       "spellcrit": 15.0,
+       "spellcrit": 15,
        "spellhaste": 6.5846,
        "sp": 1.0,
        "mp5": 0.75,
@@ -761,7 +962,20 @@
        "wdps": 1
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Fire (SwingTimer)",
+       "w": {
+        "sp": 1,
+        "int": 0.4,
+        "spellcrit": 12.4,
+        "spellhit": 17.6,
+        "spi": 0.04
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 3,
@@ -772,8 +986,8 @@
       "sta": 0.1,
       "int": 0.6,
       "spi": 0.28,
-      "spellhit": 12.0,
-      "spellcrit": 14.0,
+      "spellhit": 12,
+      "spellcrit": 14,
       "spellhaste": 5.0589,
       "sp": 1.0,
       "mp5": 0.75,
@@ -803,8 +1017,8 @@
        "sta": 0.2,
        "int": 0.6,
        "spi": 0.65,
-       "spellhit": 12.0,
-       "spellcrit": 14.0,
+       "spellhit": 12,
+       "spellcrit": 14,
        "spellhaste": 5.0589,
        "sp": 1.0,
        "mp5": 0.75,
@@ -886,7 +1100,20 @@
        "resnature": 0.04
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Holy (SwingTimer)",
+       "w": {
+        "heal": 0.54,
+        "int": 1.512,
+        "mp5": 1.3824,
+        "spellcrit": 18.738,
+        "spi": 0.2376
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
@@ -905,8 +1132,8 @@
       "spellcrit": 4.8,
       "haste": 4.015,
       "spellhaste": 0.9636,
-      "expertise": 7.0,
-      "sp": 0.6,
+      "expertise": 7.02,
+      "sp": 0.598291,
       "mp5": 1.0,
       "armor": 0.06,
       "def": 1.25,
@@ -940,14 +1167,14 @@
        "spellcrit": 4.8,
        "haste": 4.015,
        "spellhaste": 0.9636,
-       "expertise": 7.0,
+       "expertise": 7,
        "sp": 0.6,
        "mp5": 1.0,
        "armor": 0.05,
        "def": 0.65,
        "dodge": 6.608,
        "parry": 5.664,
-       "block": 3.0,
+       "block": 3,
        "blockvalue": 0.15,
        "spholy": 0.6,
        "spellpen": 0.03,
@@ -962,7 +1189,21 @@
        "ohdps": 5.0
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Protection survival (Mobalytics)",
+       "w": {},
+       "order": [
+        "def",
+        "sta",
+        "armor",
+        "block",
+        "parry",
+        "dodge"
+       ]
+      }
+     ]
     },
     {
      "tree": 3,
@@ -997,9 +1238,8 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 4.3654,
-      "ohdps": 5.95,
-      "dmg": 0.4802
+      "dps": 5.95,
+      "ohdps": 5.95
      },
      "talents": [
       {
@@ -1019,13 +1259,6 @@
        ]
       }
      ],
-     "weapon": [
-      {
-       "hand": "main",
-       "ability": "Divine Storm",
-       "trait": "hits"
-      }
-     ],
      "leveling": {
       "w": {
        "str": 1.0,
@@ -1035,7 +1268,7 @@
        "spi": 0.5,
        "ap": 0.42,
        "hit": 9.4,
-       "crit": 7.0,
+       "crit": 7,
        "spellhit": 1.68,
        "spellcrit": 0.96,
        "haste": 10.5,
@@ -1056,9 +1289,8 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 4.3654,
-       "ohdps": 5.95,
-       "dmg": 0.4802
+       "dps": 5.95,
+       "ohdps": 5.95
       },
       "talents": [
        {
@@ -1077,15 +1309,36 @@
          0.234
         ]
        }
-      ],
-      "weapon": [
-       {
-        "hand": "main",
-        "ability": "Divine Storm",
-        "trait": "hits"
-       }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Retribution Unsealed Wrath (Mobalytics)",
+       "w": {
+        "str": 1,
+        "ap": 0.41322,
+        "agi": 0.66529,
+        "int": 0.59091,
+        "sp": 0.78512,
+        "crit": 13.20248,
+        "dps": 5.84298
+       },
+       "order": []
+      },
+      {
+       "name": "Retribution Shockadin (Mobalytics)",
+       "w": {
+        "str": 1,
+        "ap": 0.41322,
+        "agi": 0.78926,
+        "int": 0.72314,
+        "sp": 1.02066,
+        "crit": 17.35537,
+        "dps": 5.79339
+       },
+       "order": []
+      }
+     ]
     }
    ]
   },
@@ -1099,12 +1352,12 @@
      "w": {
       "agi": 0.05,
       "sta": 0.1,
-      "int": 0.9,
-      "spi": 1.0,
-      "spellcrit": 5.6,
-      "spellhaste": 1.6,
+      "int": 1.512,
+      "spi": 0.91,
+      "spellcrit": 10.85,
+      "spellhaste": 3.633,
       "heal": 0.7,
-      "mp5": 2.6,
+      "mp5": 2.114,
       "armor": 0.005,
       "def": 0.075,
       "dodge": 0.472,
@@ -1144,7 +1397,28 @@
        "spholy": 0.3
       },
       "talents": []
-     }
+     },
+     "solo": [
+      "spi",
+      "sp",
+      "int",
+      "mp5",
+      "spellcrit",
+      "sta"
+     ],
+     "profiles": [
+      {
+       "name": "Discipline (SwingTimer)",
+       "w": {
+        "heal": 0.7,
+        "int": 1.806,
+        "spi": 0.966,
+        "mp5": 2.422,
+        "spellcrit": 12.11
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
@@ -1153,12 +1427,12 @@
      "w": {
       "agi": 0.05,
       "sta": 0.1,
-      "int": 0.6,
-      "spi": 1.0,
-      "spellcrit": 5.6,
-      "spellhaste": 1.2,
+      "int": 1.141,
+      "spi": 0.952,
+      "spellcrit": 8.19,
+      "spellhaste": 4.858,
       "heal": 0.7,
-      "mp5": 3.2,
+      "mp5": 1.365,
       "armor": 0.005,
       "def": 0.075,
       "dodge": 0.472,
@@ -1233,7 +1507,28 @@
         ]
        }
       ]
-     }
+     },
+     "solo": [
+      "spi",
+      "sp",
+      "int",
+      "mp5",
+      "spellcrit",
+      "sta"
+     ],
+     "profiles": [
+      {
+       "name": "Holy (SwingTimer)",
+       "w": {
+        "heal": 0.7,
+        "int": 2.856,
+        "spi": 1.841,
+        "mp5": 4.179,
+        "spellcrit": 8.26
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 3,
@@ -1242,18 +1537,18 @@
      "w": {
       "agi": 0.05,
       "sta": 0.1,
-      "int": 0.5,
+      "int": 0.29,
       "spi": 0.45,
-      "spellhit": 12.0,
-      "spellcrit": 12.16,
-      "spellhaste": 1.8,
-      "sp": 1.0,
+      "spellhit": 12,
+      "spellcrit": 14.6,
+      "spellhaste": 2.48,
+      "sp": 1,
       "mp5": 0.2,
       "armor": 0.005,
       "def": 0.075,
       "dodge": 0.472,
       "parry": 0.472,
-      "spshadow": 1.0,
+      "spshadow": 1,
       "spellpen": 0.55,
       "hp5": 0.3,
       "resist": 0.2,
@@ -1271,7 +1566,7 @@
        "sta": 0.15,
        "int": 0.35,
        "spi": 0.3,
-       "spellhit": 4.0,
+       "spellhit": 4,
        "spellcrit": 6.08,
        "spellhaste": 1.8,
        "sp": 1.0,
@@ -1293,7 +1588,27 @@
        "wdps": 1
       },
       "talents": []
-     }
+     },
+     "solo": [
+      "sp",
+      "spshadow",
+      "spi"
+     ],
+     "profiles": [
+      {
+       "name": "Shadow (Wowhead)",
+       "w": {},
+       "order": [
+        "spellhit",
+        "spellcrit",
+        "sp",
+        "spshadow",
+        "spellpen",
+        "int",
+        "spi"
+       ]
+      }
+     ]
     }
    ]
   },
@@ -1371,7 +1686,7 @@
        "spi": 0.05,
        "ap": 0.53,
        "hit": 10.2,
-       "crit": 9.0,
+       "crit": 9,
        "haste": 6.4,
        "expertise": 10.3172,
        "armor": 0.005,
@@ -1423,7 +1738,22 @@
         "trait": "procs"
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Assassination above Hit cap (SixtySim)",
+       "w": {
+        "agi": 1,
+        "ap": 0.471698,
+        "str": 0.518868,
+        "hit": 9.433962,
+        "expertise": 10.990566,
+        "crit": 14.339623,
+        "haste": 6.462264
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
@@ -1490,7 +1820,7 @@
        "spi": 0.05,
        "ap": 0.51,
        "hit": 10.2,
-       "crit": 9.0,
+       "crit": 9,
        "haste": 8.4,
        "expertise": 10.3172,
        "armor": 0.005,
@@ -1536,7 +1866,22 @@
         "trait": "procs"
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Combat above Hit cap (SixtySim)",
+       "w": {
+        "agi": 1,
+        "ap": 0.518135,
+        "str": 0.569948,
+        "hit": 9.430052,
+        "expertise": 12.331606,
+        "crit": 13.005181,
+        "haste": 7.875648
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 3,
@@ -1549,7 +1894,7 @@
       "spi": 0.05,
       "ap": 0.55,
       "hit": 10.2,
-      "crit": 11.0,
+      "crit": 11,
       "haste": 3.9,
       "expertise": 10.3172,
       "armor": 0.005,
@@ -1604,7 +1949,7 @@
        "spi": 0.05,
        "ap": 0.55,
        "hit": 10.2,
-       "crit": 9.0,
+       "crit": 9,
        "haste": 3.9,
        "expertise": 10.3172,
        "armor": 0.005,
@@ -1651,7 +1996,22 @@
         "trait": "procs"
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Subtlety above Hit cap (SixtySim)",
+       "w": {
+        "agi": 1,
+        "ap": 0.507614,
+        "str": 0.558376,
+        "hit": 4.949239,
+        "expertise": 9.187817,
+        "crit": 12.233503,
+        "haste": 4.329949
+       },
+       "order": []
+      }
+     ]
     }
    ]
   },
@@ -1665,13 +2025,13 @@
      "w": {
       "agi": 0.05,
       "sta": 0.1,
-      "int": 0.55,
-      "spi": 0.4,
-      "spellhit": 10.0,
-      "spellcrit": 8.4,
-      "spellhaste": 3.5,
-      "sp": 1.0,
-      "mp5": 1.3,
+      "int": 0.52,
+      "spi": 0.35,
+      "spellhit": 11.7,
+      "spellcrit": 7.746479,
+      "spellhaste": 5.964,
+      "sp": 0.854701,
+      "mp5": 1.0,
       "armor": 0.005,
       "def": 0.075,
       "dodge": 0.472,
@@ -1692,10 +2052,10 @@
       "w": {
        "agi": 0.05,
        "sta": 0.3,
-       "int": 0.55,
+       "int": 1.0,
        "spi": 0.3,
-       "spellhit": 10.0,
-       "spellcrit": 6.5,
+       "spellhit": 4.615,
+       "spellcrit": 7.746479,
        "spellhaste": 3.5,
        "sp": 1.0,
        "mp5": 1.3,
@@ -1716,26 +2076,40 @@
        "pennature": 0.28
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Elemental (ForeverDB)",
+       "w": {
+        "sp": 1,
+        "spellhit": 13.5,
+        "spellhaste": 13,
+        "spellcrit": 10.64,
+        "int": 0.18,
+        "spi": 0
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
      "name": "Enhancement",
      "role": "damage",
      "w": {
-      "str": 1.0,
+      "str": 0.94,
       "agi": 0.86,
       "sta": 0.3,
       "int": 0.34,
       "spi": 0.5,
       "ap": 0.455,
-      "hit": 9.4,
-      "crit": 15.1,
+      "hit": 11.0,
+      "crit": 14.084507,
       "spellhit": 1.784,
       "spellcrit": 2.608,
       "haste": 9.3,
       "spellhaste": 0.6424,
-      "expertise": 11.0,
+      "expertise": 10.721,
       "sp": 0.3,
       "mp5": 0.5,
       "armor": 0.005,
@@ -1781,19 +2155,19 @@
      "leveling": {
       "w": {
        "str": 1.0,
-       "agi": 0.86,
+       "agi": 0.91,
        "sta": 0.4,
        "int": 0.34,
-       "spi": 0.9,
-       "ap": 0.455,
-       "hit": 9.4,
+       "spi": 0.86,
+       "ap": 0.47,
+       "hit": 3.51,
        "crit": 15.1,
        "spellhit": 1.784,
        "spellcrit": 2.608,
        "haste": 9.3,
        "spellhaste": 0.6424,
-       "expertise": 11.0,
-       "sp": 0.3,
+       "expertise": 11,
+       "sp": 0.769231,
        "mp5": 0.5,
        "armor": 0.005,
        "def": 0.075,
@@ -1847,7 +2221,7 @@
       "int": 1.0,
       "spi": 0.9,
       "spellcrit": 14.5,
-      "spellhaste": 3.0,
+      "spellhaste": 3,
       "heal": 0.9,
       "mp5": 1.4,
       "armor": 0.005,
@@ -1870,7 +2244,7 @@
        "int": 1.0,
        "spi": 0.9,
        "spellcrit": 14.5,
-       "spellhaste": 3.0,
+       "spellhaste": 3,
        "heal": 0.9,
        "mp5": 1.4,
        "armor": 0.005,
@@ -1904,7 +2278,7 @@
       "int": 0.6,
       "spi": 0.4,
       "spellhit": 9.6,
-      "spellcrit": 10.0,
+      "spellcrit": 10,
       "spellhaste": 6.5,
       "sp": 1.0,
       "mp5": 0.5,
@@ -1933,7 +2307,7 @@
        "int": 0.6,
        "spi": 0.3,
        "spellhit": 9.6,
-       "spellcrit": 5.0,
+       "spellcrit": 5,
        "spellhaste": 2.5,
        "sp": 1.0,
        "mp5": 0.5,
@@ -1956,7 +2330,18 @@
        "wdps": 1
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Affliction (Mobalytics)",
+       "w": {
+        "sp": 1,
+        "spellhit": 6,
+        "spellhaste": 5
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
@@ -1968,7 +2353,7 @@
       "int": 0.6,
       "spi": 0.4,
       "spellhit": 9.6,
-      "spellcrit": 10.0,
+      "spellcrit": 10,
       "spellhaste": 6.5,
       "sp": 1.0,
       "mp5": 0.5,
@@ -1997,7 +2382,7 @@
        "int": 0.6,
        "spi": 0.3,
        "spellhit": 9.6,
-       "spellcrit": 5.0,
+       "spellcrit": 5,
        "spellhaste": 2.5,
        "sp": 1.0,
        "mp5": 0.5,
@@ -2020,7 +2405,27 @@
        "wdps": 1
       },
       "talents": []
-     }
+     },
+     "profiles": [
+      {
+       "name": "Demonology Shadow (Mobalytics)",
+       "w": {
+        "sp": 1,
+        "spellcrit": 11,
+        "spellhaste": 7
+       },
+       "order": []
+      },
+      {
+       "name": "Demonology Fire (Mobalytics)",
+       "w": {
+        "sp": 1,
+        "spellcrit": 7,
+        "spellhaste": 2
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 3,
@@ -2031,7 +2436,7 @@
       "sta": 0.1,
       "int": 0.6,
       "spi": 0.4,
-      "spellhit": 12.0,
+      "spellhit": 12,
       "spellcrit": 3.6,
       "spellhaste": 7.227,
       "sp": 1.0,
@@ -2078,7 +2483,7 @@
        "sta": 0.38,
        "int": 0.6,
        "spi": 0.4,
-       "spellhit": 12.0,
+       "spellhit": 12,
        "spellcrit": 3.6,
        "spellhaste": 7.227,
        "sp": 1.0,
@@ -2131,14 +2536,14 @@
      "name": "Arms",
      "role": "damage",
      "w": {
-      "str": 1.0,
-      "agi": 0.9,
+      "str": 1,
+      "agi": 0.94907,
       "sta": 0.3,
       "spi": 0.05,
-      "ap": 0.39,
+      "ap": 0.46296,
       "hit": 11.6,
-      "crit": 15.8,
-      "haste": 8.8,
+      "crit": 17.22222,
+      "haste": 10.13889,
       "expertise": 11.4,
       "armor": 0.005,
       "def": 0.075,
@@ -2151,9 +2556,9 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 4.4936,
-      "ohdps": 3.1,
-      "dmg": 0.7504
+      "dps": 3.6,
+      "ohdps": 2.92,
+      "dmg": 0.9
      },
      "weapon": [
       {
@@ -2170,7 +2575,7 @@
        "spi": 0.05,
        "ap": 0.39,
        "hit": 11.6,
-       "crit": 10.0,
+       "crit": 10,
        "haste": 8.8,
        "expertise": 11.4,
        "armor": 0.005,
@@ -2184,9 +2589,9 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 4.4936,
+       "dps": 3.8192,
        "ohdps": 3.1,
-       "dmg": 0.7504
+       "dmg": 0.9548
       },
       "talents": [],
       "weapon": [
@@ -2196,21 +2601,34 @@
         "trait": "hits"
        }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Arms (ForeverDB)",
+       "w": {
+        "str": 1,
+        "ap": 0.5,
+        "agi": 0.515,
+        "crit": 8.19,
+        "haste": 6.3
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 2,
      "name": "Fury",
      "role": "damage",
      "w": {
-      "str": 1.0,
-      "agi": 0.68,
+      "str": 1,
+      "agi": 0.88889,
       "sta": 0.3,
       "spi": 0.05,
-      "ap": 0.48,
+      "ap": 0.46296,
       "hit": 10.4,
-      "crit": 13.8,
-      "haste": 7.1,
+      "crit": 16.38889,
+      "haste": 8.84259,
       "expertise": 10.4,
       "armor": 0.005,
       "def": 0.075,
@@ -2223,9 +2641,8 @@
       "resarcane": 0.04,
       "resshadow": 0.04,
       "resnature": 0.04,
-      "dps": 4.8677,
-      "ohdps": 2.91,
-      "dmg": 0.701
+      "dps": 5.71,
+      "ohdps": 2.54
      },
      "talents": [
       {
@@ -2237,19 +2654,12 @@
        "level": 25,
        "stat": "ohdps",
        "per": [
-        0.1455,
-        0.291,
-        0.4365,
-        0.582,
-        0.7275
+        0.127,
+        0.254,
+        0.381,
+        0.508,
+        0.635
        ]
-      }
-     ],
-     "weapon": [
-      {
-       "hand": "main",
-       "ability": "Raging Blow",
-       "trait": "hits"
       }
      ],
      "leveling": {
@@ -2260,7 +2670,7 @@
        "spi": 0.05,
        "ap": 0.48,
        "hit": 10.4,
-       "crit": 10.0,
+       "crit": 10,
        "haste": 7.1,
        "expertise": 10.4,
        "armor": 0.005,
@@ -2274,9 +2684,8 @@
        "resarcane": 0.04,
        "resshadow": 0.04,
        "resnature": 0.04,
-       "dps": 4.8677,
-       "ohdps": 2.91,
-       "dmg": 0.701
+       "dps": 6.55,
+       "ohdps": 2.91
       },
       "talents": [
        {
@@ -2295,15 +2704,22 @@
          0.7275
         ]
        }
-      ],
-      "weapon": [
-       {
-        "hand": "main",
-        "ability": "Raging Blow",
-        "trait": "hits"
-       }
       ]
-     }
+     },
+     "profiles": [
+      {
+       "name": "Fury (Mobalytics)",
+       "w": {
+        "str": 1,
+        "ap": 0.45455,
+        "agi": 1.21364,
+        "crit": 21.19091,
+        "haste": 10.81818,
+        "dps": 4.84545
+       },
+       "order": []
+      }
+     ]
     },
     {
      "tree": 3,
@@ -2350,7 +2766,7 @@
        "def": 0.6,
        "dodge": 5.5,
        "parry": 5.4752,
-       "block": 2.0,
+       "block": 2,
        "blockvalue": 0.367,
        "hp5": 0.6,
        "resist": 1.0,
@@ -2590,7 +3006,7 @@
    "spec": "Survival",
    "stat": "crit",
    "pawn": 5.525,
-   "ours": 9.0,
+   "ours": 9,
    "why": "The simulation's Survival run prices a point of Agility at 2.93 ranged attack power, a crit rating at 1.89 and a haste rating at 2.12: ranged attack power is 0.34 of an Agility, crit 9.0 a 1% and haste 7.2. Attack power on an item counts in melee and at range, so it keeps the 0.05 over ranged attack power the fix before gave it, 0.39, under Agility. A hunter's off-hand weapon hits for half a swing, so it is weighed by the warrior's rule for an off hand without Dual Wield Specialization, Pawn's Forever melee weapon damage of 6.0 x 4/9, 2.67. Pawn's 6.0 for both weapons and its Strength of 0.3 are what this fix set before, so they stay as Pawn has them.",
    "set": "60"
   },
@@ -2707,7 +3123,7 @@
    "spec": "Shadow",
    "stat": "spellhit",
    "pawn": 7.2,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Forever's Shadow guides rank hit first, then spell power, crit, spell penetration or Intellect, then Spirit. Hit goes from Pawn's Forever 7.2 to 12.0, just above spell damage for the same item budget with no cap worked in. Shadowform (level 40) doubles a Shadow spell's crit bonus and Forever's damage over time can crit, so crit doubles Pawn's 6.08 to 12.16. One guide calls haste not a very interesting stat and another puts it under Stamina, so it goes from 5.22 to 1.8, under Spirit. Intellect stays at Pawn's Forever 0.5, spell penetration goes to 0.55, above it as two guides rank it, and Spirit from Pawn's 0.7 to 0.45, under Intellect as every guide puts it. One guide says raw mp5 is of no use, so mp5 goes to 0.2, and no guide names hp5, so it goes to 0.3. The levelling set prices crit without Shadowform. Order only. The simulation's Shadow run weighs Intellect at 3.47 spell power a point, a mana fault, and settles nothing. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2797,7 +3213,7 @@
    "spec": "Arcane",
    "stat": "spellhit",
    "pawn": 6.96,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Every Forever mage guide puts hit first, to 17%, then spell power and crit. Pawn's Forever hit (6.96, 7.44 and 9.76) sits under spell damage in all three specs. At 12.0 hit sits just above spell damage for the same item budget, with no cap worked in. No guide names hp5, so it goes to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2806,7 +3222,7 @@
    "spec": "Fire",
    "stat": "spellhit",
    "pawn": 7.44,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Every Forever mage guide puts hit first, to 17%, then spell power and crit. Pawn's Forever hit (6.96, 7.44 and 9.76) sits under spell damage in all three specs. At 12.0 hit sits just above spell damage for the same item budget, with no cap worked in. No guide names hp5, so it goes to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2815,7 +3231,7 @@
    "spec": "Frost",
    "stat": "spellhit",
    "pawn": 9.76,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Every Forever mage guide puts hit first, to 17%, then spell power and crit. Pawn's Forever hit (6.96, 7.44 and 9.76) sits under spell damage in all three specs. At 12.0 hit sits just above spell damage for the same item budget, with no cap worked in. No guide names hp5, so it goes to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2851,7 +3267,7 @@
    "spec": "Arcane",
    "stat": "spellcrit",
    "pawn": 4.8,
-   "ours": 15.0,
+   "ours": 15,
    "why": "One guide says Arcane and Fire value crit nearly as much as spell power, from Arcane Mind's doubled Arcane crit bonus and from Heating Up and Ignite, and every guide puts crit second after spell power. Pawn's Forever 4.8 and 7.2 leave crit under Intellect. At 15.0 crit sits just under spell damage for the same item budget. The levelling set keeps a lower figure for Arcane. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2860,7 +3276,7 @@
    "spec": "Fire",
    "stat": "spellcrit",
    "pawn": 7.2,
-   "ours": 15.0,
+   "ours": 15,
    "why": "One guide says Arcane and Fire value crit nearly as much as spell power, from Arcane Mind's doubled Arcane crit bonus and from Heating Up and Ignite, and every guide puts crit second after spell power. Pawn's Forever 4.8 and 7.2 leave crit under Intellect. At 15.0 crit sits just under spell damage for the same item budget. The levelling set keeps a lower figure for Arcane. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2869,7 +3285,7 @@
    "spec": "Frost",
    "stat": "spellcrit",
    "pawn": 5.6,
-   "ours": 14.0,
+   "ours": 14,
    "why": "Every Forever Frost guide puts crit after spell power and above Intellect, as Ice Shards doubles a crit's bonus. Pawn's Forever 5.6 sat under Intellect and hp5: at 14.0 crit sits under spell damage and above Intellect for the same item budget. Intellect at Pawn's Forever 0.45 sat level with mp5 and Spirit, and goes to 0.6. Two of the guides put mp5 above Spirit for Frost, and Mage Armor gives 50% of mana regeneration while casting from level 34, so Spirit goes from Pawn's Forever 0.5 to 0.28, just under its mp5 of 0.75. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2941,7 +3357,7 @@
    "spec": "Affliction",
    "stat": "spellcrit",
    "pawn": 5.6,
-   "ours": 10.0,
+   "ours": 10,
    "why": "Forever's Affliction and Demonology guides rank hit and spell power first, then crit, then haste, then Intellect and Spirit, with spell penetration between crit and Intellect in three of them. Pawn's Forever hit of 6.4 sits under crit and Intellect: it goes back to 9.6, under spell damage and above crit for the same item budget. Crit goes to 10.0, as damage over time and drains crit in Forever and Pandemic doubles their crit bonus, and haste to 6.5, above Pawn's Forever Intellect of 0.6, and one guide calls haste very rare on gear. Spell penetration goes to 0.62, under haste and above Intellect. No guide names mp5 or hp5, so mp5 goes to 0.5 and hp5 to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -2950,7 +3366,7 @@
    "spec": "Demonology",
    "stat": "spellcrit",
    "pawn": 5.6,
-   "ours": 10.0,
+   "ours": 10,
    "why": "Forever's Affliction and Demonology guides rank hit and spell power first, then crit, then haste, then Intellect and Spirit, with spell penetration between crit and Intellect in three of them. Pawn's Forever hit of 6.4 sits under crit and Intellect: it goes back to 9.6, under spell damage and above crit for the same item budget. Crit goes to 10.0, as damage over time and drains crit in Forever and Pandemic doubles their crit bonus, and haste to 6.5, above Pawn's Forever Intellect of 0.6, and one guide calls haste very rare on gear. Spell penetration goes to 0.62, under haste and above Intellect. No guide names mp5 or hp5, so mp5 goes to 0.5 and hp5 to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -3076,7 +3492,7 @@
    "spec": "Destruction",
    "stat": "spellhit",
    "pawn": 6.4,
-   "ours": 12.0,
+   "ours": 12,
    "why": "One guide puts hit first for a Destruction warlock, where Pawn's Forever 6.4 sits under Intellect: hit goes to 12.0, just above spell damage for the same item budget with no cap worked in, as the other casters' fixes give it. One guide puts spell penetration second and two others above Intellect, and one prices a point at about 1.6 spell power on direct Fire damage: at 0.65 it sits above Pawn's Forever Intellect of 0.6. No guide names mp5 or hp5, so mp5 goes to 0.5 and hp5 to 0.3. The guides split crit against haste, so both stay as Pawn has them. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -3409,7 +3825,7 @@
    "spec": "Protection",
    "stat": "expertise",
    "pawn": 2.5324,
-   "ours": 7.0,
+   "ours": 7,
    "why": "Forever's guides rank expertise above crit and block for a Protection paladin and under hit. No paladin talent gives expertise. Pawn's Forever 2.53 put it under every stat named. At 7.0 a 1% expertise is worth a little less than the hit line, melee and spell hit together, for the same item budget. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -3688,7 +4104,7 @@
    "spec": "Subtlety",
    "stat": "crit",
    "pawn": 7.65,
-   "ours": 11.0,
+   "ours": 11,
    "why": "The simulation's Subtlety run prices a point of Agility at 1.81 attack power, Strength at 1.10, a point of main-hand weapon damage per second at 14.55, a crit rating at 1.42 and a haste rating at 0.71, with 14 crit and 10 haste rating to 1%: weapon damage 8.04 an Agility, crit 11.0 a 1%, haste 3.9 and Strength 0.61, where Pawn's Forever scale has 6.0, 7.65, 5.6 and 0.9. The off hand takes Pawn's two thirds of the main hand, 5.36. A point of attack power is 1 / 1.81 of an Agility, 0.55, where Pawn's Forever scale has 0.8. An item buys 2 attack power for a point of Agility, so for the same item budget attack power sits 10% above Agility. The guides that put Agility above attack power are dated 4 Nov 2026 or undated, before the rogue changes of 7 Dec 2026: the dated simulation decides.",
    "set": "60"
   },
@@ -3778,7 +4194,7 @@
    "spec": "Enhancement",
    "stat": "expertise",
    "pawn": 14.069,
-   "ours": 11.0,
+   "ours": 11,
    "why": "Forever's Enhancement guides rank expertise with hit or just under it, and above Strength, Intellect and crit. At 11.0 a 1% expertise sits just under the hit line, melee and spell hit together, and above crit (the simulation's 15.1) and Strength for the same item budget, with no cap worked in. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -3787,7 +4203,7 @@
    "spec": "Elemental",
    "stat": "spellhit",
    "pawn": 5.6,
-   "ours": 10.0,
+   "ours": 10,
    "why": "Forever's Elemental guides rank spell power or hit first, then crit, Intellect, mp5 and Spirit. Hit goes from Pawn's Forever 5.6 to 10.0, just under spell damage for the same item budget with no cap worked in. Pawn's Forever crit of 7.2 sits under Intellect: it goes back to 8.4, above Intellect. No guide lists haste, where Pawn's 5.6 put it above mp5, so it goes to 3.5, under mp5. Intellect goes to 0.55, under crit and above mp5. Pawn's Forever Spirit of 0.8 put it above Intellect, where every guide puts it last: it goes to 0.4, under mp5. No guide names hp5, so it goes to 0.3. Order only. The simulation's Elemental run weighs haste at -2.39 spell power a rating, a fault, so its caster weights settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -3940,7 +4356,7 @@
    "spec": "Restoration",
    "stat": "spellhaste",
    "pawn": 5.9422,
-   "ours": 3.0,
+   "ours": 3,
    "why": "Three of the guides rank crit second for a Restoration shaman, above Intellect: Forever's Water Shield gives back 2% of maximum mana on each spell crit. Pawn's Forever 4.8 puts crit last. At 14.5 a 1% crit sits just above Intellect for the same item budget. No guide names haste, which sat above crit, so it goes to 3.0, under mp5 and Spirit. No guide names hp5, so it goes to 0.3. No guide gives a levelling order for a Restoration shaman, and Water Shield comes at level 20, so the level 60 weights stand below 60. Order only. The simulation's Restoration run weighs Spirit and mp5 under nothing and healing power at less healing, a fault, so it settles nothing. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -3985,7 +4401,7 @@
    "spec": "Balance",
    "stat": "spellhit",
    "pawn": 9.68,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Forever's Balance guides put hit first, then spell power and crit, then haste and Intellect, then Spirit. Hit goes from 9.68 to 12.0, just above spell damage for the same item budget with no cap worked in. Every guide puts crit above Intellect and haste, and one simulation prices 1% crit at 9.4 spell damage, where Pawn's Forever 7.2 put it under Spirit: crit takes that 9.4. Pawn's Forever Spirit of 0.7 put it above crit and Intellect, where the guides put it last: it goes to 0.45, under haste. The same simulation prices mp5 at 0.14 against Pawn's 1.0, and no guide ranks it high, so it goes to 0.3. No guide names hp5, so it goes to 0.3. Order only. The simulation's Balance run weighs Intellect, Spirit and haste at 0.11, 0.01 and 0.01 spell power, a caster run with no mana pressure, and settles nothing. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "60"
   },
@@ -4125,14 +4541,387 @@
    "set": "60"
   },
   {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "str",
+   "pawn": 1.0,
+   "ours": 1,
+   "why": "Use the level 60 estimates for Arms. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "ap",
+   "pawn": 0.39,
+   "ours": 0.46296,
+   "why": "Use the level 60 estimates for Arms. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "agi",
+   "pawn": 0.9,
+   "ours": 0.94907,
+   "why": "Use the level 60 estimates for Arms. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "crit",
+   "pawn": 15.8,
+   "ours": 17.22222,
+   "why": "Use the level 60 estimates for Arms. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "haste",
+   "pawn": 8.8,
+   "ours": 10.13889,
+   "why": "Use the level 60 estimates for Arms. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "dps",
+   "pawn": 6.97,
+   "ours": 6.57,
+   "why": "Use the level 60 estimates for Arms. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Arms",
+   "stat": "ohdps",
+   "pawn": 3.1,
+   "ours": 2.92,
+   "why": "Use the level 60 estimates for Arms. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "str",
+   "pawn": 1.0,
+   "ours": 1,
+   "why": "Use the level 60 estimates for Fury. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "ap",
+   "pawn": 0.48,
+   "ours": 0.46296,
+   "why": "Use the level 60 estimates for Fury. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "agi",
+   "pawn": 0.68,
+   "ours": 0.88889,
+   "why": "Use the level 60 estimates for Fury. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "crit",
+   "pawn": 13.8,
+   "ours": 16.38889,
+   "why": "Use the level 60 estimates for Fury. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "haste",
+   "pawn": 7.1,
+   "ours": 8.84259,
+   "why": "Use the level 60 estimates for Fury. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "dps",
+   "pawn": 6.55,
+   "ours": 5.71,
+   "why": "Use the level 60 estimates for Fury. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "1",
+   "spec": "Fury",
+   "stat": "ohdps",
+   "pawn": 2.91,
+   "ours": 2.54,
+   "why": "Use the level 60 estimates for Fury. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "ap",
+   "pawn": 0.37,
+   "ours": 0.4149,
+   "why": "Use the level 60 estimates for Beast Mastery. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "rap",
+   "pawn": 0.37,
+   "ours": 0.4149,
+   "why": "Use the level 60 estimates for Beast Mastery. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "crit",
+   "pawn": 7.8,
+   "ours": 9.5851,
+   "why": "Use the level 60 estimates for Beast Mastery. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "haste",
+   "pawn": 6.5,
+   "ours": 7.8008,
+   "why": "Use the level 60 estimates for Beast Mastery. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "ap",
+   "pawn": 0.35,
+   "ours": 0.3861,
+   "why": "Use the level 60 estimates for Marksmanship. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "rap",
+   "pawn": 0.35,
+   "ours": 0.3861,
+   "why": "Use the level 60 estimates for Marksmanship. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "crit",
+   "pawn": 10.4,
+   "ours": 12.9189,
+   "why": "Use the level 60 estimates for Marksmanship. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Marksmanship",
+   "stat": "haste",
+   "pawn": 9.8,
+   "ours": 7.1042,
+   "why": "Use the level 60 estimates for Marksmanship. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Discipline",
+   "stat": "heal",
+   "pawn": 0.7,
+   "ours": 0.7,
+   "why": "Use the level 60 estimates for Discipline. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Discipline",
+   "stat": "int",
+   "pawn": 0.9,
+   "ours": 1.512,
+   "why": "Use the level 60 estimates for Discipline. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Discipline",
+   "stat": "spi",
+   "pawn": 1.0,
+   "ours": 0.91,
+   "why": "Use the level 60 estimates for Discipline. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Discipline",
+   "stat": "mp5",
+   "pawn": 2.6,
+   "ours": 2.114,
+   "why": "Use the level 60 estimates for Discipline. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Discipline",
+   "stat": "spellcrit",
+   "pawn": 5.6,
+   "ours": 10.85,
+   "why": "Use the level 60 estimates for Discipline. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Discipline",
+   "stat": "spellhaste",
+   "pawn": 1.6,
+   "ours": 3.633,
+   "why": "Use the level 60 estimates for Discipline. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Holy",
+   "stat": "heal",
+   "pawn": 0.7,
+   "ours": 0.7,
+   "why": "Use the level 60 estimates for Holy. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Holy",
+   "stat": "int",
+   "pawn": 0.6,
+   "ours": 1.141,
+   "why": "Use the level 60 estimates for Holy. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Holy",
+   "stat": "spi",
+   "pawn": 1.0,
+   "ours": 0.952,
+   "why": "Use the level 60 estimates for Holy. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Holy",
+   "stat": "mp5",
+   "pawn": 3.2,
+   "ours": 1.365,
+   "why": "Use the level 60 estimates for Holy. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Holy",
+   "stat": "spellcrit",
+   "pawn": 5.6,
+   "ours": 8.19,
+   "why": "Use the level 60 estimates for Holy. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Holy",
+   "stat": "spellhaste",
+   "pawn": 1.2,
+   "ours": 4.858,
+   "why": "Use the level 60 estimates for Holy. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Shadow",
+   "stat": "sp",
+   "pawn": 1.0,
+   "ours": 1,
+   "why": "Use the level 60 estimates for Shadow. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Shadow",
+   "stat": "spshadow",
+   "pawn": 1.0,
+   "ours": 1,
+   "why": "Use the level 60 estimates for Shadow. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Shadow",
+   "stat": "int",
+   "pawn": 0.5,
+   "ours": 0.29,
+   "why": "Use the level 60 estimates for Shadow. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Shadow",
+   "stat": "spellcrit",
+   "pawn": 12.16,
+   "ours": 14.6,
+   "why": "Use the level 60 estimates for Shadow. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "5",
+   "spec": "Shadow",
+   "stat": "spellhaste",
+   "pawn": 1.8,
+   "ours": 2.48,
+   "why": "Use the level 60 estimates for Shadow. Keep leveling weights separate.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "int",
+   "pawn": 0.8,
+   "ours": 0.8,
+   "full": 1.2149,
+   "talent": "Careful Aim",
+   "why": "Careful Aim adds attack power for each point of Intellect in any build that takes it.",
+   "set": "60"
+  },
+  {
    "class": "3",
    "spec": "Marksmanship",
    "stat": "int",
    "pawn": 0.8,
    "ours": 0.8,
-   "full": 1.15,
+   "full": 1.1861,
    "talent": "Careful Aim",
-   "why": "Careful Aim gives a Marksmanship hunter melee and ranged attack power equal to 20% of Intellect a rank, 100% at its fifth rank. Pawn's Forever Intellect of 0.8 is the same for all three hunter specs, so it holds none of the talent: each rank adds 20% of the spec's attack power weight of 0.35, 0.07, for 1.15 at its fifth. The simulation's Marksmanship run prices Intellect at 3.31 / 2.86, 1.16 Agility, the same.",
+   "why": "Careful Aim adds attack power for each point of Intellect in any build that takes it.",
+   "set": "60"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "int",
+   "pawn": 0.8,
+   "ours": 0.8,
+   "full": 1.19,
+   "talent": "Careful Aim",
+   "why": "Careful Aim adds attack power for each point of Intellect in any build that takes it.",
    "set": "60"
   },
   {
@@ -4161,9 +4950,9 @@
    "class": "1",
    "spec": "Fury",
    "stat": "ohdps",
-   "pawn": 2.91,
-   "ours": 2.91,
-   "full": 3.6375,
+   "pawn": 2.54,
+   "ours": 2.54,
+   "full": 3.175,
    "talent": "Dual Wield Specialization",
    "why": "Dual Wield Specialization raises a warrior's off-hand damage by 5% a rank, 25% at its fifth rank, so each rank adds 5% of the off hand's 2.91, for 3.64 at its fifth. The talent's first rank asks 15 points in Fury, so a warrior under level 25 has none of it.",
    "set": "60"
@@ -4238,9 +5027,9 @@
    "class": "5",
    "spec": "Holy",
    "stat": "spi",
-   "pawn": 1.0,
-   "ours": 1.0,
-   "full": 1.175,
+   "pawn": 0.952,
+   "ours": 0.952,
+   "full": 1.127,
    "talent": "Spiritual Guidance",
    "why": "Spiritual Guidance gives a Holy priest spell healing equal to 5% of Spirit a rank, 25% at its fifth rank. Pawn's Forever Spirit is 1.0 for Discipline and Holy alike, where its Classic Spirit stood 0.25 over Discipline's for the talent, so Pawn's Forever figure holds none of it: each rank adds 5% of the healing weight of 0.7, 0.035, for 1.175 at its fifth. The talent's spell damage share counts nothing here, since a Holy priest's weights hold no spell damage.",
    "set": "60"
@@ -4339,9 +5128,9 @@
    "class": "1",
    "spec": "Arms",
    "stat": "dps",
-   "pawn": 6.97,
-   "ours": 4.4936,
-   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
+   "pawn": 6.57,
+   "ours": 3.6,
+   "why": "Mortal Strike deals 150% weapon damage every six seconds once learned.",
    "set": "60"
   },
   {
@@ -4349,44 +5138,8 @@
    "spec": "Arms",
    "stat": "dmg",
    "pawn": 0,
-   "ours": 0.7504,
-   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
-   "set": "60"
-  },
-  {
-   "class": "1",
-   "spec": "Fury",
-   "stat": "dps",
-   "pawn": 6.55,
-   "ours": 4.8677,
-   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
-   "set": "60"
-  },
-  {
-   "class": "1",
-   "spec": "Fury",
-   "stat": "dmg",
-   "pawn": 0,
-   "ours": 0.701,
-   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
-   "set": "60"
-  },
-  {
-   "class": "2",
-   "spec": "Retribution",
-   "stat": "dps",
-   "pawn": 5.95,
-   "ours": 4.3654,
-   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
-   "set": "60"
-  },
-  {
-   "class": "2",
-   "spec": "Retribution",
-   "stat": "dmg",
-   "pawn": 0,
-   "ours": 0.4802,
-   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
+   "ours": 0.9,
+   "why": "Mortal Strike deals 150% weapon damage every six seconds once learned.",
    "set": "60"
   },
   {
@@ -4826,7 +5579,7 @@
    "spec": "Survival",
    "stat": "crit",
    "pawn": 5.525,
-   "ours": 9.0,
+   "ours": 9,
    "why": "The simulation's Survival run prices a point of Agility at 2.93 ranged attack power, a crit rating at 1.89 and a haste rating at 2.12: ranged attack power is 0.34 of an Agility, crit 9.0 a 1% and haste 7.2. Attack power on an item counts in melee and at range, so it keeps the 0.05 over ranged attack power the fix before gave it, 0.39, under Agility. A hunter's off-hand weapon hits for half a swing, so it is weighed by the warrior's rule for an off hand without Dual Wield Specialization, Pawn's Forever melee weapon damage of 6.0 x 4/9, 2.67. Pawn's 6.0 for both weapons and its Strength of 0.3 are what this fix set before, so they stay as Pawn has them.",
    "set": "leveling"
   },
@@ -4943,7 +5696,7 @@
    "spec": "Shadow",
    "stat": "spellhit",
    "pawn": 7.2,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Forever's Shadow guides rank hit first, then spell power, crit, spell penetration or Intellect, then Spirit. Hit goes from Pawn's Forever 7.2 to 12.0, just above spell damage for the same item budget with no cap worked in. Shadowform (level 40) doubles a Shadow spell's crit bonus and Forever's damage over time can crit, so crit doubles Pawn's 6.08 to 12.16. One guide calls haste not a very interesting stat and another puts it under Stamina, so it goes from 5.22 to 1.8, under Spirit. Intellect stays at Pawn's Forever 0.5, spell penetration goes to 0.55, above it as two guides rank it, and Spirit from Pawn's 0.7 to 0.45, under Intellect as every guide puts it. One guide says raw mp5 is of no use, so mp5 goes to 0.2, and no guide names hp5, so it goes to 0.3. The levelling set prices crit without Shadowform. Order only. The simulation's Shadow run weighs Intellect at 3.47 spell power a point, a mana fault, and settles nothing. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5033,7 +5786,7 @@
    "spec": "Arcane",
    "stat": "spellhit",
    "pawn": 6.96,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Every Forever mage guide puts hit first, to 17%, then spell power and crit. Pawn's Forever hit (6.96, 7.44 and 9.76) sits under spell damage in all three specs. At 12.0 hit sits just above spell damage for the same item budget, with no cap worked in. No guide names hp5, so it goes to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5042,7 +5795,7 @@
    "spec": "Fire",
    "stat": "spellhit",
    "pawn": 7.44,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Every Forever mage guide puts hit first, to 17%, then spell power and crit. Pawn's Forever hit (6.96, 7.44 and 9.76) sits under spell damage in all three specs. At 12.0 hit sits just above spell damage for the same item budget, with no cap worked in. No guide names hp5, so it goes to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5051,7 +5804,7 @@
    "spec": "Frost",
    "stat": "spellhit",
    "pawn": 9.76,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Every Forever mage guide puts hit first, to 17%, then spell power and crit. Pawn's Forever hit (6.96, 7.44 and 9.76) sits under spell damage in all three specs. At 12.0 hit sits just above spell damage for the same item budget, with no cap worked in. No guide names hp5, so it goes to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5087,7 +5840,7 @@
    "spec": "Arcane",
    "stat": "spellcrit",
    "pawn": 4.8,
-   "ours": 15.0,
+   "ours": 15,
    "why": "One guide says Arcane and Fire value crit nearly as much as spell power, from Arcane Mind's doubled Arcane crit bonus and from Heating Up and Ignite, and every guide puts crit second after spell power. Pawn's Forever 4.8 and 7.2 leave crit under Intellect. At 15.0 crit sits just under spell damage for the same item budget. The levelling set keeps a lower figure for Arcane. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5096,7 +5849,7 @@
    "spec": "Fire",
    "stat": "spellcrit",
    "pawn": 7.2,
-   "ours": 15.0,
+   "ours": 15,
    "why": "One guide says Arcane and Fire value crit nearly as much as spell power, from Arcane Mind's doubled Arcane crit bonus and from Heating Up and Ignite, and every guide puts crit second after spell power. Pawn's Forever 4.8 and 7.2 leave crit under Intellect. At 15.0 crit sits just under spell damage for the same item budget. The levelling set keeps a lower figure for Arcane. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5105,7 +5858,7 @@
    "spec": "Frost",
    "stat": "spellcrit",
    "pawn": 5.6,
-   "ours": 14.0,
+   "ours": 14,
    "why": "Every Forever Frost guide puts crit after spell power and above Intellect, as Ice Shards doubles a crit's bonus. Pawn's Forever 5.6 sat under Intellect and hp5: at 14.0 crit sits under spell damage and above Intellect for the same item budget. Intellect at Pawn's Forever 0.45 sat level with mp5 and Spirit, and goes to 0.6. Two of the guides put mp5 above Spirit for Frost, and Mage Armor gives 50% of mana regeneration while casting from level 34, so Spirit goes from Pawn's Forever 0.5 to 0.28, just under its mp5 of 0.75. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5177,7 +5930,7 @@
    "spec": "Affliction",
    "stat": "spellcrit",
    "pawn": 5.6,
-   "ours": 10.0,
+   "ours": 10,
    "why": "Forever's Affliction and Demonology guides rank hit and spell power first, then crit, then haste, then Intellect and Spirit, with spell penetration between crit and Intellect in three of them. Pawn's Forever hit of 6.4 sits under crit and Intellect: it goes back to 9.6, under spell damage and above crit for the same item budget. Crit goes to 10.0, as damage over time and drains crit in Forever and Pandemic doubles their crit bonus, and haste to 6.5, above Pawn's Forever Intellect of 0.6, and one guide calls haste very rare on gear. Spell penetration goes to 0.62, under haste and above Intellect. No guide names mp5 or hp5, so mp5 goes to 0.5 and hp5 to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5186,7 +5939,7 @@
    "spec": "Demonology",
    "stat": "spellcrit",
    "pawn": 5.6,
-   "ours": 10.0,
+   "ours": 10,
    "why": "Forever's Affliction and Demonology guides rank hit and spell power first, then crit, then haste, then Intellect and Spirit, with spell penetration between crit and Intellect in three of them. Pawn's Forever hit of 6.4 sits under crit and Intellect: it goes back to 9.6, under spell damage and above crit for the same item budget. Crit goes to 10.0, as damage over time and drains crit in Forever and Pandemic doubles their crit bonus, and haste to 6.5, above Pawn's Forever Intellect of 0.6, and one guide calls haste very rare on gear. Spell penetration goes to 0.62, under haste and above Intellect. No guide names mp5 or hp5, so mp5 goes to 0.5 and hp5 to 0.3. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5312,7 +6065,7 @@
    "spec": "Destruction",
    "stat": "spellhit",
    "pawn": 6.4,
-   "ours": 12.0,
+   "ours": 12,
    "why": "One guide puts hit first for a Destruction warlock, where Pawn's Forever 6.4 sits under Intellect: hit goes to 12.0, just above spell damage for the same item budget with no cap worked in, as the other casters' fixes give it. One guide puts spell penetration second and two others above Intellect, and one prices a point at about 1.6 spell power on direct Fire damage: at 0.65 it sits above Pawn's Forever Intellect of 0.6. No guide names mp5 or hp5, so mp5 goes to 0.5 and hp5 to 0.3. The guides split crit against haste, so both stay as Pawn has them. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5645,7 +6398,7 @@
    "spec": "Protection",
    "stat": "expertise",
    "pawn": 2.5324,
-   "ours": 7.0,
+   "ours": 7,
    "why": "Forever's guides rank expertise above crit and block for a Protection paladin and under hit. No paladin talent gives expertise. Pawn's Forever 2.53 put it under every stat named. At 7.0 a 1% expertise is worth a little less than the hit line, melee and spell hit together, for the same item budget. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -5924,7 +6677,7 @@
    "spec": "Subtlety",
    "stat": "crit",
    "pawn": 7.65,
-   "ours": 11.0,
+   "ours": 11,
    "why": "The simulation's Subtlety run prices a point of Agility at 1.81 attack power, Strength at 1.10, a point of main-hand weapon damage per second at 14.55, a crit rating at 1.42 and a haste rating at 0.71, with 14 crit and 10 haste rating to 1%: weapon damage 8.04 an Agility, crit 11.0 a 1%, haste 3.9 and Strength 0.61, where Pawn's Forever scale has 6.0, 7.65, 5.6 and 0.9. The off hand takes Pawn's two thirds of the main hand, 5.36. A point of attack power is 1 / 1.81 of an Agility, 0.55, where Pawn's Forever scale has 0.8. An item buys 2 attack power for a point of Agility, so for the same item budget attack power sits 10% above Agility. The guides that put Agility above attack power are dated 4 Nov 2026 or undated, before the rogue changes of 7 Dec 2026: the dated simulation decides.",
    "set": "leveling"
   },
@@ -6014,7 +6767,7 @@
    "spec": "Enhancement",
    "stat": "expertise",
    "pawn": 14.069,
-   "ours": 11.0,
+   "ours": 11,
    "why": "Forever's Enhancement guides rank expertise with hit or just under it, and above Strength, Intellect and crit. At 11.0 a 1% expertise sits just under the hit line, melee and spell hit together, and above crit (the simulation's 15.1) and Strength for the same item budget, with no cap worked in. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -6023,7 +6776,7 @@
    "spec": "Elemental",
    "stat": "spellhit",
    "pawn": 5.6,
-   "ours": 10.0,
+   "ours": 10,
    "why": "Forever's Elemental guides rank spell power or hit first, then crit, Intellect, mp5 and Spirit. Hit goes from Pawn's Forever 5.6 to 10.0, just under spell damage for the same item budget with no cap worked in. Pawn's Forever crit of 7.2 sits under Intellect: it goes back to 8.4, above Intellect. No guide lists haste, where Pawn's 5.6 put it above mp5, so it goes to 3.5, under mp5. Intellect goes to 0.55, under crit and above mp5. Pawn's Forever Spirit of 0.8 put it above Intellect, where every guide puts it last: it goes to 0.4, under mp5. No guide names hp5, so it goes to 0.3. Order only. The simulation's Elemental run weighs haste at -2.39 spell power a rating, a fault, so its caster weights settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -6176,7 +6929,7 @@
    "spec": "Restoration",
    "stat": "spellhaste",
    "pawn": 5.9422,
-   "ours": 3.0,
+   "ours": 3,
    "why": "Three of the guides rank crit second for a Restoration shaman, above Intellect: Forever's Water Shield gives back 2% of maximum mana on each spell crit. Pawn's Forever 4.8 puts crit last. At 14.5 a 1% crit sits just above Intellect for the same item budget. No guide names haste, which sat above crit, so it goes to 3.0, under mp5 and Spirit. No guide names hp5, so it goes to 0.3. No guide gives a levelling order for a Restoration shaman, and Water Shield comes at level 20, so the level 60 weights stand below 60. Order only. The simulation's Restoration run weighs Spirit and mp5 under nothing and healing power at less healing, a fault, so it settles nothing. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -6212,7 +6965,7 @@
    "spec": "Balance",
    "stat": "spellhit",
    "pawn": 9.68,
-   "ours": 12.0,
+   "ours": 12,
    "why": "Forever's Balance guides put hit first, then spell power and crit, then haste and Intellect, then Spirit. Hit goes from 9.68 to 12.0, just above spell damage for the same item budget with no cap worked in. Every guide puts crit above Intellect and haste, and one simulation prices 1% crit at 9.4 spell damage, where Pawn's Forever 7.2 put it under Spirit: crit takes that 9.4. Pawn's Forever Spirit of 0.7 put it above crit and Intellect, where the guides put it last: it goes to 0.45, under haste. The same simulation prices mp5 at 0.14 against Pawn's 1.0, and no guide ranks it high, so it goes to 0.3. No guide names hp5, so it goes to 0.3. Order only. The simulation's Balance run weighs Intellect, Spirit and haste at 0.11, 0.01 and 0.01 spell power, a caster run with no mana pressure, and settles nothing. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 7 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
   },
@@ -6427,8 +7180,8 @@
    "class": "5",
    "spec": "Shadow",
    "stat": "spellhit",
-   "pawn": 12.0,
-   "ours": 4.0,
+   "pawn": 12,
+   "ours": 4,
    "why": "A levelling guide's Shadow list is spell power, crit, hit, Intellect, Spirit, Stamina and mp5. Before Shadowform at level 40 crit keeps Pawn's 6.08, and hit goes to 4.0, under crit. Spell penetration, which the list doesn't name, goes to 0.3, under hit. Intellect goes to 0.35 and Spirit to 0.3, under hit, and Stamina to 0.15, under Spirit and above mp5. Order only. Flagged: the guide is dated 4 Nov 2026.",
    "set": "leveling"
   },
@@ -6472,8 +7225,8 @@
    "class": "8",
    "spec": "Arcane",
    "stat": "spellcrit",
-   "pawn": 15.0,
-   "ours": 6.0,
+   "pawn": 15,
+   "ours": 6,
    "why": "A levelling guide's Arcane list is spell power, Intellect, Spirit, then crit, which it calls not integral, then Stamina, and another says hit, crit and haste are rare while levelling. Arcane Mind's crit bonus comes from level 30. Levelling crit goes to 6.0, under Spirit, hit to 5.5, under Pawn's Forever Intellect of 0.6, and Stamina to 0.2. Order only. Flagged: the guides are dated 4 Nov 2026.",
    "set": "leveling"
   },
@@ -6481,7 +7234,7 @@
    "class": "8",
    "spec": "Arcane",
    "stat": "spellhit",
-   "pawn": 12.0,
+   "pawn": 12,
    "ours": 5.5,
    "why": "A levelling guide's Arcane list is spell power, Intellect, Spirit, then crit, which it calls not integral, then Stamina, and another says hit, crit and haste are rare while levelling. Arcane Mind's crit bonus comes from level 30. Levelling crit goes to 6.0, under Spirit, hit to 5.5, under Pawn's Forever Intellect of 0.6, and Stamina to 0.2. Order only. Flagged: the guides are dated 4 Nov 2026.",
    "set": "leveling"
@@ -6499,7 +7252,7 @@
    "class": "8",
    "spec": "Fire",
    "stat": "spellhit",
-   "pawn": 12.0,
+   "pawn": 12,
    "ours": 5.5,
    "why": "A levelling guide's Fire list is spell power, crit, Intellect, Spirit and Stamina, with Spirit extremely underrated for levelling, and no hit. Crit keeps its level 60 figure: Ignite comes from level 15. Hit goes to 5.5, under Intellect, Spirit to 0.5, just under Intellect, and Stamina to 0.2. Order only. The simulation's caster runs of 11 Dec 2026 carry wide margins on Intellect and Spirit and weigh some stats under nothing, so they settle nothing here. Every Forever guide this fix first followed is dated 4 to 15 Nov 2026 or undated, before the class changes of 1 Dec 2026, so none decides it now: the order it was written to hold is kept.",
    "set": "leveling"
@@ -6544,8 +7297,8 @@
    "class": "9",
    "spec": "Affliction",
    "stat": "spellcrit",
-   "pawn": 10.0,
-   "ours": 5.0,
+   "pawn": 10,
+   "ours": 5,
    "why": "One levelling guide's warlock list is spell power, hit, Intellect, Stamina, crit, Spirit and haste, and another says Affliction's crit gains its worth with Pandemic (levels 20 to 22) and that a levelling Demonology warlock should not give up much spell power for crit. Levelling crit goes to 5.0, under Intellect and Stamina, and haste to 2.5, last. A third says Stamina is worth a bit more to a warlock than to other casters, so Stamina goes to 0.38, under Pawn's Forever Intellect of 0.6, and Spirit to 0.3. Order only. Flagged: the guides are dated 4 and 15 Nov 2026 or undated.",
    "set": "leveling"
   },
@@ -6553,8 +7306,8 @@
    "class": "9",
    "spec": "Demonology",
    "stat": "spellcrit",
-   "pawn": 10.0,
-   "ours": 5.0,
+   "pawn": 10,
+   "ours": 5,
    "why": "One levelling guide's warlock list is spell power, hit, Intellect, Stamina, crit, Spirit and haste, and another says Affliction's crit gains its worth with Pandemic (levels 20 to 22) and that a levelling Demonology warlock should not give up much spell power for crit. Levelling crit goes to 5.0, under Intellect and Stamina, and haste to 2.5, last. A third says Stamina is worth a bit more to a warlock than to other casters, so Stamina goes to 0.38, under Pawn's Forever Intellect of 0.6, and Spirit to 0.3. Order only. Flagged: the guides are dated 4 and 15 Nov 2026 or undated.",
    "set": "leveling"
   },
@@ -6626,7 +7379,7 @@
    "spec": "Arms",
    "stat": "crit",
    "pawn": 15.8,
-   "ours": 10.0,
+   "ours": 10,
    "why": "The level 60 crit of 15.8 and 13.8 is priced by a level 60 simulation with Deep Wounds (from level 20), Impale (from 25) and Flurry (from 35) at full rank. The levelling guides put Strength above crit and Agility for Arms and Fury, so levelling crit is 10.0, under Strength for the same item budget. Agility follows crit at 10.0 / 20 plus 0.01 for its armor, 0.51, under Strength. Two of the levelling guides name Stamina after Strength and Agility, where the level 60 scale gives it 0.1, so it goes to 0.4. One of them also puts Spirit first while levelling with no figure, and no other guide does: that stays open. Order only. Order only: the levelling guides are dated 2 Oct to 13 Nov 2026 or undated, flagged.",
    "set": "leveling"
   },
@@ -6635,7 +7388,7 @@
    "spec": "Fury",
    "stat": "crit",
    "pawn": 13.8,
-   "ours": 10.0,
+   "ours": 10,
    "why": "The level 60 crit of 15.8 and 13.8 is priced by a level 60 simulation with Deep Wounds (from level 20), Impale (from 25) and Flurry (from 35) at full rank. The levelling guides put Strength above crit and Agility for Arms and Fury, so levelling crit is 10.0, under Strength for the same item budget. Agility follows crit at 10.0 / 20 plus 0.01 for its armor, 0.51, under Strength. Two of the levelling guides name Stamina after Strength and Agility, where the level 60 scale gives it 0.1, so it goes to 0.4. One of them also puts Spirit first while levelling with no figure, and no other guide does: that stays open. Order only. Order only: the levelling guides are dated 2 Oct to 13 Nov 2026 or undated, flagged.",
    "set": "leveling"
   },
@@ -6725,7 +7478,7 @@
    "spec": "Protection",
    "stat": "block",
    "pawn": 2.5,
-   "ours": 2.0,
+   "ours": 2,
    "why": "Every levelling guide puts Strength first for a levelling Protection warrior, then Stamina, then Agility, and one puts weapon damage above Strength. Another calls Strength the main stat to look for and says armor and Stamina give very little while levelling. Strength goes to 1.2, above Stamina, Agility to 0.7, and weapon damage to 6.25, above Strength for the same item budget, with the off hand at 6.25 x 4/9, 2.78, by the rule for an off hand without Dual Wield Specialization. Defense goes to 0.6, block chance to 2.0 and armor to 0.03, under Agility, as a third guide puts defense and block value after it. Order only.",
    "set": "leveling"
   },
@@ -6743,7 +7496,7 @@
    "spec": "Retribution",
    "stat": "crit",
    "pawn": 11.9,
-   "ours": 7.0,
+   "ours": 7,
    "why": "The level 60 crit of 11.9 is priced with Vengeance (from level 30) and Conviction (from 15), and the levelling guides put crit after the main stats, so levelling crit is 7.0. One levelling guide rates Stamina and Spirit level with Strength to level 30 and another puts Stamina second, where Pawn's Forever scale gives them 0.3 and 0.05: Stamina goes to 0.6 and Spirit to 0.5, under Strength. The level 60 spell damage of 0.39 already sits under Strength and Agility, as two of the three levelling guides put it. Order only: the levelling guides are dated 4 and 15 Nov 2026 or undated, flagged.",
    "set": "leveling"
   },
@@ -6797,7 +7550,7 @@
    "spec": "Protection",
    "stat": "block",
    "pawn": 2.5,
-   "ours": 3.0,
+   "ours": 3,
    "why": "One levelling guide's list for a Protection paladin is Stamina, spell power, Strength, block, hit, defense, armor, Intellect and Agility, and another's puts spell power and Stamina first. The levelling set follows the full list: Strength 0.65 sits under spell damage and above block, block 3.0 above the hit line, spell hit 4.4 puts the hit line above defense, defense 0.65 above armor at 0.05, and Intellect 0.45 above Agility. Spell damage gains its worth once Retribution Aura (level 16) and Consecration (level 20) are trained. Order only. Flagged: the levelling guides are dated 4 Nov 2026 or undated.",
    "set": "leveling"
   },
@@ -6842,7 +7595,7 @@
    "spec": "Assassination",
    "stat": "crit",
    "pawn": 11.6,
-   "ours": 9.0,
+   "ours": 9,
    "why": "The level 60 crit figures are means of level 60 simulations whose builds take Lethality (from level 20), Seal Fate (from 35) and Death Mark (from 40). One levelling guide says crit is worth less while levelling, since the levelling build skips Lethality, and another puts crit under Agility and above Strength. Levelling crit is 9.0, under attack power and above Strength for the same item budget. A third ranks crit first, against the other two, and the fix follows the two that agree. The first two name Stamina after Strength, where the level 60 scale gives it 0.1, so it goes to 0.3. No guide gives an Assassination levelling order of its own, so it takes the same levelling fix. Order only. Flagged: the levelling guides are dated 4 and 12 Nov 2026 or undated.",
    "set": "leveling"
   },
@@ -6851,7 +7604,7 @@
    "spec": "Combat",
    "stat": "crit",
    "pawn": 11.3,
-   "ours": 9.0,
+   "ours": 9,
    "why": "The level 60 crit figures are means of level 60 simulations whose builds take Lethality (from level 20), Seal Fate (from 35) and Death Mark (from 40). One levelling guide says crit is worth less while levelling, since the levelling build skips Lethality, and another puts crit under Agility and above Strength. Levelling crit is 9.0, under attack power and above Strength for the same item budget. A third ranks crit first, against the other two, and the fix follows the two that agree. The first two name Stamina after Strength, where the level 60 scale gives it 0.1, so it goes to 0.3. No guide gives an Assassination levelling order of its own, so it takes the same levelling fix. Order only. Flagged: the levelling guides are dated 4 and 12 Nov 2026 or undated.",
    "set": "leveling"
   },
@@ -6859,8 +7612,8 @@
    "class": "4",
    "spec": "Subtlety",
    "stat": "crit",
-   "pawn": 11.0,
-   "ours": 9.0,
+   "pawn": 11,
+   "ours": 9,
    "why": "The level 60 crit figures are means of level 60 simulations whose builds take Lethality (from level 20), Seal Fate (from 35) and Death Mark (from 40). One levelling guide says crit is worth less while levelling, since the levelling build skips Lethality, and another puts crit under Agility and above Strength. Levelling crit is 9.0, under attack power and above Strength for the same item budget. A third ranks crit first, against the other two, and the fix follows the two that agree. The first two name Stamina after Strength, where the level 60 scale gives it 0.1, so it goes to 0.3. No guide gives an Assassination levelling order of its own, so it takes the same levelling fix. Order only. Flagged: the levelling guides are dated 4 and 12 Nov 2026 or undated.",
    "set": "leveling"
   },
@@ -6941,7 +7694,7 @@
    "spec": "Balance",
    "stat": "spellcrit",
    "pawn": 9.4,
-   "ours": 8.0,
+   "ours": 8,
    "why": "The level 60 crit is a simulation's, priced with Vengeance (from level 25), Nature's Grace (from 30) and Moonkin Form (from 40). A levelling guide's list names Intellect, spell power, crit, haste, Spirit and mp5. Levelling crit goes to 8.0 and haste to 5.0, which keeps crit above haste as the list gives them. Pawn's Forever Intellect of 0.6 stands above crit, where the list puts it. Order only. Flagged: the guide is dated 4 Nov 2026.",
    "set": "leveling"
   },
@@ -6950,7 +7703,7 @@
    "spec": "Balance",
    "stat": "spellhaste",
    "pawn": 6.424,
-   "ours": 5.0,
+   "ours": 5,
    "why": "The level 60 crit is a simulation's, priced with Vengeance (from level 25), Nature's Grace (from 30) and Moonkin Form (from 40). A levelling guide's list names Intellect, spell power, crit, haste, Spirit and mp5. Levelling crit goes to 8.0 and haste to 5.0, which keeps crit above haste as the list gives them. Pawn's Forever Intellect of 0.6 stands above crit, where the list puts it. Order only. Flagged: the guide is dated 4 Nov 2026.",
    "set": "leveling"
   },
@@ -6965,13 +7718,35 @@
   },
   {
    "class": "3",
+   "spec": "Beast Mastery",
+   "stat": "int",
+   "pawn": 0.8,
+   "ours": 0.8,
+   "full": 1.17,
+   "talent": "Careful Aim",
+   "why": "Careful Aim adds attack power for each point of Intellect in any build that takes it.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
    "spec": "Marksmanship",
    "stat": "int",
    "pawn": 0.8,
    "ours": 0.8,
    "full": 1.15,
    "talent": "Careful Aim",
-   "why": "Careful Aim gives a Marksmanship hunter melee and ranged attack power equal to 20% of Intellect a rank, 100% at its fifth rank. Pawn's Forever Intellect of 0.8 is the same for all three hunter specs, so it holds none of the talent: each rank adds 20% of the spec's attack power weight of 0.35, 0.07, for 1.15 at its fifth. The simulation's Marksmanship run prices Intellect at 3.31 / 2.86, 1.16 Agility, the same.",
+   "why": "Careful Aim adds attack power for each point of Intellect in any build that takes it.",
+   "set": "leveling"
+  },
+  {
+   "class": "3",
+   "spec": "Survival",
+   "stat": "int",
+   "pawn": 0.8,
+   "ours": 0.8,
+   "full": 1.19,
+   "talent": "Careful Aim",
+   "why": "Careful Aim adds attack power for each point of Intellect in any build that takes it.",
    "set": "leveling"
   },
   {
@@ -7179,8 +7954,8 @@
    "spec": "Arms",
    "stat": "dps",
    "pawn": 6.97,
-   "ours": 4.4936,
-   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
+   "ours": 3.8192,
+   "why": "Mortal Strike deals 150% weapon damage every six seconds once learned.",
    "set": "leveling"
   },
   {
@@ -7188,44 +7963,8 @@
    "spec": "Arms",
    "stat": "dmg",
    "pawn": 0,
-   "ours": 0.7504,
-   "why": "Mortal Strike is a normalised strike for the weapon's damage every 6 seconds: 0.167 weapon hits a second, so a slower weapon hits harder with it.",
-   "set": "leveling"
-  },
-  {
-   "class": "1",
-   "spec": "Fury",
-   "stat": "dps",
-   "pawn": 6.55,
-   "ours": 4.8677,
-   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
-   "set": "leveling"
-  },
-  {
-   "class": "1",
-   "spec": "Fury",
-   "stat": "dmg",
-   "pawn": 0,
-   "ours": 0.701,
-   "why": "Raging Blow strikes for 115% weapon damage every 8 seconds while enraged: at most 0.144 weapon hits a second.",
-   "set": "leveling"
-  },
-  {
-   "class": "2",
-   "spec": "Retribution",
-   "stat": "dps",
-   "pawn": 5.95,
-   "ours": 4.3654,
-   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
-   "set": "leveling"
-  },
-  {
-   "class": "2",
-   "spec": "Retribution",
-   "stat": "dmg",
-   "pawn": 0,
-   "ours": 0.4802,
-   "why": "Divine Storm strikes for 110% weapon damage every 10 seconds: 0.11 weapon hits a second.",
+   "ours": 0.9548,
+   "why": "Mortal Strike deals 150% weapon damage every six seconds once learned.",
    "set": "leveling"
   },
   {

@@ -172,6 +172,7 @@ DRAWERS.alts = function () {
       ${playedRow}
       ${legacyRow(d.legacyBoard)}
       ${d.warband ? containerRow("account", "Warband bank", d.warband, false) : ""}</table>
+    ${list.length ? `<button class="key small" data-alts-collapse${[...alts.open].some(id => !id.startsWith("account|")) ? "" : " disabled"}>${esc(word("page.alts.collapse"))}</button>` : ""}
     ${cards}
     <p class="muted">${rate} Numbers are from each character's last session.</p>`;
 };
@@ -403,6 +404,11 @@ function altsClicked(e) {
   if (locate) {
     const key = locate.dataset.locate, c = alts.data?.chars?.[key];
     return playingAlt(key) ? centreOnMe() : showSeen(c?.seen);
+  }
+  if (e.target.closest("button[data-alts-collapse]")) {
+    for (const id of alts.open) if (!id.startsWith("account|")) alts.open.delete(id);
+    saveAlts();
+    return renderDrawer();
   }
   const show = e.target.closest("button[data-show]");
   if (show) {

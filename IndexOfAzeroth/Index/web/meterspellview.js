@@ -1,7 +1,7 @@
 // The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 "use strict";
 
-const ms = { data: null, asked: null, failed: false, spell: null, sort: "dmg" };
+const ms = { data: null, asked: null, failed: false, spell: null, sort: "dmg", fightsAt: null, spellsAt: null };
 const MS_WORDS = wordsOf("page.meter.spells");
 const msW = (key, fill) => fillWords(MS_WORDS[key], fill) ?? "";
 const MS_SPARK_W = 84, MS_SPARK_H = 18;
@@ -61,12 +61,12 @@ const MS_HEADS = [["spell"], ["damage", "dmg"], ["share"], ["casts", "casts"], [
 function msTableHtml(shown, all) {
   const heads = MS_HEADS.map(([k, sort], n) => {
     const label = esc(msW(`head.${k}`));
-    const inner = sort ? `<button class="msp-sort" data-ms-sort="${sort}" aria-pressed="${ms.sort === sort}" title="${esc(msW(`head.${k}.tip`))}">${label}</button>`
+    const inner = sort ? `<button class="msp-sort" id="ms-sort-${sort}" data-ms-sort="${sort}" aria-pressed="${ms.sort === sort}" title="${esc(msW(`head.${k}.tip`))}">${label}</button>`
       : `<span title="${esc(msW(`head.${k}.tip`))}">${label}</span>`;
     return `<th${n && n < MS_HEADS.length - 1 ? ' class="num"' : ""}>${inner}</th>`;
   }).join("");
   const rows = spellSorted(spellTable(shown), ms.sort).map((r) => `<tr class="msp-row" data-ms-spell="${esc(r.key)}" title="${esc(msW("row.tip"))}">
-    <td>${mtIcon(mtSpellIcon(r))}<span class="mt-spell">${esc(mtSpellName(r))}</span></td><td class="num">${num(r.dmg)}</td><td class="num">${msPct(r.share)}</td>
+    <td>${mtIcon(mtSpellIcon(r))}<button class="fight-open mt-spell" id="ms-spell-${encodeURIComponent(r.key)}">${esc(mtSpellName(r))}</button></td><td class="num">${num(r.dmg)}</td><td class="num">${msPct(r.share)}</td>
     <td class="num">${msNum(r.casts)}</td><td class="num">${msOne(r.perFight)}</td><td class="num">${num(r.hits)}</td><td class="num">${msPct(r.crit)}</td>
     <td class="num">${msNum(r.avg)}</td><td class="num">${msOne(r.perCast)}</td><td class="num">${msSides(r)}</td><td class="msp-spark">${msSpark(spellSeries(all, r.key), (p) => p.share, msW("graph.share.tip"))}</td></tr>`).join("");
   return `<h3 class="msp-heading">${mtIcon(MS_ICONS.spells)}${esc(msW("spells.title"))}</h3>
@@ -149,21 +149,27 @@ function meterBackFrom() {
 }
 
 function meterSpellsBack() {
-  if (ms.spell) ms.spell = null;
-  else mt.view = "list";
-  renderMeter();
+  if (!ms.spell) return toggleMeterSpells(false);
+  const key = ms.spell;
+  ms.spell = null;
+  renderMeter(null);
+  restoreMeterPosition(ms.spellsAt, $("meter").querySelector(`[id="ms-spell-${encodeURIComponent(key)}"]`) || $("meter").querySelector("[data-back]"));
 }
 
 function toggleMeterSpells(open) {
+  if (open) ms.fightsAt = meterPosition();
   mt.view = open ? "spells" : "list";
   ms.spell = null;
-  renderMeter();
+  renderMeter(null);
+  if (open) $("meter").querySelector("[data-back]")?.focus();
+  else restoreMeterPosition(ms.fightsAt, $("meter").querySelector("[data-mg-view]"));
 }
 
 function openMeterSpell(key) {
+  ms.spellsAt = meterPosition();
   ms.spell = key;
-  renderMeter();
-  $("meter").querySelector(".msp-body")?.scrollTo?.(0, 0);
+  renderMeter(null);
+  $("meter").querySelector("[data-back]")?.focus();
 }
 
 $("meter").addEventListener("click", (e) => {

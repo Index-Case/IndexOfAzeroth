@@ -1,7 +1,20 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, when, dps, days, n, level, items, points, from, to, now, was, learned, lost, list, pct, median, least, prev, before, after, dungeon, fights
+# placeholders: name, when, dps, days, n, level, items, points, from, to, now, was, learned, lost, list, pct, median, least, prev, before, after, dungeon, fights, time
 
 title = DPS of each fight over time
+history = Fight history
+dps = DPS
+dps.tip = Show or hide the DPS graph.
+norm.caption = DPS as a percentage of the median at each level
+kill = Time to kill
+kill.tip = Show the average seconds per confirmed kill. The line covers the last 10 fights with kills.
+kill.mean = Time to kill in seconds. Average of {time} s across {n} kills.
+kill.mean.one = Time to kill in seconds. One kill in {time} s.
+kill.none = No confirmed kills in this range.
+kill.dot = {name}, {when}. Average of {time} s across {n} kills.
+kill.dot.one = {name}, {when}. One kill in {time} s.
+reset = Reset
+reset.tip = Return to the last range selected with Recent fights or All fights.
 recent = Recent fights
 recent.tip = Show the fights of the last {days} days, at most the last {n} fights
 whole = All fights

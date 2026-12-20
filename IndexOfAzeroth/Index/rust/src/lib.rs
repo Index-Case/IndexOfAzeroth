@@ -446,16 +446,22 @@ fn box_walls<'py>(
 }
 
 mod arrays;
+mod bends;
+mod components;
+mod exposure;
 mod floors;
 mod join;
 mod json;
 mod loops;
 mod map;
 mod market;
+mod nearby;
+mod ordering;
 mod picks;
 mod prices;
 mod regional;
 mod rides;
+mod sampling;
 mod search;
 mod straight;
 mod terrain;
@@ -500,6 +506,15 @@ fn wayloop(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(search::npc_distances, m)?)?;
     m.add_function(wrap_pyfunction!(straight::straightened, m)?)?;
     m.add_function(wrap_pyfunction!(straight::floor_straightened, m)?)?;
+    m.add_function(wrap_pyfunction!(nearby::nearby_floors, m)?)?;
+    m.add_function(wrap_pyfunction!(ordering::quest_dependencies, m)?)?;
+    m.add_function(wrap_pyfunction!(exposure::path_exposure, m)?)?;
+    m.add_function(wrap_pyfunction!(components::region_sections, m)?)?;
+    m.add_function(wrap_pyfunction!(sampling::walk_samples, m)?)?;
+    m.add_function(wrap_pyfunction!(bends::leg_bends, m)?)?;
+    m.add_function(wrap_pyfunction!(ordering::hub_spacing, m)?)?;
+    m.add_function(wrap_pyfunction!(ordering::placement_limits, m)?)?;
+    m.add_function(wrap_pyfunction!(ordering::protected_slots, m)?)?;
     m.add_function(wrap_pyfunction!(floor_hot, m)?)?;
     Ok(())
 }

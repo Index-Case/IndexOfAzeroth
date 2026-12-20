@@ -17,7 +17,8 @@ local M = {
   ENEMIES_KEPT = 12,
   FIELD = { t = 1, len = 2, dmg = 3, taken = 4, act = 5, max = 6, hits = 7, lvl = 8, gap = 9, kind = 10, flags = 11,
             w = 12, b = 13, g = 14, name = 15, xp = 16, kills = 17, out = 18, on = 28, foes = 35, main = 36,
-            place = 37, cd = 38, n = 38 },
+            place = 37, cd = 38, target = 39, timed = 40, seconds = 41, low = 42, high = 43, n = 43 },
+  TARGET = { mobs = 1, players = 2 },
   OPEN_WORLD = 1, DUNGEON = 2,
   OUT = { "hit", "crit", "glance", "crush", "block", "miss", "dodge", "parry", "resist", "other" },
   ON = { "hit", "crit", "crush", "miss", "dodge", "parry", "block" },
@@ -528,14 +529,19 @@ end
 local function Pull(fig)
   local foes = fig.foes
   if not foes then return { dmg = fig.dmg, taken = fig.taken, spells = fig.spells } end
-  local rows, sum = {}, 0
-  for i, foe in ipairs(foes.rows) do rows[i] = foe; sum = sum + foe.d end
+  local rows, sum, target = {}, 0, nil
+  for i, foe in ipairs(foes.rows) do
+    rows[i] = foe
+    sum = sum + foe.d
+    local kind = foe.key:match("^Player%-") and M.TARGET.players or foe.key:match("^Creature%-") and M.TARGET.mobs or 0
+    target = target and target ~= kind and 0 or kind
+  end
   table.sort(rows, function(a, b) return a.d > b.d end)
   local n = not foes.whole and #rows or nil
   local main = n and rows[1] and sum > 0 and math.max(1, math.floor(100 * rows[1].d / sum + 0.5)) or nil
   while #rows > M.ENEMIES_KEPT do table.remove(rows) end
   return { dmg = fig.dmg, taken = fig.taken, spells = fig.spells,
-           foes = { n = n, rows = rows, whole = foes.whole, main = main } }
+           foes = { n = n, rows = rows, whole = foes.whole, main = main, target = n and target } }
 end
 
 local function GameFigures(len, idle, ended)
@@ -555,6 +561,7 @@ local function Named(fields, foes)
   if not main then return end
   local F, before = M.FIELD, fields[M.FIELD.name]
   fields[F.name] = Place("names", main.name)
+  if fields[F.name] ~= before then fields[F.gap] = 0 end
   local boss = fields[F.name] == before and fields[F.kind] == M.KINDS.worldboss
   if (main.kind or 0) > 0 and not boss then fields[F.kind] = main.kind end
 end
@@ -567,6 +574,7 @@ local function Figures(fields, f, game)
   local foes = game and game.foes or {}
   fields[F.dmg], fields[F.taken], fields[F.max] = dmg or 0, taken or 0, max or 0
   fields[F.foes], fields[F.main], fields[F.place] = M.FoesField(foes.n), foes.main or 0, f.place or 0
+  fields[F.target] = foes.target
   Named(fields, foes)
   fields[F.flags] = (f.grouped and M.GROUPED or 0) + (f.changed and M.CHANGED or 0) + (f.died and M.DIED or 0)
     + (game and M.GAME or dmg and M.FROM_HITS or M.NO_DMG) + (taken and 0 or M.NO_TAKEN) + (max and 0 or M.NO_MAX)
@@ -776,7 +784,21 @@ function M.Join(detail)
   local joined = 0
   for s, entries in pairs(taken) do
     local fields, dmg, taken, max = s.fields, 0, nil, nil
+    local timed, seconds, target, low, high, known = 0, 0, nil, nil, nil, true
     for _, e in ipairs(entries) do
+      if type(e.timed) == "table" and tonumber(e.timed[1]) and tonumber(e.timed[2]) then
+        timed, seconds = timed + e.timed[1], seconds + e.timed[2]
+      end
+      if (tonumber(e.ne) or 0) > 0 then
+        local kind = M.TARGET[e.targets] or 0
+        target = target and target ~= kind and 0 or kind
+        if type(e.levels) == "table" and tonumber(e.levels[1]) and tonumber(e.levels[2]) then
+          low = math.min(low or math.huge, e.levels[1])
+          high = math.max(high or 0, e.levels[2])
+        else
+          known = false
+        end
+      end
       dmg = dmg + (tonumber(e.dmg) or 0) - (tonumber(e.ok) or 0)
       if type(e.on) == "table" then taken = (taken or 0) + (tonumber(e.on.d) or 0) end
       for _, sp in ipairs(type(e.sp) == "table" and e.sp or {}) do max = math.max(max or 0, tonumber(sp.hi) or 0) end
@@ -789,11 +811,15 @@ function M.Join(detail)
     if Has(flags, M.NO_MAX) and max then flags, fields[F.max] = flags - M.NO_MAX, max end
     if not Has(flags, M.DETAIL) then flags = flags + M.DETAIL end
     fields[F.dmg], fields[F.flags] = dmg, flags
+    fields[F.timed], fields[F.seconds] = timed, seconds
+    fields[F.target] = target or 0
+    fields[F.low], fields[F.high] = known and low or 0, known and high or 0
     local foes = Foes(entries)
     if foes then
       fields[F.foes] = M.FoesField(foes.n)
       fields[F.main] = foes.rows[1] and dmg > 0 and math.max(1, math.floor(100 * foes.rows[1].d / dmg + 0.5)) or 0
       Named(fields, foes)
+      if known and low and low == high and fields[F.lvl] > 0 then fields[F.gap] = M.GAP_BASE + low - fields[F.lvl] end
     end
     local held = Held(entries)
     if held then fields[F.cd] = CondField(M.Conds(fields), held) end
@@ -848,12 +874,13 @@ M.ROLLING = 10
 
 function M.Opts()
   local m = Store()
-  if not m then return { solo = true, gap = "all", kind = "all", when = "all", foes = "single", place = "all", dim = "w" } end
+  if not m then return { solo = true, gap = "all", kind = "all", when = "all", foes = "single", place = "all", dim = "w", target = "all" } end
   if type(m.opts) ~= "table" then m.opts = {} end
   local o = m.opts
   if o.solo == nil then o.solo = true end
   o.gap, o.kind, o.when, o.dim = o.gap or "all", o.kind or "all", o.when or "all", o.dim or "w"
   o.foes, o.place = o.foes or "single", o.place or "all"
+  o.target, o.graph = o.target or "all", o.graph or "dps"
   return o
 end
 function M.Split()
@@ -871,12 +898,13 @@ local ELITE = { [2] = true, [3] = true, [5] = true }
 function S.Rate(dmg, secs) return secs > 0 and dmg / secs or 0 end
 function S.Dps(fields) return S.Rate(fields[M.FIELD.dmg], fields[M.FIELD.len] / 10) end
 
-function S.Begin()
+function S.Begin(previous)
   local m, o = Store(), M.Opts()
   local now = time()
   local midnight = date("*t", now)
   midnight.hour, midnight.min, midnight.sec = 0, 0, 0
   return { i = 0, all = m and #m.f or 0, done = not m or #m.f == 0, added = M.added, split = M.Split(),
+           target = o.target, times = {}, rows = previous and previous.added == M.added and previous.rows or {},
            solo = o.solo, gap = o.gap, kind = o.kind, when = o.when, foes = o.foes, place = o.place, noFoes = 0, noPlace = 0, byKills = 0, noCond = 0,
            since = o.when == "today" and time(midnight) or o.when == "week" and now - 7 * 86400 or 0,
            level = o.when == "level" and (Number(Call(UnitLevel, "player")) or 0) or nil,
@@ -886,17 +914,21 @@ end
 function S.Fresh(st)
   local o = M.Opts()
   return st ~= nil and st.added == M.added and st.solo == o.solo and st.gap == o.gap and st.kind == o.kind and st.when == o.when
-    and st.foes == o.foes and st.place == o.place and st.split == M.Split()
+    and st.foes == o.foes and st.place == o.place and st.target == o.target and st.split == M.Split()
 end
 
 local function Passes(st, fields)
   local F = M.FIELD
   if Has(fields[F.flags], M.NO_DMG) then return false end
   if st.solo and Has(fields[F.flags], M.GROUPED) then return false end
+  if st.target ~= "all" and fields[F.target] ~= M.TARGET[st.target] then return false end
   if fields[F.len] < M.SHORT or fields[F.t] < st.since then return false end
   if st.level and fields[F.lvl] ~= st.level then return false end
   if st.kind ~= "all" and (st.kind == "elite") ~= (ELITE[fields[F.kind]] or false) then return false end
-  if st.gap ~= "all" then
+  if st.gap == "even" and (fields[F.low] or 0) > 0 then
+    if fields[F.lvl] <= 0 or fields[F.low] < fields[F.lvl] - 2 or fields[F.high] > fields[F.lvl] + 1 then return false end
+  elseif st.gap ~= "all" then
+    if st.gap == "even" and M.Multi(fields) then return false end
     local gap = fields[F.gap]
     if gap == 0 then return false end
     gap = gap - M.GAP_BASE
@@ -926,11 +958,14 @@ function S.Step(st, most)
   local F, f = M.FIELD, m.f
   local upto = math.min(st.all, #f, st.i + (most or M.STEP))
   for i = st.i + 1, upto do
-    local fields = M.Unpack(f[i])
+    local fields = st.rows[i] or M.Unpack(f[i])
+    st.rows[i] = fields
     if Passes(st, fields) then
       local dps, len = S.Dps(fields), fields[F.len] / 10
       st.n, st.sum, st.dmg, st.secs = st.n + 1, st.sum + dps, st.dmg + fields[F.dmg], st.secs + len
       st.at[st.n], st.dps[st.n] = i, dps
+      local kills, seconds = fields[F.timed] or 0, fields[F.seconds] or 0
+      if kills > 0 then st.times[#st.times + 1] = { kills, seconds } end
       local conds = st.split and M.Conds(fields, st.split)
       local held = conds and conds[st.split]
       local changed = Has(fields[F.flags], M.CHANGED)
@@ -947,6 +982,7 @@ function S.Step(st, most)
           end
           g.n, g.sum, g.sq = g.n + 1, g.sum + dps, g.sq + dps * dps
           g.secs, g.xp, g.last = g.secs + len, g.xp + fields[F.xp], fields[F.t]
+          g.kills, g.seconds = (g.kills or 0) + kills, (g.seconds or 0) + seconds
           if not Has(fields[F.flags], M.NO_TAKEN) then g.taken, g.tookN = g.taken + fields[F.taken], g.tookN + 1 end
           g.hits, g.crit, g.miss = g.hits + fields[F.hits], g.crit + fields[F.out + 1], g.miss + fields[F.out + 5]
         end
@@ -968,7 +1004,8 @@ function S.Groups(st, dim)
     g.mean = g.sum / g.n
     g.sd = g.n > 1 and math.sqrt(math.max(0, (g.sq - g.n * g.mean * g.mean) / (g.n - 1))) or 0
     g.se = g.n > 1 and g.sd / math.sqrt(g.n) or 0
-    g.kill, g.each = g.secs / g.n, g.tookN > 0 and g.taken / g.tookN or nil
+    g.kill = g.kills > 0 and g.seconds / g.kills or nil
+    g.each = g.tookN > 0 and g.taken / g.tookN or nil
     g.critShare, g.missShare = g.hits > 0 and g.crit / g.hits or 0, g.hits > 0 and g.miss / g.hits or 0
     g.xpHour = g.secs > 0 and g.xp / g.secs * 3600 or 0
     out[#out + 1] = g

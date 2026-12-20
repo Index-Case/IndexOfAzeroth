@@ -31,10 +31,10 @@ const finCount = (key, n, fill) => finW(n === 1 && FIN_W[`${key}.one`] != null ?
 const finD = (key, fill) => fillWords(FIN_D[key], fill) ?? "";
 
 const fin = { open: false, scope: "char", key: null, range: ckRangeOf(), picked: null, data: null, failed: false,
-  panel: "overview", timer: 0, side: {} };
+  panel: "overview", timer: 0, side: {}, whole: null };
 
 const finUrl = (scope, key, range, picked) => `/api/financials?scope=${scope}${key ? `&char=${encodeURIComponent(key)}` : ""}&range=${range}${
-  picked ? `&from=${Math.floor(picked.from)}&to=${Math.ceil(picked.to)}` : ""}${scope === "account" ? `&realms=${alts.allRealms ? "all" : "here"}` : ""}`;
+  picked ? `&from=${picked.from}&to=${picked.to}` : ""}${scope === "account" ? `&realms=${alts.allRealms ? "all" : "here"}` : ""}`;
 const finCause = (c, side) => (side && FIN_W[`cause.${c}.${side}`] ? finW(`cause.${c}.${side}`) : finW(`cause.${c}`));
 const finSigned = (copper, tight = false) => `${copper > 0 ? "+" : ""}${ckGold(copper, tight)}`;
 const finName = (key) => (key && alts.data?.chars?.[key] ? altName(alts.data.chars[key]) : null);
@@ -94,7 +94,7 @@ $("drawer").addEventListener("click", (e) => {
 });
 
 
-const finView = (d) => ({ from: d.since, to: d.until });
+const finView = (d) => fin.picked || fin.whole || { from: d.since, to: d.until };
 const finRowEnd = (d, i) => (i + 1 < d.rows.length ? d.rows[i + 1].at : d.until);
 function finNoReport(d) {
   const out = [];
@@ -106,8 +106,9 @@ function finNoReport(d) {
   });
   return out;
 }
-const finWidth = () => Math.max(300, ($("financials").querySelector(".fin-scroll")?.clientWidth || 900) - FIN_LABEL_ROOM - 24);
-const finDragBox = (d, svg) => `<div class="tc-box ck-drag" data-from="${d.since}" data-to="${d.until}">${svg}<div class="ck-pick" hidden></div></div>`;
+const finWidth = () => $("financials").querySelector(".fin-scroll .ck-drag")?.clientWidth
+  || Math.max(200, ($("financials").querySelector(".fin-scroll")?.clientWidth || 900) - FIN_LABEL_ROOM - 24);
+const finDragBox = (svg) => `<div class="tc-box ck-drag">${svg}${CK_PICK_BOX}</div>`;
 const finSwatch = (c, side) => ({ name: finCause(c, side), tip: finW(`cause.${c}.tip`), series: FIN_SERIES[side][c], unknown: c === "unexplained" });
 const finCausesOf = (d, side) => FIN_CAUSES.filter((c) => d.causes[side][c]);
 const finCauseLegend = () => FIN_SIDES.flatMap((side) => [{ group: finW(`legend.${side}`) }, ...FIN_CAUSES.filter((c) => c === "unexplained" || FIN_SERIES[side][c])
@@ -128,7 +129,7 @@ function finOverviewChart(d) {
   const line = d.rows.map((r, i) => ({ t: (r.at + finRowEnd(d, i)) / 2, v: r.seen ? r.net : null }));
   const svg = ckSignedBarsSvg({ id: "fin-overview", width: w, high: FIN_PLOT, view, scale: timeScale(view.from, view.to, w), bins, line,
     label: finAxis, hatch: finNoReport(d), legend: [{ look: "net", name: finW("overview.net"), tip: finW("overview.net.tip") }, finNoReportLegend(), ...finCauseLegend()] });
-  return finDragBox(d, svg);
+  return finDragBox(svg);
 }
 
 function finCalendar(d) {
@@ -180,7 +181,7 @@ function finGoldChart(d) {
     const dots = (p?.points || []).length <= 200 ? p.points.map(([t, c]) => ({ t, v: c, title: finW("gold.point", { when: ago(t), name: p.name, money: finPlain(c) }) })) : [];
     const drawn = new Set([...(line.some((x) => x.v != null) ? ["line"] : []), ...(dots.length ? ["dot"] : [])]);
     const under = ckHatchSvg(finNoReport(d), view, w, TC_TOP, FIN_PLOT, "fin-gold", drawn);
-    return finDragBox(d, `${timeChartSvg({ id: "fin-gold", width: w, view, values, scale, dots, line, plot: FIN_PLOT, under })}${
+    return finDragBox(`${timeChartSvg({ id: "fin-gold", width: w, view, values, scale, dots, line, plot: FIN_PLOT, under })}${
       ckLegendHtml([{ look: "line", name: finW("legend.held") }, { look: "dot", name: finW("legend.report") }, finNoReportLegend()], drawn)}`);
   }
   const held = d.characters.filter((p) => d.rows.some((r) => r.parts[p.key])).sort((a, b) => (b.end || 0) - (a.end || 0));
@@ -194,7 +195,7 @@ function finGoldChart(d) {
   });
   const values = { ...valueTicks(Math.max(1, ...d.rows.map((r) => r.held || 0)), 4), label: finAxis };
   const legend = [...shown.map((p) => ({ look: `s${series[p.key]}`, name: p.name })), { look: `s${CK_SERIES}`, name: finW("gold.others") }, finNoReportLegend()];
-  return finDragBox(d, ckBarsSvg({ id: "fin-gold", width: w, high: FIN_PLOT, view, values, scale, bins, hatch: finNoReport(d), legend }));
+  return finDragBox(ckBarsSvg({ id: "fin-gold", width: w, high: FIN_PLOT, view, values, scale, bins, hatch: finNoReport(d), legend }));
 }
 
 function finWaterfall(d) {
@@ -333,7 +334,7 @@ function finLostChart(d) {
   });
   const svg = ckSignedBarsSvg({ id: "fin-lost", width: w, high: FIN_PLOT, view, scale: timeScale(view.from, view.to, w), bins, line: [],
     label: finAxis, hatch: finNoReport(d), legend: [finNoReportLegend(), ...finCauseLegend()] });
-  return `${finDragBox(d, svg)}<p class="muted">${esc(finW("lost.chart.note"))}</p>`;
+  return `${finDragBox(svg)}<p class="muted">${esc(finW("lost.chart.note"))}</p>`;
 }
 
 function finLostTable(d) {
@@ -439,28 +440,29 @@ function finBodyHtml(d) {
   return `${figures}${notes}${tabs}${finPanelHtml(d)}${d.scope === "account" ? finHousesHtml(d) : ""}`;
 }
 
-function renderFinancials(measured = false) {
+function renderFinancials(measured = false, scroll = null) {
   if (!fin.open) return;
   const name = finName(fin.key) || (fin.data?.scope === "char" && fin.data.characters[0]?.name) || fin.name || finW("scope.char");
   fin.name = name;
   const scope = `<span class="fin-scope" role="group"><button class="key small" data-fin-scope="char" aria-pressed="${fin.scope === "char"}"
       title="${esc(finW("scope.char.tip", { name }))}"${fin.key ? "" : " disabled"}>${esc(name)}</button><button class="key small" data-fin-scope="account"
       aria-pressed="${fin.scope === "account"}" title="${esc(finW("scope.all.tip"))}">${esc(finW("scope.all"))}</button></span>`;
-  const head = `<div class="fin-head">${scope}${ckRangeHtml(fin.range, !!fin.picked)}</div>`;
-  const keep = $("financials").querySelector(".fin-scroll")?.scrollTop || 0;
+  const head = `<div class="fin-head">${scope}${ckRangeHtml(fin.range, !!fin.picked, "fin")}</div>`;
+  const keep = scroll ?? $("financials").querySelector(".fin-scroll")?.scrollTop ?? 0;
+  const drawnAt = finWidth();
   const body = fin.data ? finBodyHtml(fin.data) : `<p class="muted">${esc(fin.failed ? finW("failed") : finW("loading"))}</p>`;
   setHtml($("financials"), `<div class="j-bar"><span class="j-bar-keys"></span><span class="j-bar-title">${esc(finW("title"))}</span>
     <span class="j-bar-end">${helpButton("financials")}<button class="key small square x-mark" data-close="1" title="${esc(finW("close.tip"))}">&times;</button></span></div>
     <div class="j-body fin-body">${head}<div class="fin-scroll">${body}</div></div>`);
-  if (fin.data && !measured && Math.abs(finWidth() - (fin.drawnAt || 0)) > 4) {
-    fin.drawnAt = finWidth();
-    return renderFinancials(true);
-  }
   const box = $("financials").querySelector(".fin-scroll");
+  finWatchWidth($("financials").querySelector(".fin-scroll .ck-drag") || box);
+  fin.drawnAt = drawnAt;
+  if (fin.data && !measured && finWidth() !== drawnAt) return renderFinancials(true, keep);
   if (box) box.scrollTop = keep;
 }
 
 function loadFinancials() {
+  if (!fin.open) return;
   const url = finUrl(fin.scope, fin.scope === "char" ? fin.key : null, fin.range, fin.picked);
   fin.asked = url;
   getJson(url, { key: "/api/financials", force: true })?.then((d) => {
@@ -469,9 +471,15 @@ function loadFinancials() {
     const twice = new Set(d.characters.map((p) => p.name).filter((n, i, all) => all.indexOf(n) !== i));
     for (const p of d.characters) if (twice.has(p.name) && p.realm) p.name = finW("gold.realm", { name: p.name, realm: p.realm });
     fin.data = d;
+    if (!fin.picked) fin.whole = { from: d.since, to: d.until };
     fin.failed = false;
     renderFinancials();
-  }, () => { fin.failed = true; renderFinancials(); });
+  }, () => {
+    if (fin.asked !== url) return;
+    fin.data = null;
+    fin.failed = true;
+    renderFinancials();
+  });
 }
 
 function openFinancials(scope) {
@@ -485,10 +493,11 @@ function openFinancials(scope) {
   renderFinancials();
   loadFinancials();
   clearInterval(fin.timer);
-  fin.timer = setInterval(loadFinancials, FIN_REFRESH_MS);
+  fin.timer = setInterval(() => { if (!finZoom.pending()) loadFinancials(); }, FIN_REFRESH_MS);
 }
 
 function closeFinancials() {
+  finZoom.clear();
   fin.open = false;
   clearInterval(fin.timer);
   $("financials").hidden = true;
@@ -513,19 +522,28 @@ $("financials").addEventListener("click", (e) => {
   }
   const range = ckRangeClick(e);
   if (range) {
+    finZoom.clear();
+    if (fin.range !== range) fin.whole = null;
     fin.range = range;
     fin.picked = null;
-    fin.data = null;
     renderFinancials();
     return loadFinancials();
   }
   if (ckSwitchClick(e) || ckSortClick(e)) renderFinancials();
 });
-ckDragRange($("financials"), (stretch) => {
-  fin.picked = stretch;
-  fin.data = null;
-  renderFinancials();
-  loadFinancials();
+const finWatchWidth = ckWatchWidth(() => renderFinancials());
+const finZoom = ckDragRange($("financials"), () => ({
+  view: fin.picked || fin.whole, whole: fin.whole,
+  set: (stretch) => { fin.picked = stretch; fin.asked = null; },
+  preview: () => renderFinancials(),
+  draw: () => {
+    if (fin.asked) return;
+    renderFinancials();
+    loadFinancials();
+  },
+}));
+addEventListener("resize", () => {
+  if (fin.open && fin.data && finWidth() !== fin.drawnAt) renderFinancials();
 });
 on("snapshot", () => {
   if (!fin.open || !app.character || fin.key === app.character) return;

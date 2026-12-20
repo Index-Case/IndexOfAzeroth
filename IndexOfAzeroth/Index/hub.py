@@ -254,7 +254,8 @@ class Hub:
         with self.cond:
             version = self.version
             body = {"state": self.state, "status": self.status, "bars": self.bars,
-                    "link": dict(self.link), **self.extra}
+                    "link": {**self.link, "lastRead": self.read_at or None,
+                             "confirming": getattr(self.characters, "held", False) is True}, **self.extra}
         return version, {**body, "time": time.time(), "cap": self.dungeons.cap(),
                          "indoors": indoors_of(body["state"]),
                          "side": over_ground(ground_side(body["state"])),

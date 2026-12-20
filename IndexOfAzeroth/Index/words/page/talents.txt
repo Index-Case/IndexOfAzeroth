@@ -1,5 +1,5 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
-# placeholders: name, who
+# placeholders: name, who, level, have, want, max, count
 
 build = Build: {name}
 build.tip = Pick the build the talent planner follows
@@ -12,5 +12,17 @@ close.tip = Close (Escape)
 none = The talent trees come from the game's tables once the game has reported who's playing.
 none.class = The game's tables have no talent trees for {name}.
 reload = Your talents reach the Index with the addon's next /reload.
+level = Level
+leveling = Leveling build
+compare = {name} at level {level}
+compare.same = Your talents match this build.
+compare.less = Fewer ranks
+compare.more = Extra ranks
+compare.wait = Your talent points changed. Use /reload in WoW to compare your latest ranks.
+compare.ranks = You have {have}/{max}. {name} recommends {want}/{max} at level {level}.
+compare.free = Unspent points: {count}
+respec = reset talents
+cost = Estimated reset prices start at 1g, 5g and 10g, then rise by 5g to 50g. A week without a reset may lower the price by one step. Check the trainer for your price.
+sequence = Numbers below each talent show the order to spend points. Gold marks the points available at this level.
 hover = Your build
 failed = your talent build

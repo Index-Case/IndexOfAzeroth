@@ -320,7 +320,7 @@ const csaNotesHtml = () => `<div class="ctm-notes"><p>${esc(csaW("estimate"))}</
 
 function csaTileBody(d, view) {
   const s = d.sales;
-  if (!s || !s.pairs.length) return `<p class="muted">${esc(csaW("none"))}</p>${csaNotesHtml()}`;
+  if (!s?.pairs.length && !(view === "chart" && cth.picked)) return `<p class="muted">${esc(csaW("none"))}</p>${csaNotesHtml()}`;
   if (view === "table") return `${ckTable({ id: "csa-pairs", columns: csaColumns(d.now), rows: s.pairs, sort: { key: "when", down: true } })}${csaNotesHtml()}`;
   if (view === "diagram") {
     return `<div class="csa-week"><h4 class="cth-sub">${esc(csaW("heat.sold"))}</h4>${ctiPlot("sales-sold", false)}<p class="ck-legend">${esc(csaW("heat.sold.key"))}</p>
@@ -359,7 +359,7 @@ function csaHeatSvg(d, what, w) {
 }
 
 function csaDraw(d, what, view, w) {
-  if (!d.sales?.pairs.length) return "";
+  if (!d.sales?.pairs.length) return what === "sales-chart" ? cthEmptyPlot("csa-chart", view, w, CTI_PLOT, csaW("none")) : "";
   return { "sales-chart": () => csaChartSvg(d, view, w), "sales-sold": () => csaHeatSvg(d, "sold", w),
     "sales-price": () => csaHeatSvg(d, "price", w) }[what]?.() ?? "";
 }

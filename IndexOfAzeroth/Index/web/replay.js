@@ -35,6 +35,7 @@ function replaySuiteHtml() {
       title="${esc(word("page.replay.fade.tip"))}">${esc(word("page.replay.fade"))}</button>
     <button class="key small" id="rp-follow" data-rp="follow" aria-pressed="${followingReplay()}"
       title="${esc(word("page.replay.follow.tip"))}">${RP_FOLLOW_ICON}${esc(word("page.replay.follow"))}</button>
+    <button class="key small" id="rp-reset" data-rp="reset" title="${esc(word("page.replay.reset.tip"))}" disabled>${esc(word("page.replay.reset"))}</button>
     <span class="rp-clock" id="rp-clock">${replay.data ? clockOf(replay.t) : ""}</span>
     ${helpButton("replay")}
     <button class="key small square x-mark" data-rp="close" title="${esc(word("page.replay.close.tip"))}">&times;</button>
@@ -51,8 +52,11 @@ function replaySuiteHtml() {
 function replayTimeWidth() { return $("rp-time")?.getBoundingClientRect?.().width || 1000; }
 
 function renderReplayTime() {
+  const reset = $("rp-reset");
+  if (reset) reset.disabled = !replayZoomed();
   const marksBox = $("rp-marks"), head = $("rp-head");
   if (!marksBox || !replay.line) return;
+  (replay.watchWidth ||= ckWatchWidth(renderReplayTime))($("rp-time"));
   const span = Math.max(1e-6, replay.to - replay.from), px = replayTimeWidth();
   const at = (t) => `${((t - replay.from) / span * 100).toFixed(3)}%`;
   marksBox.innerHTML = marksShown(replay.line.marks, replay.from, replay.to, px).map((m) => {
@@ -377,6 +381,7 @@ function replayClick(e) {
   if (t.dataset.rpEdge) return rollDay(+t.dataset.rpEdge, false);
   if (t.dataset.rpAt) return seekReplay(+t.dataset.rpAt);
   const what = t.dataset.rp;
+  if (what === "reset") return replayWhole();
   if (what === "faster" || what === "slower") {
     replay.speed = what === "faster" ? fasterThan(replay.speed) : slowerThan(replay.speed);
     return renderReplayClock();
@@ -429,8 +434,18 @@ function replayChange(e) {
   keepIn("cc.replayPauses", [...replay.pauses]);
 }
 
-function showReplayStretch(view) {
+function showReplayStretch(view, wheel = false) {
   replay.from = view.from; replay.to = view.to;
+  if (wheel) {
+    replay.zoomFrame ||= requestAnimationFrame(() => {
+      replay.zoomFrame = 0;
+      if (replay.on && replay.line) drawReplayStretch();
+    });
+  } else drawReplayStretch();
+}
+function drawReplayStretch() {
+  if (replay.zoomFrame) cancelAnimationFrame(replay.zoomFrame);
+  replay.zoomFrame = 0;
   renderReplayTime();
   if (replay.t < replay.from || replay.t > replay.to) seekReplay(replay.t);
   else renderReplayClock();
@@ -441,6 +456,7 @@ const replayAxis = zoomAxis({
   view: () => ({ from: replay.from, to: replay.to }),
   whole: () => (replay.line ? { from: replay.line.from, to: replay.line.to } : null),
   show: showReplayStretch,
+  wheeled: (view) => showReplayStretch(view, true),
   picked: (view) => {
     replay.from = view.from; replay.to = view.to;
     seekReplay(replay.from);
@@ -504,6 +520,11 @@ function replayWhole() { replayAxis.whole(); }
   $("replay").addEventListener("change", replayChange);
   $("replay").addEventListener("pointerdown", replayPointerDown);
   $("replay").addEventListener("wheel", replayWheel, { passive: false });
+  addEventListener("resize", () => {
+    if (!replay.on) return;
+    placeReplay();
+    renderReplayTime();
+  });
   $("replay").addEventListener("dblclick", (e) => { if (e.target.closest?.("#rp-time")) replayWhole(); });
   addEventListener("pointermove", replayPointerMove);
   addEventListener("pointerup", replayPointerUp);

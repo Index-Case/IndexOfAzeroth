@@ -20,9 +20,10 @@ function zoomAxis(o) {
     zoomed,
     wheel(e) {
       const w = o.whole();
-      if (!w) return false;
+      if (!w || pick || e.ctrlKey || !e.deltaY) return false;
       e.preventDefault?.();
-      o.show(zoomAbout(o.view(), timeAt(e), Math.pow(ZOOM_WHEEL, e.deltaY || 0), w, least));
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+      (o.wheeled || o.show)(zoomAbout(o.view(), timeAt(e), Math.pow(ZOOM_WHEEL, e.deltaY * unit), w, least));
       return true;
     },
     down(e) {

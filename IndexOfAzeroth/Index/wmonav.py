@@ -17,6 +17,7 @@ from scipy.sparse.csgraph import dijkstra
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import native
 import clientfiles as wm
 import arrays
 import m2
@@ -984,6 +985,16 @@ class Layers:
     def near(self, north, west, z=None, radius=3, every=False):
         r0, c0 = self.cell(np.array([north]), np.array([west]))
         r0, c0 = int(r0[0]), int(c0[0])
+        if (native.available("nearby_floors") and self.index.flags.c_contiguous and self.heights.flags.c_contiguous
+                and (z is None or isinstance(z, (tuple, list)) or type(z) in (float, int, np.float32))):
+            limits = None
+            if isinstance(z, (tuple, list)):
+                low, high = z[0] - 3, z[1] + 3
+                limits = tuple(v if isinstance(v, np.generic) else float(np.float32(v)) for v in (low, high))
+            nodes = native.call("nearby_floors", self.index, self.heights, (r0, c0), radius, every, limits,
+                                z if limits is None else None)
+            if nodes is not None:
+                return nodes
         found = []
         for rad in range(radius + 1):
             for r in range(r0 - rad, r0 + rad + 1):

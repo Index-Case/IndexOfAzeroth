@@ -489,13 +489,21 @@ class Characters:
     def confirmed(self):
         return None if self.held or not self.current else self.data["chars"].get(self.current)
 
-    def talent_build(self, build=None, pick=False):
+    def leveling_build(self):
+        with self.lock:
+            return bool((self.confirmed() or {}).get("levelingBuild"))
+
+    def talent_build(self, build=None, pick=False, leveling=False):
         with self.lock:
             record = self.confirmed()
             if not pick:
                 return (record or {}).get("talentBuild")
-            if not record or record.get("talentBuild") == build:
+            if not record or (record.get("talentBuild") == build and bool(record.get("levelingBuild")) == leveling):
                 return False
+            if build and leveling:
+                record["levelingBuild"] = True
+            else:
+                record.pop("levelingBuild", None)
             if build:
                 record["talentBuild"] = build
             else:

@@ -1305,6 +1305,12 @@ class QuestPlan(Epic):
                 run_level(m, qid, None)
 
     def bounds(self, route, key):
+        if not self.links:
+            return 0, len(route)
+        if len(route) >= 16 and native.available("placement_limits"):
+            limits = native.call("placement_limits", route, key, self.links)
+            if limits is not None:
+                return limits
         at = {}
         for k, n in enumerate(route):
             kind = {"pickup": "P", "turnin": "T"}.get(n["kind"])
@@ -1331,18 +1337,18 @@ class QuestPlan(Epic):
         working = [m for m in mine if not m.log.get(q["id"])]
         nodes, near = [], None
         if pickers:
-            at, who = self.place(q.get("start"))
-            item = next((g for g in (m.start_item(q) for m in pickers) if g), None) if at is None else None
-            got = None if at is not None or item else self.start_got(q)[0]
-            text = stepwords.pickup(q["name"], who, self.thing(q.get("start")), item=item and item["name"])
-            if got:
-                (at, text), who = self.start_place(q, got), None
+            at, who, item, source = self.pickup_source(q, pickers)
+            text = source or stepwords.pickup(q["name"], who, self.thing(q.get("start")), item=item and item["name"])
             nodes.append(self.for_members({"kind": "pickup", "step": self.mapped(self.step(
                 "pickup", q, text, at, npc=who, min=offered_at(q), face=self.face(self.giver(q.get("start"))),
                 **self.giver_ids(q.get("start"))), q.get("start"))}, pickers))
             givers = self.pickup_givers(q)
             if len(givers) > 1:
                 nodes[-1]["givers"] = givers
+            if source is not None and at and self.speed and self.speed.stand:
+                hold = speedplan.hold_from(self.speed.stand(at), self.speed.above_at)
+                if hold > 1:
+                    nodes[-1]["step"]["hold"] = hold
             near = at
         at_end, who_end = self.place(q.get("end"))
         marks = self.pois.get(q["id"]) or {}
@@ -1427,6 +1433,15 @@ class QuestPlan(Epic):
         kinds = self.speed.kinds(q["id"]) if self.speed else None
         return nodes if kinds is None else [n for n in nodes if n["kind"] in kinds]
 
+    def pickup_source(self, q, pickers):
+        at, who = self.place(q.get("start"))
+        item = next((g for g in (m.start_item(q) for m in pickers) if g), None) if at is None else None
+        got = None if at is not None or item else self.start_got(q)[0]
+        if got:
+            at, text = self.start_place(q, got)
+            return at, None, None, text
+        return at, who, item, None
+
     def start_place(self, q, got):
         name = next(g["name"] for g in q.get("start") or () if g.get("item"))
         if "quest" in got:
@@ -1485,9 +1500,7 @@ class QuestPlan(Epic):
             n["step"]["hold"] = hold
 
     def stand_spots(self, q):
-        out = [n["spot"] for n in self.speed_nodes(q) if n["kind"] == "objective" and not n.get("kills") and n.get("spot")]
-        givers = ([] if q["id"] in self.log else [q.get("start")]) + [q.get("end")]
-        return out + [at for at in ((self.place(g) or (None,))[0] for g in givers) if at]
+        return [n.get("stand") or n["spot"] for n in self.speed_nodes(q) if not n.get("kills") and n.get("spot")]
 
     def work_hold(self, q, step=None):
         if not self.speed or self.hand_in_left(q):
@@ -3180,10 +3193,10 @@ class QuestPlan(Epic):
     def speed_nodes(self, q):
         out, near = [], None
         if q["id"] not in self.log:
-            at = self.place(q.get("start"))[0]
+            at, _, _, source = self.pickup_source(q, [self])
             near = at
-            out.append({"kind": "pickup", "spot": tuple(at[:3]) if at else None,
-                        "map": (self.giver(q.get("start")) or {}).get("map")})
+            zone = mapzones.zone_holding(*at[:3]) if source is not None and at else (self.giver(q.get("start")) or {}).get("map")
+            out.append({"kind": "pickup", "spot": tuple(at[:3]) if at else None, "stand": at, "map": zone})
         if not self.log.get(q["id"]):
             near = near or self.place(q.get("end"))[0]
             for t in q.get("targets") or ():
@@ -3215,7 +3228,7 @@ class QuestPlan(Epic):
                             "place": speedplan.place_of(camp), "spots": tuple(mine) if not kills else None,
                             "map": max(set(maps), key=maps.count) if maps else None})
         at = self.place(q.get("end"))[0]
-        out.append({"kind": "turnin", "spot": tuple(at[:3]) if at else None,
+        out.append({"kind": "turnin", "spot": tuple(at[:3]) if at else None, "stand": at,
                     "map": (self.giver(q.get("end")) or {}).get("map")})
         return out
 

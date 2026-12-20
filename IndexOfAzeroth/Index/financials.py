@@ -222,9 +222,17 @@ def bucket_of(since, until):
     return "hour" if until - since <= HOURS_MOST else "week" if until - since > WEEKS_AFTER * 86400 else "day"
 
 
+def bucket_start(since, bucket):
+    at = datetime.datetime.fromtimestamp(since)
+    if bucket == "hour":
+        return at.replace(minute=0, second=0, microsecond=0)
+    return datetime.datetime.combine(at.date(), datetime.time())
+
+
 def span_of(rng, first, now, picked=None):
     if picked:
         since, until = picked
+        return since, until, bucket_of(since, until)
     elif rng == "24h":
         since, until = now - 86400, now
     else:
@@ -234,18 +242,17 @@ def span_of(rng, first, now, picked=None):
             else today - datetime.timedelta(days=back - 1)
         since, until = time.mktime(start.timetuple()), now
     bucket = bucket_of(since, until)
-    at = datetime.datetime.fromtimestamp(since)
-    at = at.replace(minute=0, second=0, microsecond=0) if bucket == "hour" else datetime.datetime.combine(at.date(), datetime.time())
-    return at.timestamp(), until, bucket
+    return bucket_start(since, bucket).timestamp(), until, bucket
 
 
 def buckets_of(since, until, bucket):
-    out, d = [], datetime.datetime.fromtimestamp(since)
+    d, out = bucket_start(since, bucket), [since]
     step = {"hour": datetime.timedelta(hours=1), "day": datetime.timedelta(days=1),
             "week": datetime.timedelta(days=7)}[bucket]
-    while d.timestamp() <= until:
-        out.append(d.timestamp())
+    while d.timestamp() < until:
         d = d + step if bucket == "hour" else datetime.datetime.combine(d.date() + step, datetime.time())
+        if out[-1] < d.timestamp() < until:
+            out.append(d.timestamp())
     return out
 
 

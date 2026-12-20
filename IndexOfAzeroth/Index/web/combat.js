@@ -1,7 +1,7 @@
 // The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 "use strict";
 
-const cbt = { pvp: null, pvpFailed: false, meter: null, meterFailed: false, for: null };
+const cbt = { pvp: null, pvpFailed: false, meter: null, meterFailed: false, for: null, requests: null };
 const CB_WORDS = wordsOf("page.combat.menu");
 const cbW = (key, fill) => fillWords(CB_WORDS[key], fill) ?? "";
 const combatMenu = $("combat-menu");
@@ -28,16 +28,40 @@ const combatEntry = (name, icon, glance) => `<div class="cb-entry"><button class
 
 function renderCombatMenu() {
   if (combatMenu.hidden) return;
-  $("combat-list").innerHTML = `<div class="cb-entries">${combatEntry("pvp", pvBanner(), combatPvpGlance())}${combatEntry("meter", METER_ICONS.meter, combatMeterGlance())}</div>`;
+  const list = $("combat-list"), glances = list.querySelectorAll(".cb-glance");
+  if (glances.length === 2) {
+    if (list.dataset.banner !== pvBanner()) {
+      list.dataset.banner = pvBanner();
+      list.querySelector('[data-combat="pvp"]').style.setProperty("--icon", `url(/icon/${pvBanner()}.jpg)`);
+    }
+    setHtml(glances[0], combatPvpGlance(), list);
+    setHtml(glances[1], combatMeterGlance(), list);
+    return;
+  }
+  list.dataset.banner = pvBanner();
+  list.innerHTML = `<div class="cb-entries">${combatEntry("pvp", pvBanner(), combatPvpGlance())}${combatEntry("meter", METER_ICONS.meter, combatMeterGlance())}</div>`;
+}
+
+function askPvpHistory() {
+  const key = `/api/pvp:${app.character}`;
+  return getJson("/api/pvp", { key, force: !askState(key)?.out, share: true });
 }
 
 function askCombat() {
-  if (!app.character) return;
+  if (cbt.for !== app.character) Object.assign(cbt, { pvp: null, pvpFailed: false, meter: null, meterFailed: false, requests: null });
   cbt.for = app.character;
-  getJson("/api/pvp", { force: true })?.then((j) => { cbt.pvp = j; cbt.pvpFailed = false; renderCombatMenu(); },
-    () => { cbt.pvpFailed = true; renderCombatMenu(); });
-  askMeter()?.then((d) => { cbt.meter = d; cbt.meterFailed = false; renderCombatMenu(); },
-    () => { cbt.meterFailed = true; renderCombatMenu(); });
+  if (!app.character) return;
+  const requests = { pvp: askPvpHistory(), meter: askMeter(), at: Date.now() };
+  cbt.requests = requests;
+  for (const name of ["pvp", "meter"]) {
+    const show = (data) => {
+      if (cbt.requests !== requests || cbt.for !== app.character || (data?.char && data.char !== cbt.for)) return;
+      cbt[name] = data;
+      cbt[`${name}Failed`] = !data;
+      renderCombatMenu();
+    };
+    requests[name]?.then(show, () => show(null));
+  }
 }
 
 const toggleCombatMenu = dropdown($("btn-pvp"), combatMenu, "b", () => { askCombat(); renderCombatMenu(); },
@@ -45,7 +69,6 @@ const toggleCombatMenu = dropdown($("btn-pvp"), combatMenu, "b", () => { askComb
 
 on("snapshot", () => {
   if (combatMenu.hidden || !app.character || cbt.for === app.character) return;
-  Object.assign(cbt, { pvp: null, pvpFailed: false, meter: null, meterFailed: false });
   askCombat();
   renderCombatMenu();
 });
@@ -53,7 +76,9 @@ on("snapshot", () => {
 function combatClicked(e) {
   const b = e.target.closest?.("button[data-combat]");
   if (!b) return;
-  (b.dataset.combat === "pvp" ? openPvp : openMeter)();
+  const name = b.dataset.combat;
+  const fresh = cbt.for === app.character && cbt.requests && Date.now() - cbt.requests.at < METER_REFRESH_MS;
+  (name === "pvp" ? openPvp : openMeter)(fresh && !cbt[`${name}Failed`] ? cbt.requests[name] : undefined);
   toggleCombatMenu(false);
 }
 combatMenu.addEventListener("click", combatClicked);

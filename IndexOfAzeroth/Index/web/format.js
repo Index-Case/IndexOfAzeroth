@@ -15,6 +15,19 @@ function html(strings, ...parts) {
   parts.forEach((p, i) => { out += htmlPart(p) + strings[i + 1]; });
   return new Html(out);
 }
+function upSlotDiagram(slot, label) {
+  const slots = [1, 2, 3, 15, 5, 4, 19, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18];
+  if (!slots.includes(slot)) return "";
+  return html`<svg class="up-slots" viewBox="0 0 29 47" role="img" aria-label="${label}"><title>${label}</title>${slots.map((s, i) => {
+    const x = i >= 16 ? 7 + (i - 16) * 6 : i < 8 ? 1 : 24;
+    const y = i >= 16 ? 41 : 1 + i % 8 * 5;
+    return html`<rect x="${x}" y="${y}" width="4" height="4" rx=".7" class="${s === slot ? "active" : "rest"}"/>`;
+  })}</svg>`;
+}
+function upgradeDeltas(changes, describe) {
+  return html`${changes.filter(([, delta]) => delta).map(([key, delta]) =>
+    html`<span class="up-delta ${delta > 0 ? "green" : "red"}">${describe(key, delta, true)}</span>`)}`;
+}
 const num = (n) => Math.round(n).toLocaleString("en-US");
 const andList = (names, and = "and") => (names.length > 1 ? `${names.slice(0, -1).join(", ")} ${and} ${names[names.length - 1]}` : names[0] || "");
 let NAMED_WORDS;
@@ -163,7 +176,7 @@ const nothingMatches = () => `<p class="find-none">${esc(word("page.format.nothi
 
 if (typeof module === "object") {
   module.exports = { esc, Html, raw, html, num, andList, planReasons, pct, mobLevelText, charName, charSame, charLabel,
-                     itemNamed, itemKey, baseItem, MONEY_COINS, coinPicture, moneyParts, money, moneyText, goldText, signedMoney, lineHtml,
+                     itemNamed, itemKey, baseItem, MONEY_COINS, coinPicture, moneyParts, money, moneyText, goldText, signedMoney, lineHtml, wordMoney, upSlotDiagram, upgradeDeltas,
                      clock, playedText, duration, hms, hmsTurns, questClock, restDuration, roughSpan, roughSpanTurns, ago,
                      agoTurns, dueText, timeOfDay, sizeText,
                      searchBox, matchesSearch, nothingMatches };

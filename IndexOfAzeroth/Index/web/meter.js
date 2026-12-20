@@ -5,7 +5,7 @@ const METER_REFRESH_MS = 30000;
 const METER_ICONS = { meter: "ability_dualwield", fight: "ability_meleedamage", auto: "ability_meleedamage", unknown: "inv_misc_questionmark",
   dungeon: "inv_misc_book_09", boss: "achievement_boss_edwinvancleef",
   spells: "inv_misc_book_11" };
-const mt = { open: false, data: null, failed: false, timer: 0, fight: null, shown: null, fightFailed: false, icons: {}, scroll: 0,
+const mt = { open: false, data: null, failed: false, timer: 0, fight: null, shown: null, fightFailed: false, icons: {}, scroll: null,
   for: null, view: "list", choice: { ...METER_CHOICE }, picked: null };
 const MT_WORDS = wordsOf("page.meter");
 const mtW = (key, fill) => fillWords(MT_WORDS[key], fill) ?? "";
@@ -13,15 +13,16 @@ const mtIcon = (name) => `<img class="mt-ico" src="/icon/${esc(name)}.jpg" alt="
 
 
 function mtPicked() {
-  const c = mt.choice, key = `${c.kind}|${c.place}`;
+  const c = mt.choice, key = `${c.kind}|${c.place}|${c.target}|${c.near}`;
   if (mt.picked?.from !== mt.data || mt.picked.key !== key) mt.picked = { from: mt.data, key, d: meterChosen(mt.data, c) };
   return mt.picked.d;
 }
 
 function mtChoiceHtml() {
-  const key = (attr, k, on) => `<button class="key small" ${attr}="${k}" aria-pressed="${on}" title="${esc(mtW(`kind.${k}.tip`))}">${esc(mtW(`kind.${k}`))}</button>`;
+  const key = (attr, k, on) => `<button class="key small" id="${attr.slice(5)}-${k}" ${attr}="${k}" aria-pressed="${on}" title="${esc(mtW(`kind.${k}.tip`))}">${esc(mtW(`kind.${k}`))}</button>`;
   return `<div class="mt-choice">${METER_KINDS.map((k) => key("data-mt-kind", k, mt.choice.kind === k)).join("")}<span class="mt-choice-gap"></span>${
-    METER_PLACES.map((k) => key("data-mt-place", k, mt.choice.place === k)).join("")}</div>`;
+    METER_PLACES.map((k) => key("data-mt-place", k, mt.choice.place === k)).join("")}<span class="mt-choice-gap"></span>${
+    METER_TARGETS.map((k) => key("data-mt-target", k, mt.choice.target === k)).join("")}${key("data-mt-near", "near", mt.choice.near)}</div>`;
 }
 
 const mtNoneHtml = () => `<p class="muted mt-empty">${esc(mtW("kind.none"))}</p>`;
@@ -47,7 +48,7 @@ const mtNone = () => `<span class="msp-none">${esc(mtW("list.none.value"))}</spa
 function mtRow(f) {
   const pull = mt.choice.kind === "single" ? "" : `<td class="num">${num(f.ne)}</td><td class="num">${f.ttk == null ? mtNone() : esc(duration(f.ttk))}</td>
     <td class="num">${f.main == null ? mtNone() : esc(mtW("list.main.value", { pct: f.main }))}</td>`;
-  return `<tr class="mt-row" data-fight="${f.t}" title="${esc(mtW("list.open.tip"))}"><td class="mt-when">${mtIcon(METER_ICONS.fight)}${esc(pvWhen(f.t))}</td>
+  return `<tr class="mt-row" data-fight="${f.t}" title="${esc(mtW("list.open.tip"))}"><td class="mt-when">${mtIcon(METER_ICONS.fight)}<button class="fight-open" id="mt-fight-${f.t}" aria-label="${esc(mtW("fight.heading", { name: mtFightName(f), when: pvWhen(f.t) }))}">${esc(pvWhen(f.t))}</button></td>
     <td class="mt-target">${mtTarget(f)}</td><td class="num">${esc(duration(f.len))}</td>
     <td class="num mt-dps">${num(f.dps)}</td><td class="num">${num(f.dmg)}</td><td class="num">${num(f.taken)}</td>${pull}</tr>`;
 }
@@ -110,12 +111,27 @@ function askMeterIcons(spells) {
   }, () => {});
 }
 
+function meterPosition() {
+  const list = $("meter").querySelector(".mt-scroll");
+  return { top: $("meter").querySelector(".mt-body")?.scrollTop || 0, y: list?.scrollTop || 0, x: list?.scrollLeft || 0 };
+}
+
+function restoreMeterPosition(pos, key) {
+  const box = $("meter").querySelector(".mt-body"), list = $("meter").querySelector(".mt-scroll");
+  if (box) box.scrollTop = pos.top;
+  if (list) { list.scrollTop = pos.y; list.scrollLeft = pos.x; }
+  if (!key) return;
+  key.focus({ preventScroll: true });
+  key.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 function openMeterFight(row) {
-  mt.scroll = $("meter").querySelector(".mt-scroll")?.scrollTop || 0;
+  mt.scroll = meterPosition();
   mt.fight = row;
   mt.shown = null;
   mt.fightFailed = false;
-  renderMeter();
+  renderMeter(null);
+  $("meter").querySelector("[data-back]")?.focus();
   getJson(meterFightUrl(mt.data.char, row.t), { force: true })?.then((j) => {
     if (mt.fight !== row) return;
     mt.shown = meterFightAnswer(j);
@@ -126,15 +142,15 @@ function openMeterFight(row) {
 
 function meterBack() {
   if (mt.fight == null) return meterSpellsBack();
+  const t = mt.fight.t;
   mt.fight = null;
   mt.shown = null;
-  renderMeter();
-  const list = $("meter").querySelector(".mt-scroll");
-  if (list) list.scrollTop = mt.scroll;
+  renderMeter(null);
+  restoreMeterPosition(mt.scroll, $("meter").querySelector(`[id="mt-fight-${t}"]`) || $("meter").querySelector("[data-mg-view]"));
 }
 
 
-function renderMeter() {
+function renderMeter(position = mt.open && meterPosition()) {
   if (!mt.open) return;
   const opened = mt.fight != null;
   let body;
@@ -142,30 +158,44 @@ function renderMeter() {
   else if (!mt.data) body = `<p class="muted">${esc(mt.failed ? mtW("window.failed") : mtW("window.loading"))}</p>`;
   else body = mt.view === "spells" ? meterSpellsHtml(mt.data) : mtListHtml(mt.data);
   const tip = opened ? meterBackTo() : meterBackFrom();
-  const back = tip ? `<button class="key small" data-back="1" title="${esc(tip)}">${esc(mtW("fight.back"))}</button>` : "";
-  setHtml($("meter"), `<div class="j-bar"><span class="j-bar-keys">${back}</span><span class="j-bar-title">${esc(mtW("window.title"))}</span>
+  const back = tip ? `<button class="key small" id="mt-back" data-back="1" title="${esc(tip)}">${esc(mtW("fight.back"))}</button>` : "";
+  const active = position && $("meter").contains(document.activeElement) && document.activeElement?.id;
+  const changed = setHtml($("meter"), `<div class="j-bar"><span class="j-bar-keys">${back}</span><span class="j-bar-title">${esc(mtW("window.title"))}</span>
     <span class="j-bar-end">${helpButton("meter")}<button class="key small square x-mark" data-close="1" title="${esc(mtW("window.close.tip"))}">&times;</button></span></div>
     <div class="j-body mt-body">${body}</div>`);
   drawMeterGraph();
+  if (changed && position) restoreMeterPosition(position, active && $(active));
 }
 
 function askMeter() {
   if (!app.character) return null;
-  return getJson(meterUrl(app.character), { key: "/api/meter", force: true })?.then(meterAnswer);
+  const url = meterUrl(app.character);
+  return getJson(url, { force: !askState(url)?.out, share: true })?.then(meterAnswer);
 }
 
-function loadMeter() {
-  mt.for = app.character;
-  askMeter()?.then((d) => { mt.data = d; mt.failed = false; renderMeter(); }, () => { mt.failed = true; renderMeter(); });
+function loadMeter(request = askMeter()) {
+  const char = app.character;
+  mt.for = char;
+  request?.then((d) => {
+    if (char !== app.character || (d?.char && d.char !== char)) return;
+    mt.data = d;
+    mt.failed = false;
+    renderMeter();
+  }, () => {
+    if (char !== app.character) return;
+    mt.failed = true;
+    renderMeter();
+  });
 }
 
-function openMeter() {
+function openMeter(request) {
+  if (mt.for !== app.character) Object.assign(mt, { data: null, failed: false, fight: null, shown: null });
   mt.open = true;
   mt.view = "list";
   emit("window", "meter");
   $("meter").hidden = false;
-  renderMeter();
-  loadMeter();
+  renderMeter(null);
+  loadMeter(request);
   clearInterval(mt.timer);
   mt.timer = setInterval(loadMeter, METER_REFRESH_MS);
 }
@@ -180,11 +210,14 @@ $("meter").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (b?.dataset.close) return closeMeter();
   if (b?.dataset.back) return meterBack();
-  if (b?.dataset.mtKind || b?.dataset.mtPlace) {
-    mt.choice = { ...mt.choice, ...(b.dataset.mtKind ? { kind: b.dataset.mtKind } : { place: b.dataset.mtPlace }) };
-    return renderMeter();
+  if (b?.dataset.mtKind || b?.dataset.mtPlace || b?.dataset.mtTarget || b?.dataset.mtNear) {
+    const { mtKind, mtPlace, mtTarget, mtNear } = b.dataset;
+    if (!mtNear && b.getAttribute?.("aria-pressed") === "true") return;
+    mt.choice = { kind: mtKind || mt.choice.kind, place: mtPlace || mt.choice.place,
+      target: mtTarget || mt.choice.target, near: mtNear ? !mt.choice.near : mt.choice.near };
+    return renderMeter(null);
   }
-  const row = !b && e.target.closest("tr.mt-row");
+  const row = (!b || b.classList?.contains("fight-open")) && e.target.closest("tr.mt-row");
   const fight = row && mt.data?.fights.find((f) => String(f.t) === row.dataset.fight);
   if (fight) openMeterFight(fight);
 });
@@ -192,7 +225,7 @@ on("snapshot", () => {
   if (!mt.open || !app.character || mt.for === app.character) return;
   Object.assign(mt, { data: null, failed: false, fight: null, shown: null, view: "list" });
   loadMeter();
-  renderMeter();
+  renderMeter(null);
 });
 closable(LAYER.journal, () => mt.open, closeMeter);
 on("window", (w) => { if (w !== "meter" && mt.open) closeMeter(); });

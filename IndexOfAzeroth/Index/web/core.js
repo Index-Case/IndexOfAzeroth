@@ -230,9 +230,9 @@ function watchSight(el, on) {
   sight ||= new IntersectionObserver((seen) => { for (const e of seen) e.target.classList.toggle("out-of-sight", !e.isIntersecting); });
   for (const one of el.querySelectorAll(".seen-only")) (on ? sight.observe(one) : sight.unobserve(one));
 }
-function setHtml(el, markup) {
+function setHtml(el, markup, pressArea = el) {
   const html = String(markup);
-  if (pressedAt && el.contains(pressedAt)) { heldHtml.set(el, html); return false; }
+  if (pressedAt && pressArea.contains(pressedAt)) { heldHtml.set(el, html); return false; }
   heldHtml.delete(el);
   if (panelHtml.get(el) === html) return false;
   panelHtml.set(el, html);

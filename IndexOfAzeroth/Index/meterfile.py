@@ -75,6 +75,9 @@ def entry(f, auras=True):
     out = {"t": int(f["t"]), "len": round(f["end"] - f["t"], 1), "dmg": f["dmg"], "ok": f["ok"], "burst": f["burst"],
            "heal": f["heal"], "oh": f["oh"], "on": f["on"], "sp": spells, "ne": len(f["en"]), "en": [enemy(e) for e in f["en"][:ENEMIES_MOST]],
            "cd": [[r[0], r[1], r[2], int(round(r[3])), r[5]] for r in held(f)]}
+    for k in ("targets", "timed", "levels"):
+        if k in f:
+            out[k] = f[k]
     if auras:
         out["up"], out["down"] = f["up"], f["down"]
         out["ln"] = ",".join(str(int(round(v))) for v in f.get("ps", ())[:LINE_MOST])

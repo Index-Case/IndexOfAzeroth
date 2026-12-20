@@ -12,6 +12,7 @@
 <link rel="preload" href="art/landing.webp" as="image">
 <link rel="preload" href="fonts/Marcellus-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="pvp.css">
 </head>
 <body>
 <div class="joint-line" id="joint-line" role="status" hidden></div>
@@ -59,7 +60,7 @@
     <button class="key" data-drawer="link" aria-pressed="false" title="Status shows the link to the game, the addons and the data, and whether each of the three is current" style="--icon:url(/icon/trade_engineering.jpg)">Status<span class="key-news" hidden>!</span><span class="key-realign realign-spin" id="key-realign" hidden></span><span class="key-blink" aria-hidden="true"></span></button>
   </div>
   <div class="signal-wrap">
-  <button class="signal" id="signal" data-drawer="link" title="Shows whether the page can read the pixel strip">
+  <button class="signal" id="signal" data-drawer="link" title="Shows whether WoW is running and when the Index last read the strip">
     <span class="signal-lamp"></span><span class="signal-words"><span class="signal-line"><span id="signal-text">Connecting</span><span class="signal-news" id="signal-news" hidden>!</span></span>
       <small class="signal-version" id="signal-version"></small></span>
   </button>
@@ -105,7 +106,7 @@
   <div class="roll-card" id="roll-card" role="status" hidden></div>
 
   <div class="alert" id="alert" role="alert" hidden>
-    <div class="alert-title" id="alert-title">Pixel strip not readable</div>
+    <div class="alert-title" id="alert-title">Waiting for World of Warcraft</div>
     <div class="alert-text" id="alert-text"></div>
     <div class="alert-hint" id="alert-hint"></div>
   </div>

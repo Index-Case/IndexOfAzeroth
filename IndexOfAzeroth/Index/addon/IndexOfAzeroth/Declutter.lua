@@ -15,9 +15,11 @@ local function Colour(info, id)
   for colour, kind in pairs(KINDS) do
     if c == colours[kind] then return colour, c end
   end
+  return nil, c
 end
 
 function D.Shade(colour)
+  if not KINDS[colour] then return ns.UI.C.ivory end
   local c = type(QuestDifficultyColors) == "table" and QuestDifficultyColors[KINDS[colour]]
   if type(c) == "table" and c.r then return { c.r, c.g, c.b } end
   return colour == "gray" and ns.UI.C.muted or ns.UI.C.green
@@ -32,14 +34,18 @@ function D.Zones()
     elseif type(info) == "table" and zone and not Plain(info.isHidden) and Plain(info.questID) then
       local id, level = info.questID, Plain(info.level)
       local colour, c = Colour(info, id)
-      if colour and Plain(Call(C_QuestLog.CanAbandonQuest, id)) ~= false then
+      if Plain(Call(C_QuestLog.CanAbandonQuest, id)) == true then
         local z = byName[zone]
         if not z then
-          z = { name = zone, gray = {}, green = {} }
+          z = { name = zone, gray = {}, green = {}, openers = {}, all = {} }
           byName[zone] = z
           out[#out + 1] = z
         end
-        table.insert(z[colour], { id = id, title = Plain(info.title) or "", level = level, colour = { c.r, c.g, c.b } })
+        local q = { id = id, title = Plain(info.title) or "", level = level or 0,
+          colour = c and { c.r, c.g, c.b } or ns.UI.C.ivory }
+        table.insert(z.all, q)
+        if colour then table.insert(z[colour], q) end
+        if ns.QuestOpeners and ns.QuestOpeners[id] then table.insert(z.openers, q) end
       end
     end
   end
@@ -56,6 +62,35 @@ function D.Untick() ticks = {} end
 local changed = {}
 function D.OnChange(fn) changed[#changed + 1] = fn end
 
+local function Losses(id)
+  local log = C_QuestLog
+  if not log.GetAbandonQuestItems or not log.GetAbandonQuest or Plain(Call(log.GetSelectedQuest)) ~= id then return end
+  if Call(StaticPopup_Visible, "ABANDON_QUEST") or Call(StaticPopup_Visible, "ABANDON_QUEST_WITH_ITEMS") then return end
+  local previous = Plain(Call(log.GetAbandonQuest))
+  Call(log.SetAbandonQuest)
+  if Plain(Call(log.GetAbandonQuest)) ~= id then return end
+  local ok, ids = pcall(log.GetAbandonQuestItems)
+  if previous and previous > 0 and previous ~= id then
+    Call(log.SetSelectedQuest, previous)
+    if Plain(Call(log.GetSelectedQuest)) == previous then Call(log.SetAbandonQuest) end
+    Call(log.SetSelectedQuest, id)
+  end
+  if not ok or not Plain(ids) or type(ids) ~= "table" then return end
+  local items, seen = {}, {}
+  for _, item in ipairs(ids) do
+    if not Plain(item) then return end
+    if not seen[item] then
+      seen[item] = true
+      local count = Plain(Call(C_Item and C_Item.GetItemCount or GetItemCount, item, false, false))
+      if count ~= 0 then
+        local icon = Plain(Call(C_Item and C_Item.GetItemIconByID or GetItemIcon, item))
+        table.insert(items, { item = item, icon = icon, count = count or 1 })
+      end
+    end
+  end
+  return items
+end
+
 local function Rewards(id)
   local was = Plain(Call(C_QuestLog.GetSelectedQuest))
   Call(C_QuestLog.SetSelectedQuest, id)
@@ -71,6 +106,7 @@ local function Rewards(id)
   end
   Add("reward", Plain(Call(GetNumQuestLogRewards, id)) or 0, GetQuestLogRewardInfo)
   Add("choice", Plain(Call(GetNumQuestLogChoices, id)) or 0, GetQuestLogChoiceInfo)
+  r.losses = Losses(id)
   if was ~= id then Call(C_QuestLog.SetSelectedQuest, was or 0) end
   return r
 end
@@ -79,7 +115,10 @@ local function Abandon(id)
   local was = Plain(Call(C_QuestLog.GetSelectedQuest))
   Call(C_QuestLog.SetSelectedQuest, id)
   Call(C_QuestLog.SetAbandonQuest)
-  Call(C_QuestLog.AbandonQuest)
+  if Plain(Call(C_QuestLog.GetSelectedQuest)) == id and Plain(Call(C_QuestLog.CanAbandonQuest, id)) == true
+      and (not C_QuestLog.GetAbandonQuest or Plain(Call(C_QuestLog.GetAbandonQuest)) == id) then
+    Call(C_QuestLog.AbandonQuest)
+  end
   if was and was ~= id then Call(C_QuestLog.SetSelectedQuest, was) end
 end
 
@@ -88,7 +127,7 @@ ns.On({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }, function(_, addon, f
   if addon == ADDON and tostring(fn):find("AbandonQuest", 1, true) then oneAClick, turnedAway = true, true end
 end)
 
-local W, H, HEAD_H, ROW_H, ICON = 480, 460, 34, 42, 18
+local W, H, HEAD_H, ROW_H, ICON = 480, 500, 34, 66, 18
 local SENT_WAIT = 1
 local win, review = nil, nil
 
@@ -165,7 +204,11 @@ local function Row(i)
   r.box = ui.TickBox(r)
   r.box:SetPoint("TOPLEFT", 2, -3)
   r.box:SetScript("OnClick", function()
-    if r.quest then r.quest.ticked = not r.quest.ticked; Draw() end
+    if r.quest then
+      r.quest.ticked = not r.quest.ticked
+      review.sure, review.agreed = false, false
+      Draw()
+    end
   end)
   r.box:SetScript("OnEnter", function(self) self:Lit(true) end)
   r.box:SetScript("OnLeave", function(self) self:Lit(false) end)
@@ -175,9 +218,25 @@ local function Row(i)
   r.name:SetWordWrap(false)
   r.money = ui.Text(r, "GameFontHighlightSmall", ui.C.ivory)
   r.money:SetPoint("TOPLEFT", 24, -20)
-  r.icons = {}
+  r.loss = ui.Text(r, "GameFontHighlightSmall", ui.C.red)
+  r.loss:SetPoint("TOPLEFT", 24, -43)
+  r.icons, r.removed = {}, {}
   win.rows[i] = r
   return r
+end
+
+local function DrawItems(r, icons, items, x, y)
+  for k, it in ipairs(items) do
+    local b = icons[k] or ItemIcon(r)
+    icons[k] = b
+    b.link, b.item = it.link, it.item
+    b.icon:SetTexture(it.icon or 134400)
+    b.count:SetText(it.count > 1 and it.count or "")
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", x + (k - 1) * (ICON + 4), y)
+    b:Show()
+  end
+  for k = #items + 1, #icons do icons[k]:Hide() end
 end
 
 Draw = function()
@@ -196,17 +255,11 @@ Draw = function()
       r.money:SetText(rw.money > 0 and ns.Coins(rw.money) or (#rw.items == 0 and ui.Colored(ui.C.muted, Word("game.declutter.no-reward")) or ""))
       r.money:Show()
       local x = rw.money > 0 and (r.money:GetStringWidth() or 0) + 32 or 24
-      for k, it in ipairs(rw.items) do
-        local b = r.icons[k] or ItemIcon(r)
-        r.icons[k] = b
-        b.link, b.item = it.link, it.item
-        b.icon:SetTexture(it.icon or 134400)
-        b.count:SetText(it.count > 1 and it.count or "")
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", x + (k - 1) * (ICON + 4), -19)
-        b:Show()
-      end
-      for k = #rw.items + 1, #r.icons do r.icons[k]:Hide() end
+      DrawItems(r, r.icons, rw.items, x, -19)
+      local items = rw.losses
+      r.loss:SetText(Word(not items and "game.declutter.unknown" or #items > 0 and "game.declutter.removed" or "game.declutter.none"))
+      r.loss:SetTextColor(unpack(items and #items == 0 and ui.C.muted or ui.C.red))
+      DrawItems(r, r.removed, items or {}, 32 + (r.loss:GetStringWidth() or 0), -41)
       r:Show()
     end
   end
@@ -239,6 +292,23 @@ end
 
 function D.Click()
   if not (win and review) or win.key.off then return end
+  local changedItems = false
+  for _, q in ipairs(review.quests) do
+    if q.ticked and not q.gone and not q.sent then
+      local old = q.rewards.losses
+      q.rewards = Rewards(q.id)
+      local new = q.rewards.losses
+      if (not old) ~= (not new) or (old and new and #old ~= #new) then changedItems = true end
+      for i, it in ipairs(new or {}) do
+        local before = old and old[i]
+        if not before or before.item ~= it.item or before.count ~= it.count then changedItems = true end
+      end
+    end
+  end
+  if changedItems then
+    review.sure, review.agreed = false, false
+    return Draw()
+  end
   review.sure, review.clicked = true, true
   for _, q in ipairs(review.quests) do
     if q.ticked and not q.gone and not q.sent then
@@ -257,11 +327,15 @@ function D.Review(zone, colours)
   local quests = {}
   for _, z in ipairs(D.Zones()) do
     if z.name == zone then
-      for _, colour in ipairs({ "gray", "green" }) do
+      local seen = {}
+      for _, colour in ipairs({ "gray", "green", "openers", "all" }) do
         if colours[colour] then
           for _, q in ipairs(z[colour]) do
-            q.ticked, q.rewards = true, Rewards(q.id)
-            quests[#quests + 1] = q
+            if not seen[q.id] then
+              seen[q.id] = true
+              q.ticked, q.rewards = true, Rewards(q.id)
+              quests[#quests + 1] = q
+            end
           end
         end
       end

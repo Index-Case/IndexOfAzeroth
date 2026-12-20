@@ -3,7 +3,7 @@
 
 title = Stat weights
 order = The order
-order.p1 = The boxes show the spec's stats in one row, the most valuable stat on the left. My next upgrades in Items and gear and Next upgrades in the Dungeons window both judge items by this order.
+order.p1 = The most valuable stat comes first. Choose Vertical to read each effect or Horizontal to see the order in a row. At level 60 the dropdown also lists alternate estimates by source. My next upgrades in Items and gear and Next upgrades in the Dungeons window both judge items by this order.
 drag = Moving a stat
 drag.p1 = Drag a stat's box and drop it ahead of or behind another box. A box with keyboard focus moves one place with the left and right arrow keys, and to the first or last place with Home and End.
 drag.p2 = Each place in the row keeps its worth. The first place is worth what the top stat was worth, the second place what the second stat was worth, and so on. A stat moved to a place takes that place's worth, and both upgrade lists change at once.

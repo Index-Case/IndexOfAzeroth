@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 
+import native
 import director_rules
 import plansteps
 
@@ -41,6 +42,11 @@ def off_leg(p, a, b):
 def runs_at(spots, steps=STRETCH):
     at = [k for k, p in enumerate(spots) if p]
     walks = [yards(spots[a], spots[b]) for a, b in zip(at, at[1:])]
+    if len(spots) >= 12 and native.available("hub_spacing"):
+        limits = tuple(director_rules.RUN[k].value for k in ("typical", "least", "most", "hop"))
+        spacing = native.call("hub_spacing", at, walks, len(spots), steps, limits)
+        if spacing is not None:
+            return spacing
     out, j, stretch = [director_rules.RUN["typical"].value] * len(spots), 0, {}
     for k in range(len(spots)):
         while j < len(at) and at[j] < k:

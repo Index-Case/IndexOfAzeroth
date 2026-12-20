@@ -15,7 +15,7 @@ const CTI_SHOWN = 0.95;
 const CTI_CHEAP = 0.15, CTI_REACH = 3;
 const CTI_AGAIN_MS = 3000;
 const CTI_PERCENTILES = [10, 25, 50, 75, 90];
-const cti = { item: ckStored("item"), data: null, asked: null, failed: false, find: "", found: null, timer: 0, again: 0 };
+const cti = { item: ckStored("item"), data: null, asked: null, failed: false, find: "", found: null, timer: 0, again: 0, preset: null };
 
 const ctiGold = (copper) => ckGold(Math.round(copper));
 const ctiText = (copper) => moneyText(Math.round(copper));
@@ -28,16 +28,30 @@ function ctiSince() {
 
 function ctiLoad(force = false) {
   if (!cti.item || !cth.data) return;
-  const asked = `house=${encodeURIComponent(cth.data.house || "")}&item=${encodeURIComponent(cti.item)}&since=${ctiSince()}`;
-  if (!cthAsks(cti, asked, force)) return;
-  getJson(`/api/counting/item?${asked}`, { key: "/api/counting/item", force: true })?.then((d) => {
-    if (asked !== cti.asked) return;
+  const asked = `house=${encodeURIComponent(cth.data.house || "")}&item=${encodeURIComponent(cti.item)}`, kept = `since=${ctiSince()}`;
+  if (cthZoom.pending() && cti.asked === asked && cti.data && !force) return;
+  if (!cthAsks(cti, asked, force, kept)) return;
+  const stamp = cti.stamp, preset = !cth.picked;
+  if (force || cti.preset?.asked !== asked || cti.preset?.stamp !== stamp) cti.preset = null;
+  clearTimeout(cti.again);
+  if (cti.preset?.kept === kept) {
+    cti.data = cti.preset.data;
+    cti.failed = false;
+    return;
+  }
+  getJson(`/api/counting/item?${asked}&${kept}`, { key: "/api/counting/item", force: true })?.then((d) => {
+    if (!cthAnswered(cti, asked, kept) || cti.stamp !== stamp) return;
     cti.data = d;
+    if (preset && !d.summarising) cti.preset = { asked, kept, stamp, data: d };
     cti.failed = false;
     clearTimeout(cti.again);
     if (d.summarising && cth.open) cti.again = setTimeout(() => ctiLoad(true), CTI_AGAIN_MS);
     renderCounting();
-  }, () => { cti.failed = true; renderCounting(); });
+  }, () => {
+    if (!cthAnswered(cti, asked, kept) || cti.stamp !== stamp) return;
+    cti.failed = true;
+    renderCounting();
+  });
 }
 
 function ctiOpen(item) {
@@ -116,9 +130,10 @@ const ctiFade = (d) => (d.scans.length ? ckFade(d.now - d.scans[d.scans.length -
 
 function ctiBand(d) {
   const times = d.scans.map((s) => s.t), most = ckGapMost(times);
+  let next = 0;
   return d.band.map(([t, , lo, hi]) => {
-    const next = times.findIndex((s) => s > t);
-    const broken = next > 0 && times[next] - times[next - 1] > most && t > times[next - 1];
+    while (next < times.length && times[next] <= t) next++;
+    const broken = next > 0 && next < times.length && times[next] - times[next - 1] > most && t > times[next - 1];
     return { x: t, lo: broken ? null : lo, hi };
   });
 }
@@ -140,7 +155,7 @@ function ctiDotCard(s, now) {
 function ctiHistorySvg(d, view, w) {
   const shown = ctiShown(d, view), now = d.now;
   const values = [...shown.flatMap((s) => [s.low, s.level, s.price, s.lo, s.hi]), ...(d.support ? [d.support.p10, d.support.p90] : [])].filter((v) => v != null);
-  if (!shown.length || !values.length) return `<p class="muted">${esc(ctiW("history.empty"))}</p>`;
+  if (!shown.length || !values.length) return cthEmptyPlot("cti-history", view, w, CTI_PLOT, ctiW("history.empty"));
   const y = { ...ctiAxis(values), label: ctiText }, fade = ctiFade(d);
   const marks = [...d.changes.map((t) => ({ x: t, label: ctiW("history.mark.change"), title: ctiW("history.mark.change.tip", { when: pvWhen(t) }) })),
     ...d.resets.map((t) => ({ x: t, label: ctiW("history.mark.reset"), title: ctiW("history.mark.reset.tip", { when: pvWhen(t) }) })),
@@ -173,7 +188,7 @@ function ctiDays(d, view) {
 
 function ctiRangeSvg(d, view, w) {
   const days = ctiDays(d, view);
-  if (!days.length) return `<p class="muted">${esc(ctiW("range.none"))}</p>`;
+  if (!days.length) return cthEmptyPlot("cti-range", view, w, CTI_PLOT, ctiW("range.none"));
   const y = { ...ctiAxis(days.flatMap((x) => [x.low, x.high])), label: ctiText };
   const pad = CK_DAY * 0.25;
   return ckPlotSvg({ id: "cti-range", width: w, high: CTI_PLOT, x: { ...view, ticks: timeScale(view.from, view.to, w).ticks }, y,
@@ -327,6 +342,7 @@ const ctiVolatility = (d, view) => d.volatility.filter(([t]) => t >= view.from &
 
 function ctiVolatilitySvg(d, view, w) {
   const pts = ctiVolatility(d, view);
+  if (!pts.length) return cthEmptyPlot("cti-volatility", view, w, CTI_PLOT * 0.7, ctiW("volatility.few"));
   const values = pts.map(([, sd]) => (Math.exp(sd) - 1) * 100);
   return ckPlotSvg({ id: "cti-volatility", width: w, high: CTI_PLOT * 0.7, x: { ...view, ticks: timeScale(view.from, view.to, w).ticks },
     y: { ...ckAxis(0, Math.max(...values)), label: (v) => `${num(v)}%` },
@@ -343,7 +359,7 @@ function ctiTile(id, title, age, body) {
 }
 const CTI_ICONS = { history: "inv_misc_note_01", depth: "inv_misc_bag_08", sales: "inv_misc_coin_02", unusual: "inv_misc_questionmark",
   volatility: "spell_holy_sealofwisdom" };
-const ctiPlot = (what, time) => `<div class="tc-box"><div class="cti-plot${time ? " ck-drag" : ""}" data-cti-plot="${what}">${time ? '<div class="ck-pick" hidden></div>' : ""}</div></div>`;
+const ctiPlot = (what, time) => `<div class="tc-box"><div class="cti-plot${time ? " ck-drag" : ""}" data-cti-plot="${what}"></div></div>`;
 
 function ctiBodyHtml(d) {
   const view = cthView(), now = d.now;
@@ -372,7 +388,7 @@ function ctiBodyHtml(d) {
   });
   const vol = ctiVolatility(d, view);
   const volatility = ctiTile("volatility", ctiW("volatility"), age, (v) => {
-    if (!vol.length) return `<p class="muted">${esc(ctiW("volatility.few"))}</p>`;
+    if (!vol.length && (v === "table" || !cth.picked)) return `<p class="muted">${esc(ctiW("volatility.few"))}</p>`;
     if (v === "table") return ckTable({ id: "cti-volatility", rows: vol.map(([t, sd]) => ({ t, sd })), sort: { key: "when", down: true }, columns: [
       { key: "when", label: ctsW("when"), value: (r) => r.t, cell: (r) => `${esc(pvWhen(r.t))}${ckAgeTag(r.t, now)}` },
       { key: "sd", label: ctiW("volatility.table.move"), num: true, value: (r) => r.sd, cell: (r) => esc(ctiMove(r.sd)) }] });
@@ -390,25 +406,22 @@ function ctiPanelHtml() {
   let body;
   if (!cti.item) body = `<p class="cth-empty">${esc(ctiW("pick"))}</p><p class="muted cth-flavour">${esc(ctiW("pick.flavour"))}</p>`;
   else if (!cti.data) body = `<p class="muted">${esc(cti.failed ? cthW("failed") : cthW("loading"))}</p>`;
-  else body = ctiBodyHtml(cti.data);
+  else body = (cti.failed ? `<p class="muted">${esc(cthW("failed"))}</p>` : "") + ctiBodyHtml(cti.data);
   return `<section class="ck-panel cti">${find}${body}</section>`;
 }
 
-function ctiDraw() {
+function ctiDraw(timeOnly = false) {
   const d = cti.data;
   if (!d) return;
   const view = cthView();
   for (const host of $("counting").querySelectorAll(".cti-plot")) {
+    if (timeOnly && !host.classList.contains("ck-drag")) continue;
     const w = Math.max(200, Math.floor(host.clientWidth)), what = host.dataset.ctiPlot;
     const draw = { "history-chart": () => ctiHistorySvg(d, view, w), "history-diagram": () => ctiRangeSvg(d, view, w),
       "depth-diagram": () => ctiLadderSvg(d, w), "depth-chart": () => ctiCostSvg(d, w), "unusual-chart": () => ctiHistogramSvg(d, view, w),
       "volatility-chart": () => ctiVolatilitySvg(d, view, w) }[what] || (what.startsWith("sales-") && (() => csaDraw(d, what, view, w)));
     if (!draw) continue;
-    if (host.classList.contains("ck-drag")) {
-      host.dataset.from = view.from;
-      host.dataset.to = view.to;
-    }
-    setHtml(host, `${draw()}${host.classList.contains("ck-drag") ? '<div class="ck-pick" hidden></div>' : ""}`);
+    setHtml(host, draw() + (host.classList.contains("ck-drag") ? CK_PICK_BOX : ""));
   }
 }
 

@@ -537,6 +537,8 @@ class DayRecord:
             if self.open_map(pos[0]):
                 ev["ig"], ev["w"] = info["guid"], pos
                 where[info["guid"]] = pos
+            if (info["guid"] or "").startswith("Creature-") and info.get("unit", {}).get("lv"):
+                ev["ig"], ev["nl"] = info["guid"], info["unit"]["lv"]
             if fought and info.get("unit"):
                 ev["ig"], ev["iu"] = info["guid"], info["unit"]
                 if info.get("owner"):

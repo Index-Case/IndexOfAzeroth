@@ -37,8 +37,14 @@ function cthFeesLines(f) {
 }
 
 
-function cthView(d = cth.data) {
-  if (cth.picked) return cth.picked;
+const cthView = (d = cth.data) => cth.picked || cthPreset(d);
+function cthEmptyPlot(id, view, width, plot, message) {
+  const axis = cth.picked ? timeChartSvg({ id, view, width, plot, line: [], dots: [], values: { ticks: [], top: 1 },
+    scale: timeScale(view.from, view.to, width) }) : "";
+  return `${axis}<p class="muted">${esc(message)}</p>`;
+}
+
+function cthPreset(d = cth.data) {
   const scans = d?.scans || [];
   return ckRangeView(cth.range, scans.length ? { from: scans[0].t, to: scans[scans.length - 1].t } : null, d?.now ?? cthNow());
 }
@@ -111,10 +117,13 @@ function cthSnapshotHtml(d) {
 function cthHeaderHtml(d, all, shown) {
   const now = d.now;
   const list = ctpListKeyHtml();
+  const scan = market.brief;
+  const paused = scan?.running && scan.waiting && scan.house === d.house
+    ? '<p class="cth-line">Scan paused. You can use earlier scans. Switch back to WoW to receive more listings.</p>' : "";
   const working = cthWorking(d) ? `<p class="cth-line muted">${esc(cthW("working"))}</p>` : "";
   return `<div class="cth-head"><div class="cth-row">${cthHouseHtml(d)}<span class="cth-field"><span class="cth-label">${esc(cthW("range"))}</span>${
-    ckRangeHtml(cth.range, !!cth.picked)}${cthSnapshotHtml(d)}</span></div>
-    <div class="cth-row">${cthShowHtml(d)}${list}${cthRecalcHtml(d)}</div>${cthScansLine(all, shown, now)}${working}</div>`;
+    ckRangeHtml(cth.range, !!cth.picked, "cth")}${cthSnapshotHtml(d)}</span></div>
+    <div class="cth-row">${cthShowHtml(d)}${list}${cthRecalcHtml(d)}</div>${cthScansLine(all, shown, now)}${paused}${working}</div>`;
 }
 
 function cthAsks(state, asked, force = false, kept = "") {
@@ -234,10 +243,8 @@ function cthDraw() {
   const host = $("cth-plot");
   if (!host || !cth.data) return;
   const view = cthView(), { all, shown } = cthScans(cth.data, view), w = Math.max(200, Math.floor(host.clientWidth));
-  host.dataset.from = view.from;
-  host.dataset.to = view.to;
   const svg = host.dataset.view === "chart" ? cthChartSvg(all, shown, view, w, cth.data.now) : cthTimelineSvg(all, shown, view, w, cth.data.now);
-  setHtml(host, `${svg}<div class="ck-pick" hidden></div>`);
+  setHtml(host, svg + CK_PICK_BOX);
 }
 
 
@@ -262,15 +269,8 @@ function renderCounting() {
     <span class="j-bar-title">${esc(cthW("title"))}</span><span class="j-bar-end">${helpButton("counting")}<button class="key small square x-mark" data-close="1"
     title="${esc(cthW("close.tip"))}">&times;</button></span></div><div class="j-body cth-body">${body}</div>`);
   const scroller = $("counting").querySelector(".cth-scroll");
+  cthDrawPlots();
   if (scroller) scroller.scrollTop = cth.scroll;
-  cthDraw();
-  if (cth.tab === "item") ctiDraw();
-  if (cth.tab === "market") ctmDraw();
-  if (cth.tab === "profs") ccrDraw();
-  if (cth.tab === "auctions" || cth.tab === "goods") cgDraw();
-  if (cth.tab === "odds") ctoDraw();
-  if (cth.tab === "record") crtDraw();
-  if (cth.tab === "buy" || cth.tab === "sell") ctpDraw();
   if (scroller) ckRowsPlay(scroller, rows);
 }
 
@@ -284,17 +284,28 @@ function takeCounting(d) {
 }
 
 function loadCounting() {
-  const url = `/api/counting${cth.house ? `?house=${encodeURIComponent(cth.house)}` : ""}`;
-  getJson(url, { key: "/api/counting", force: true })?.then(takeCounting, () => { cth.failed = true; renderCounting(); });
+  const house = cth.house, url = `/api/counting${house ? `?house=${encodeURIComponent(house)}` : ""}`;
+  getJson(url, { key: "/api/counting", force: true })?.then((d) => {
+    if (cth.house === house) takeCounting(d);
+  }, () => {
+    if (cth.house !== house) return;
+    cth.failed = true;
+    renderCounting();
+  });
 }
 
 function recalculate() {
   if (!cth.data || cthWorking(cth.data)) return;
+  const house = cth.house;
   cth.recalc = true;
   ctpRecalc();
   renderCounting();
   postJson("/api/counting/recalculate", { house: cth.data.house || null }, { key: "/api/counting" })
-    ?.then(takeCounting, () => { cth.recalc = false; renderCounting(); });
+    ?.then((d) => { if (cth.house === house) takeCounting(d); }, () => {
+      if (cth.house !== house) return;
+      cth.recalc = false;
+      renderCounting();
+    });
 }
 
 function openCounting() {
@@ -308,6 +319,7 @@ function openCounting() {
 }
 
 function closeCounting() {
+  cthZoom.clear();
   cth.open = false;
   clearInterval(cth.timer);
   clearTimeout(cth.again);
@@ -323,6 +335,7 @@ $("counting").addEventListener("click", (e) => {
   }
   const range = ckRangeClick(e);
   if (range) {
+    cthZoom.clear();
     cth.range = range;
     cth.picked = null;
     return renderCounting();
@@ -354,6 +367,7 @@ $("counting").addEventListener("change", (e) => {
     return renderCounting();
   }
   if (e.target.id !== "cth-house") return;
+  cthZoom.clear();
   cth.house = e.target.value;
   cth.data = null;
   renderCounting();
@@ -364,18 +378,23 @@ $("counting").addEventListener("input", (e) => {
   const out = slider?.closest(".ctp-risk")?.querySelector("output");
   if (out) out.textContent = `${cthRisk(slider.value)}\u00d7`;
 });
-ckDragRange($("counting"), (v) => { cth.picked = v; renderCounting(); });
-addEventListener("resize", () => {
+const cthWatchWidth = ckWatchWidth(() => cthDrawPlots());
+const cthZoom = ckDragRange($("counting"), (plot) => plot.dataset.cyaId ? cyaRange(plot.dataset.cyaId) : {
+  view: cthView(), whole: cthPreset(), set: (v) => { cth.picked = v; }, preview: () => cthDrawPlots(true), draw: renderCounting,
+});
+function cthDrawPlots(timeOnly = false) {
   if (!cth.open) return;
+  cthWatchWidth($("counting").querySelector(".cth-scroll"));
   cthDraw();
-  if (cth.tab === "item") ctiDraw();
+  if (cth.tab === "item") ctiDraw(timeOnly);
   if (cth.tab === "market") ctmDraw();
   if (cth.tab === "profs") ccrDraw();
   if (cth.tab === "auctions" || cth.tab === "goods") cgDraw();
   if (cth.tab === "odds") ctoDraw();
   if (cth.tab === "record") crtDraw();
   if (cth.tab === "buy" || cth.tab === "sell") ctpDraw();
-});
+}
+addEventListener("resize", () => cthDrawPlots());
 on("counting", openCounting);
 on("auction", () => { if (cth.open) loadCounting(); });
 on("snapshot", (snap) => {

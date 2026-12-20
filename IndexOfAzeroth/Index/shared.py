@@ -128,7 +128,7 @@ TALK_CODES = ("P", "T", "S")
 WAYS_AHEAD = 400
 PART_HEAD = 262144
 PRICES_PART = 30000
-TAIL_PARTS = ("prices",)
+TAIL_PARTS = ("prices", "killers")
 PLAN_LINE = re.compile(r"^  version = \d+,$", re.M)
 SAVED_DIR = "plans"
 JOINT_DIR = "joint"
@@ -203,6 +203,10 @@ def watch_line(watch):
 
 def stars_line(stars):
     return f"  stars = {lua_value(stars)}," if stars else ""
+
+
+def killers_line(killers):
+    return f"  killers = {lua_value(killers)}," if killers else ""
 
 
 def legacy_line(ids):
@@ -313,7 +317,7 @@ def epic_lines(name, epic, indent="  "):
 
 def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None, rewards=None, nxt=None, towns=None,
            places=None, roles=None, profs=None, nodes=None, rock=None, prices=None, group=None, offer=None,
-           group_offer=None, addon=None, group_join=None, group_plan=None, notices=None):
+           group_offer=None, addon=None, group_join=None, group_plan=None, notices=None, killers=None):
     if not has_rewards(rewards):
         rewards = None
     if not has_next(nxt):
@@ -324,7 +328,7 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
         prices = None
     if not data and not quiet and not watch and not stars and not legacy and not services and not rewards and not nxt \
             and not towns and not places and not roles and not profs and not nodes and not rock and not prices \
-            and not group and not addon and not notices:
+            and not group and not addon and not notices and not killers:
         return HEADER + "IndexOfAzerothShared = nil\n"
     lines = [HEADER.rstrip("\n"), "IndexOfAzerothShared = {"]
     if data:
@@ -369,6 +373,8 @@ def render(data, quiet=None, watch=None, stars=None, legacy=None, services=None,
         for side in profs:
             lines += epic_lines("", side, "    ")
         lines.append("  },")
+    if killers:
+        lines.append(killers_line(killers))
     if prices:
         lines.append(prices_line(prices))
     lines.append("}")
@@ -1034,6 +1040,7 @@ class Shared:
         self.quiet = {}
         self.watch = {}
         self.stars = {}
+        self.killers = {}
         self.legacy = []
         self.nodes = {}
         self.services = []
@@ -1253,6 +1260,9 @@ class Shared:
     def set_stars(self, stars):
         return self.set_part("stars", stars or {}, stars_line)
 
+    def set_killers(self, killers):
+        return self.set_part("killers", killers, killers_line)
+
     def set_legacy(self, ids):
         return self.set_part("legacy", list(ids or ()), legacy_line)
 
@@ -1359,7 +1369,7 @@ class Shared:
         return render(data, self.quiet, self.watch, self.stars, self.legacy, self.services, self.rewards, self.next,
                       self.towns, self.places, self.roles, self.profs if profs is None else profs, self.nodes, self.rock,
                       self.prices, self.group, self.offer, self.group_offer, self.addon, self.group_join, self.group_plan,
-                      self.notices)
+                      self.notices, self.killers)
 
     def plan_report(self, key, stage=None, finds=(), picked=None, placed=(), ordered=None, crumbs=None, at=None,
                     rounds=None, tried=None, walked=None, won=None, preview=None):

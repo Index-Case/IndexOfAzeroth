@@ -26,7 +26,7 @@ function timeChartSvg(c) {
   const markLines = marksGiven.map((m) => `<line class="tc-mark-line tc-ring-${m.ring}" x1="${x(m.t)}" x2="${x(m.t)}" y1="${TC_TOP}" y2="${foot}"/>`).join("");
   const line = chartPath(c.line, view, w, top, h), ghost = c.ghost ? chartPath(c.ghost.line, view, w, c.ghost.top, h) : "";
   const rule = c.rule == null ? "" : `<line class="tc-rule" x1="0" x2="${w}" y1="${y(c.rule)}" y2="${y(c.rule)}"/>`;
-  const dots = c.dots.map((d) => `<circle class="tc-dot${d.v == null ? " hollow" : ""}" cx="${x(d.t)}" cy="${d.v == null ? foot - TC_DOT - 1 : y(d.v)}" r="${TC_DOT}" title="${esc(d.title)}"${tcAttrs(d.data)}/>`).join("");
+  const dots = c.dots.map((d) => `<circle class="tc-dot${d.v == null ? " hollow" : ""}" cx="${x(d.t)}" cy="${d.v == null ? foot - TC_DOT - 1 : y(d.v)}" r="${TC_DOT}" aria-label="${esc(d.title)}" title="${esc(d.title)}"${tcAttrs(d.data)}/>`).join("");
   const marks = marksGiven.map((m) => `<g class="tc-mark tc-ring-${m.ring}" title="${esc(m.title)}" transform="translate(${x(m.t)},${foot + 2})">
     <rect x="${-TC_ICON / 2 - 1}" y="-1" width="${TC_ICON + 2}" height="${TC_ICON + 2}"/><image href="/icon/${esc(m.icon)}.jpg" x="${-TC_ICON / 2}" y="0" width="${TC_ICON}" height="${TC_ICON}"/></g>`).join("");
   const scaleTop = foot + (c.marks ? TC_ICON + 4 : 2);

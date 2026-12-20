@@ -32,7 +32,9 @@ def open_now(point, taken, nodes):
     talent = nodes[node][1]
     return (taken.get(node, 0) == rank - 1 and rank <= talent["ranks"]
             and sum(taken.get(n, 0) for n in talent["counts"]) >= talent["spent"]
-            and all(taken.get(n, 0) >= nodes[n][1]["ranks"] for n in talent["needs"] if n in nodes))
+            and all(taken.get(n, 0) >= nodes[n][1]["ranks"] for n in talent["needs"] if n in nodes)
+            and (not talent.get("anyOf") or any(taken.get(n, 0) >= nodes[n][1]["ranks"]
+                                                for n in talent["anyOf"] if n in nodes)))
 
 
 def plan(order, ranks, nodes):
@@ -123,27 +125,43 @@ def step_levels(count, level, unspent, point_levels=None):
     return [level if i < unspent else after + i - unspent + 1 for i in range(count)]
 
 
-def talent_plan(c, cls, class_builds, nums, saved, level, pick=None, point_levels=None):
+def active_phase(build, level, leveling):
+    phases = build.get("leveling", []) if leveling and (level or 1) < 60 else []
+    phase = next((p for p in reversed(phases) if p["level"] <= (level or 1)), phases[0] if phases else build)
+    return phase, phases
+
+
+def talent_plan(c, cls, class_builds, nums, saved, level, pick=None, point_levels=None, leveling=False):
     trees = (c or {}).get("trees") or []
     points = [int(nums.get(f"tree{t}Points") or 0) for t in range(1, len(trees) + 1)] if nums else []
     b = your_build(class_builds, points, cls, pick)
     if not trees or not b:
         return None
     nodes = node_trees(trees)
-    ranks, assumed = live_ranks(saved, points, b["order"], nodes) if saved is not None else ({}, 0)
-    left = plan(b["order"], ranks, nodes)
+    phase, phases = active_phase(b, level, leveling)
+    order = phase["order"]
+    until = min([s["level"] for s in phases if s["level"] > phase.get("level", 0)] + [60]) if phases else None
+    ranks, assumed = live_ranks(saved, points, order, nodes) if saved is not None else ({}, 0)
+    reported = [nums.get(f"tree{t}Points") for t in range(1, len(trees) + 1)] if nums else []
+    confirmed = saved is not None and tree_counts(saved, nodes, len(trees)) == reported
+    left = plan(order, ranks, nodes)
     taken, steps = dict(ranks), []
     for n, at in zip(left, step_levels(len(left), level or 1, nums.get("talentPoints") if nums else 0, point_levels)):
+        if until and at >= until:
+            break
         taken[n] = taken.get(n, 0) + 1
         t = nodes[n][1]
         steps.append({"level": at, "node": n, "id": t.get("id"), "name": t.get("name"), "icon": t.get("icon"),
                       "rank": taken[n], "ranks": t["ranks"], "tree": nodes[n][0]})
     levels = {}
-    for n in dict.fromkeys(n for n in b["order"] if n in nodes):
-        had = min(ranks.get(n, 0), b["order"].count(n))
+    for n in dict.fromkeys(n for n in order if n in nodes):
+        had = min(ranks.get(n, 0), order.count(n))
         levels[str(n)] = [None] * had + [s["level"] for s in steps if s["node"] == n]
     fields = ("key", "name", "note", "roles", "tree")
     return {"build": {k: b.get(k) for k in fields}, "known": saved is not None,
+            "level": level, "order": b["order"], "leveling": b.get("leveling", []), "useLeveling": leveling,
+            "confirmed": confirmed, "unspent": (nums or {}).get("talentPoints") or 0,
+            "phase": phase.get("name"), "pointLevels": point_levels or list(range(FIRST_POINT, 61)),
             "assumed": assumed, "next": steps[0] if steps else None, "steps": steps,
             "ranks": {str(n): r for n, r in ranks.items()}, "levels": levels, "picked": bool(pick) and b.get("key") == pick,
             "builds": [{k: x.get(k) for k in fields} for x in class_builds or ()]}

@@ -25,10 +25,43 @@ local function Title(unit)
   return title ~= "" and title or nil
 end
 
-local function Read(unit)
+local function EnemyGUID(unit)
   if not Plain(Call(UnitIsPlayer, unit)) then return end
   if not (Plain(Call(UnitIsEnemy, "player", unit)) or Plain(Call(UnitCanAttack, "player", unit))) then return end
-  local guid = PlainText(Call(UnitGUID, unit))
+  return PlainText(Call(UnitGUID, unit))
+end
+
+local function KillerTip(tooltip, data)
+  local history = type(IndexOfAzerothShared) == "table" and IndexOfAzerothShared.killers
+  local killers = history and history[PlainText(Call(UnitGUID, "player"))]
+  if not killers then return end
+  local guid = EnemyGUID("mouseover")
+  if not guid or not killers[guid] then return end
+  local shown = data and PlainText(data.guid)
+  if not shown then
+    local _, unit = Call(tooltip.GetUnit, tooltip)
+    unit = PlainText(unit)
+    shown = unit and PlainText(Call(UnitGUID, unit))
+  end
+  if shown ~= guid then return end
+  tooltip:AddLine(ns.Word("game.chat.enemies.killed"), 1, 0.15, 0.15)
+  return true
+end
+
+ns.On("PLAYER_LOGIN", function()
+  local processor = TooltipDataProcessor
+  local kind = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit
+  if processor and processor.AddTooltipPostCall and kind then
+    processor.AddTooltipPostCall(kind, function(tooltip, data) Call(KillerTip, tooltip, data) end)
+  elseif GameTooltip and Plain(Call(GameTooltip.HasScript, GameTooltip, "OnTooltipSetUnit")) then
+    GameTooltip:HookScript("OnTooltipSetUnit", function(tooltip)
+      if Call(KillerTip, tooltip) then Call(tooltip.Show, tooltip) end
+    end)
+  end
+end)
+
+local function Read(unit)
+  local guid = EnemyGUID(unit)
   if not guid then return end
   local server, number = guid:match("^Player%-(%d+)%-(%x+)$")
   if not server then return end

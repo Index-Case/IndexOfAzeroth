@@ -2,6 +2,7 @@
 import itertools
 import re
 
+import native
 import planreport
 import planunits
 import plansteps
@@ -263,6 +264,17 @@ def started(objectives, log=None):
 
 
 def must_before(stretch, level=None):
+    if len(stretch) >= 12 and native.available("quest_dependencies"):
+        rows = [(code(s), s.get("quest"), step_ids(s), list(s.get("pre") or ()), list(s.get("any") or ()),
+                 s.get("par"), s.get("dis"), s.get("until"), s.get("crumb"), bool(s.get("get")),
+                 bool(plansteps.game_level(s) and (level is None or plansteps.game_level(s) > level))) for s in stretch]
+        before = native.call("quest_dependencies", rows)
+        if before is not None:
+            out = {k: set(ids) for k, ids in enumerate(before)}
+            for k, s in enumerate(stretch):
+                if s.get("maybe"):
+                    out[k].update(j for j, o in enumerate(stretch) if j != k and own_with(o, s))
+            return out
     out = {k: set() for k in range(len(stretch))}
     for k, s in enumerate(stretch):
         ids, rank = set(step_ids(s)), ORDER.get(code(s))

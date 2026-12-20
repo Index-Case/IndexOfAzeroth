@@ -3,6 +3,7 @@ import bisect
 import math
 import re
 
+import native
 import director_rules
 from geo import line_reach
 
@@ -204,6 +205,10 @@ def starts_work(step):
 
 
 def timed_runs(steps):
+    if len(steps) >= 16 and native.available("protected_slots"):
+        slots = native.call("protected_slots", steps)
+        if slots is not None:
+            return set(slots)
     out, started = set(), {}
     for k, s in enumerate(steps):
         q = s.get("quest")

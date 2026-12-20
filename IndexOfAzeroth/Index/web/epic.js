@@ -45,10 +45,12 @@ function startEpic(d) {
 }
 function nestedFirst(d, label, fresh = false) {
   if (d.replan || isProfEpic(d.key)) return beginEpic(d, label);
+  const owner = app.character;
   const me = playerWorld(), s = startSettings(d), q = new URLSearchParams({ key: d.key });
   if (me) { q.set("inst", me.inst); q.set("n", me.n.toFixed(1)); q.set("w", me.w.toFixed(1)); }
   if (s.questLevels) q.set("levels", s.questLevels.map(([lo, hi]) => `${lo}-${hi ?? ""}`).join("."));
   return getJson(`/api/epic/nested?${q}`, { key: null }).then((r) => {
+    if (owner !== app.character) return;
     const first = !fresh && r?.nested?.[0], runs = r?.include || [];
     if (first) {
       const said = { name: d.name, dungeon: first.name, quest: first.quest, opener: first.opener };
@@ -65,7 +67,7 @@ function nestedFirst(d, label, fresh = false) {
                  onYes: () => beginEpic({ ...d, dungeonsOut: [] }, label),
                  also: { label: word("page.epic.include.no"), on: () => beginEpic({ ...d, dungeonsOut: runs.map((x) => x.key) }, label) },
                  no: word("page.epic.include.not-now") });
-  }, () => beginEpic(d, label));
+  }, () => owner === app.character && beginEpic(d, label));
 }
 
 const asideEpic = () => (isProfEpic(app.plan?.key) && app.plan?.aside && planIsMine({ ...app.plan.aside, playing: app.plan.playing })
@@ -238,10 +240,19 @@ function refreshEpic(force) {
   if (t.questColours) q.set("colours", t.questColours.join("."));
   if (t.dungeonsOut) q.set("out", t.dungeonsOut.join("."));
   if (t.keepParked) q.set("parked", t.keepParked.join("."));
-  const asked = askFor("epic", () => getJson(`/api/epic?${q}`, { key: null, accept: [409] }).then((data) => {
+  const character = app.character;
+  const asked = askFor("epic", async () => {
+    const read = () => getJson(`/api/epic?${q}`, { key: null, accept: [409] });
+    let data = await read();
+    if (data.waiting && app.link?.ok === false && character && t.startedAt && app.tracks.epic === t && character === app.character) {
+      t.waiting = data.waiting;
+      renderTracks();
+      q.set("waitFor", character);
+      data = await read();
+    }
     if (data.waiting) throw Object.assign(new Error("waiting for the game"), { waiting: data.waiting });
     return data;
-  }), { force: changed });
+  }, { force: changed });
   if (!asked) return;
   epicSig = sig;
   epicAgain = false;
@@ -1579,16 +1590,19 @@ function askShared(t) {
   const asked = postJson("/api/shared/epic", { key: t.key, anchor: t.anchor, indoors: t.anchor ? t.anchorIndoors ?? null : null,
     mode, questLevels: t.questLevels || [], questColours: t.questColours || [], dungeonsOut: t.dungeonsOut || [],
     parked: t.keepParked || [], built: t.data?.built ?? null,
-    click: t.startedAt, again: !!t.startSent }, { key: "shared-epic" });
+    character: app.character, wait: !!t.waiting, click: t.startedAt, again: !!t.startSent }, { key: "shared-epic" });
   if (!asked) return;
   t.startSent = true;
   sharedAsked = sig;
   asked.then((r) => {
+    if (app.tracks.epic !== t || r?.changed) return;
     if (!r?.started) {
+      if (r?.waiting) t.waiting = r.waiting;
       if (sharedAsked === sig) sharedAsked = "";
       setTimeout(() => { if (app.tracks.epic === t) askShared(t); }, SHARED_AGAIN_MS);
       return;
     }
+    t.waiting = null;
     t.planAsked = true; sharedToast = true; setTimeout(refreshShared, 1500);
     if (trackMode(t) !== mode) askEpicMode(t, true);
   }, () => {

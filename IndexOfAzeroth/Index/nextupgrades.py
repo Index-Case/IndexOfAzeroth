@@ -226,6 +226,8 @@ def ways(src, plan, here, gold, level, ahead=LEVELS_AHEAD, earn=None):
 
     def at(there, kind, minutes, zone=None, **more):
         away = walk(here, there)
+        if there and kind in ("drop", "once", "quest", "gather"):
+            more["at"] = dict(zip(("inst", "n", "w"), there))
         go(kind, minutes, away, zone=zone or (place_name(None, *there) if there else None),
            abroad=bool(here and there and here[0] != there[0]), unplaced=away is None, **more)
 
@@ -455,5 +457,8 @@ def answer(hub, kind=None):
             r["moves"] = named(16)
         if inv in upgrades.ONE_HANDERS:
             r["hand"] = {"also": upgrades.also_in(inv, me["worn"], me["w"], me.get("weights"), me.get("cls"), st)}
-        r["gains"] = gains(upgrades.in_slot(st, r["slot"]), had.get("st") if isinstance(had, dict) else None, me["w"])
+        new = upgrades.in_slot(st, r["slot"])
+        old = had.get("st") if isinstance(had, dict) else None
+        r["gains"] = gains(new, old, me["w"])
+        r["losses"] = [[stat, -amount] for stat, amount in gains(old, new, me["w"])]
     return got

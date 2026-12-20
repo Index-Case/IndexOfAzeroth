@@ -196,6 +196,7 @@ function guideArrived() {
   arriving = g;
   setTimeout(() => {
     if (app.guide !== g) return;
+    if (app.link?.ok === false || app.state?.seen) { arriving = null; return; }
     if (kind === "stop") nextStop(g);
     else endGuide(`Arrived at ${g.name}`);
     requestUpdate();
@@ -239,8 +240,11 @@ function showBusy(kind) {
 }
 
 function playerWorld(flying = false) {
-  const s = app.state, m = s && app.maps[s.map], w = m?.world;
-  if (!s?.pos || !w || (s.flags?.taxi && !flying)) return null;
+  const fix = app.lastFix;
+  const s = app.state?.seen && fix?.character && fix.character === app.character && !app.crossing
+    ? fix.state : app.state;
+  const m = s && app.maps[s.map], w = m?.world;
+  if (app.link?.confirming || !s?.pos || !w || (s.flags?.taxi && !flying)) return null;
   return { inst: m.instance, ...toWorld(w, s.pos.x, s.pos.y) };
 }
 function heightHere() {
@@ -417,6 +421,7 @@ const routeNote = (g) => askNote(`guide route ${pathKey(g)}|${playerWorld(true)?
   again: () => { updatePath(); renderGuide(); } });
 
 function advanceRoute(r, me) {
+  if (app.state?.seen || app.link?.ok === false) return;
   const [leg, next] = r.legs;
   if (!leg) return;
   const near = leg.to && Math.hypot(leg.to[0] - me.n, leg.to[1] - me.w), { board: boardAt, landed } = DirectorRules.table.guide;
@@ -868,6 +873,20 @@ function glideLabels(root) {
   }
 }
 
+function guidePaint(box, visible) {
+  if (!visible || !box.hidden && box.style.getPropertyValue?.("--guide-paint")) return;
+  const corners = ["top-left", "top-right", "bottom-left", "bottom-right"];
+  const layers = [];
+  const count = 1 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < count; i++) {
+    const [corner] = corners.splice(Math.floor(Math.random() * corners.length), 1);
+    const variant = "abc"[Math.floor(Math.random() * 3)];
+    layers.push(`url(img/guide/${corner}-${variant}.png) ${corner.replace("-", " ")} / contain no-repeat`);
+  }
+  if (Math.random() < 0.5) layers.push("url(img/guide/whole-frame.png) center / 100% 100% no-repeat");
+  box.style.setProperty("--guide-paint", layers.join(", "));
+}
+
 function renderGuide() {
   const box = $("guide"), body = $("guide-body"), g = shownGuide(), s = app.state;
   let html = "";
@@ -925,6 +944,7 @@ function renderGuide() {
         : cmd ? `<div class="guide-cmd${calc ? " waiting" : ""}"><code>${esc(cmd)}</code><button data-copy${calc ? " disabled" : ""}>${calc ? "Wait" : "Copy"}</button>${fit}${replan}</div>` : ""}
       ${cmd && (!g.fromGame || copyPath) ? "" : `<div class="guide-cmd">${fit}${replan}</div>`}`;
   }
+  guidePaint(box, !!html);
   box.hidden = !html;
   box.classList.toggle("ghostly", !!s?.flags?.ghost);
   box.classList.toggle("waits", ghostWaits() && !!g && !isCorpseRun(g));

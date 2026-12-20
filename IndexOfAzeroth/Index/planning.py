@@ -1525,6 +1525,8 @@ def colours_empty(key, ranges):
 
 def game_unknown(hub, key=None):
     me = Playing(hub)
+    if getattr(hub.characters, "held", False) is True:
+        return "waiting for WoW to confirm your character"
     if not (me.side and me.level) or not hub.characters.playing():
         return "the game hasn't said who's playing yet, and it needs the WoW window on screen with the strip on to say so"
     if (hub.extra or {}).get("quests") is None:
@@ -4286,9 +4288,12 @@ def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest
     if sync is not None and not side and not joint and sync.replan(key, playing_char(hub)):
         return True
     indoors = indoors if anchor else None
+    owner = playing_char(hub)
     epic = joint_epic(hub, joint, anchor, indoors) if joint else \
         build_epic(hub, key, anchor, parked=parked, quest_levels=quest_levels, dungeons_out=dungeons_out,
                    quest_colours=quest_colours, built=built, **indoors_kw(indoors))
+    if owner != playing_char(hub) or getattr(getattr(hub, "characters", None), "held", False) is True:
+        return False
     if epic is None or epic.get("waiting"):
         return epic and False
     cut = epic.pop("stretch", None) or {}
@@ -4300,7 +4305,7 @@ def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest
         room, running = hub.shared.side_room(playing_char(hub), key)
         if not room:
             raise NoRoom(*running)
-    meta = {"name": epic_label(hub, key), "char": playing_char(hub),
+    meta = {"name": epic_label(hub, key), "char": owner,
             "side": place,
             "questLevels": epic.get("questLevels"),
             "questColours": epic.get("questColours"),
@@ -4678,9 +4683,19 @@ def your_spec(hub, weights=None, chosen=True, pick=False):
     trees = (((getattr(hub, "class_spells", None) or {}).get("classes") or {}).get(str(cls)) or {}).get("trees") or ()
     ranks = talentplan.held_ranks(saved.ranks(chars.current) if saved and chars else None,
                                   [nums.get(f"tree{t}Points") for t in (1, 2, 3)], talentplan.node_trees(trees))
-    return {**upgrades.spec_info(weights, cls, nums, role, ranks, level=me.level,
-                                 pick=kept_pick if pick is False else pick, orders=orders),
-            "cls": cls, "picked": bool(chosen and kept_pick and pick is False)}
+    solo = chosen and (me.level or 1) < 60 and getattr(chars, "leveling_build", lambda: False)()
+    phase_spec = None
+    if solo:
+        paths = talentplan.builds().get("classes", {}).get(str(cls))
+        points = [nums.get(f"tree{t}Points") or 0 for t in (1, 2, 3)]
+        build = talentplan.your_build(paths, points, cls, chars.talent_build())
+        phase_spec = talentplan.active_phase(build or {}, me.level, True)[0].get("spec")
+    auto = upgrades.spec_info(weights, cls, nums, role, ranks, level=me.level, orders=orders,
+                              pick=phase_spec, solo=solo)
+    manual = kept_pick if pick is False else pick
+    result = upgrades.spec_info(weights, cls, nums, role, ranks, level=me.level, orders=orders,
+                                pick=manual, solo=solo) if manual else auto
+    return {**result, "cls": cls, "auto": auto["name"], "manual": bool(manual), "picked": bool(manual or phase_spec)}
 
 
 def attack_kind(hub):
@@ -5457,11 +5472,23 @@ def measured_respawn(hub):
 
 
 def warm_paths(hub):
+    import workers
     done = set()
+    released_after = None
     while True:
         time.sleep(5)
         s = hub.state or {}
         try:
+            if workers.ram_pressure():
+                if getattr(hub, "ahead", None):
+                    hub.ahead.stop()
+                ended = last_ask()["ended"]
+                if released_after != ended and not asked_now(hub):
+                    hub.paths.release_map_cache()
+                    done.clear()
+                    released_after = ended
+                continue
+            released_after = None
             pos = s.get("pos")
             here = pos and world_pos(s.get("map"), pos["x"], pos["y"])
             if not here or (s.get("flags") or {}).get("taxi"):

@@ -18,7 +18,7 @@ const capWords = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
 function startSide(d, label) {
   const me = playerWorld();
   const body = { key: d.key, anchor: me ? [me.inst, me.n, me.w] : null, indoors: me ? youIndoors() : null,
-                 mode: epicWay(app.tracks.epic?.way), side: true, click: Date.now() };
+                 mode: epicWay(app.tracks.epic?.way), side: true, character: app.character, click: Date.now() };
   sides.pending[d.key] = { body, label, name: d.name, at: Date.now(), sent: false };
   sendSide(body, label);
   renderSides();
@@ -27,12 +27,18 @@ function sendSide(body, label) {
   const still = () => sides.pending[body.key]?.body === body;
   postJson("/api/shared/epic", body).then((r) => {
     if (!still()) return;
+    if (r?.changed) { delete sides.pending[body.key]; return; }
+    if (r?.waiting) {
+      sides.pending[body.key].waiting = r.waiting;
+      body.wait = true;
+      renderSides();
+    }
     if (r?.full) {
       delete sides.pending[body.key];
       return showToast(word("page.craft.side.full", { epic: label, first: r.full[0], second: r.full[1] }));
     }
     if (!r?.started) return setTimeout(() => { if (still()) sendSide(body, label); }, SHARED_AGAIN_MS);
-    sides.pending[body.key] = { ...sides.pending[body.key], sent: true, at: Date.now() };
+    sides.pending[body.key] = { ...sides.pending[body.key], waiting: null, sent: true, at: Date.now() };
     showToast(word("page.craft.side.started", { epic: capWords(label) }));
     setTimeout(refreshShared, 1500);
   }, (e) => {
@@ -108,6 +114,8 @@ function sideHtml(p) {
   const end = `<button data-side-close="${esc(p.key)}" title="${esc(word("page.craft.side.close.tip", said))}">${esc(word("page.craft.side.close"))}</button>`;
   const head = panelHead(sideHeading(p), "sides", `${fold}${sideReplanKey(p)}${end}`, { track: true, mark: icon });
   if (folded) return head;
+  const reason = sides.pending[p.key]?.waiting;
+  if (reason) return `${head}<div class="guide-line wait">Waiting for WoW. ${esc(reason)}</div>`;
   if (sidePlanning(p.key)) return `${head}<div class="side-quip">${esc(sideQuip(p.key))}</div>`;
   const live = sideLive(p), plan = live ? sidePlan(p, live) : p, newer = newerSide(p);
   const reload = live ? "" : `<div class="guide-line">${esc(word("page.craft.side.reload", said))}</div>`;

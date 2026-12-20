@@ -60,9 +60,9 @@ function pfMapHtml(o) {
 
 function pfLineHtml(o) {
   const fact = (key, body, tip = "") => `<div class="pf-fact"${tip ? ` title="${esc(tip)}"` : ""}>${pfLabel(key)}<span class="pf-val">${body}</span></div>`;
-  const facts = [fact("fact.result", pvResultCell(o)), o.kb ? fact("fact.kb", pvKillCell(o)) : "",
+  const facts = [fact("fact.result", pvResultCell(o)), o.kb ? fact(o.kb.by && !o.kb.confirmed ? "fact.last-hit" : "fact.kb", pvKillCell(o)) : "",
     fact("fact.time", esc(pfW("fact.seconds", { n: pfSecs(o.secs) }))),
-    o.ttk != null ? fact("fact.ttk", esc(pfW("fact.seconds", { n: pfSecs(o.ttk) })), pfW("fact.ttk.tip")) : "",
+    o.ttk != null ? fact(o.outcome === "lost" ? "fact.death" : "fact.ttk", esc(pfW("fact.seconds", { n: pfSecs(o.ttk) }))) : "",
     o.struck ? fact("fact.struck", esc(pfW(`fact.struck.${o.struck}`))) : "", o.honour ? fact("fact.honour", pvHonourCell(o)) : "",
     fact("fact.where", pvWhereCell(o)), fact("fact.when", esc(pvWhen(o.t)))].join("");
   const players = (side) => Object.entries(o.people || {}).filter(([, p]) => p.side === side && p.fought)
@@ -111,7 +111,7 @@ function pfUsed(o, used) {
     const kind = pfW(`used.${u.kind}`), cost = u.cost ? moneyText(u.cost) : null;
     const key = cost ? "used.cost.tip" : "used.tip";
     const tip = pfW(u.n === 1 ? `${key}.one` : key, { spell: u.sp, kind, n: u.n, cost });
-    return `<span class="pf-used" title="${esc(tip)}">${pvIcon(o.icons?.[u.sp], tip)}${u.n > 1 ? `<small>${u.n}</small>` : ""}</span>`;
+    return `<span class="pf-used" ${pvFocusTip(tip)}>${pvIcon(o.icons?.[u.sp]) || esc(u.sp)}${u.n > 1 ? `<small>${u.n}</small>` : ""}</span>`;
   }).join("");
 }
 
@@ -144,12 +144,16 @@ function pfNumbersHtml(o) {
     ${row("num.used", pfUsed(o, you.used), pfUsed(o, them.used), pfW("num.used.tip"))}${row("num.spent", spent(you), spent(them), pfW("num.spent.tip"))}</div>`;
 }
 
+const pfLastHit = () => `<span class="pf-dim pf-last-hit" title="${esc(pfW("seq.last-hit.tip"))}">${esc(pfW("seq.last-hit"))}</span>`;
+
 function pfRecapHtml(o) {
   if (!o.recap?.lines.length) return "";
-  const rows = o.recap.lines.map((i) => o.lines[i]).map((x) => `<div class="pf-recap-row${x.kb ? " kb" : ""}">
+  const describe = (x) => [o.people?.[x.by]?.name, x.sp || pfW("seq.melee"), num(x.a || 0),
+    x.kb ? pfW("seq.kb.tip") : x.lastHit ? pfW("seq.last-hit.tip") : ""].filter(Boolean).join("\n");
+  const rows = o.recap.lines.map((i) => o.lines[i]).map((x) => `<div class="pf-recap-row${x.kb ? " kb" : ""}" ${pvFocusTip(describe(x))}>
     <span class="pf-s">${esc(pfW("recap.before", { secs: pfSecs(x.s - o.recap.s) }))}</span><span class="pf-recap-who">${pfWho(o, x.by, true)}</span>
     <span class="pf-recap-spell">${pfSpell(o, x.sp)}</span><b class="pf-a${x.cr ? " crit" : ""}">${num(x.a || 0)}</b>
-    <span class="pf-recap-hp">${x.h != null ? pfHealth(o, x.on, x.h, x.mh) : ""}</span>${x.kb ? pvIcon(PVP_ICONS.skull, pfW("seq.kb.tip"), "pf-kb") : ""}</div>`).join("");
+    <span class="pf-recap-hp">${x.h != null ? pfHealth(o, x.on, x.h, x.mh) : ""}</span>${x.kb ? pvIcon(PVP_ICONS.skull, pfW("seq.kb.tip"), "pf-kb") : x.lastHit ? pfLastHit() : ""}</div>`).join("");
   return `<div class="pf-recap" title="${esc(pfW("recap.tip"))}">${pfLabel("recap")}${rows}</div>`;
 }
 
@@ -183,6 +187,7 @@ function pfAct(o, x, names) {
   if (x.ab) parts.push(`<span class="pf-dim">${esc(pfW("seq.absorb", { spell: x.ab[0], n: num(x.ab[1] || 0) }))}</span>`);
   if (x.h != null) parts.push(pfHealth(o, x.on, x.h, x.mh));
   if (x.kb) parts.push(pvIcon(PVP_ICONS.skull, pfW("seq.kb.tip"), "pf-kb"));
+  if (x.lastHit) parts.push(pfLastHit());
   return parts.join("");
 }
 
@@ -214,29 +219,42 @@ function pfBodyHtml() {
     <div class="pf-seq">${pfSequenceHtml(o)}</div>`;
 }
 
-function pfOpen(id) {
-  pv.scroll = document.querySelector("#pvp .pv-scroll")?.scrollTop || 0;
+function pfOpen(id, graph = false) {
+  const table = $("pv-results");
+  pv.origin = { graph, top: table?.scrollTop, left: table?.scrollLeft, body: $("pv-body")?.scrollTop,
+    stats: $("pv-stats")?.scrollTop };
+  if (graph) pvGraph.selected = id;
   pv.fight = id;
   pv.shown = null;
   pv.fightFailed = false;
   renderPvp();
+  $("pv-back")?.focus({ preventScroll: true });
   const url = `/api/pvp/fight?char=${encodeURIComponent(pv.data?.char || "")}&id=${encodeURIComponent(id)}`;
-  getJson(url, { force: true })?.then((j) => { if (pv.fight === id) { pv.shown = j; renderPvp(); } },
-    () => { if (pv.fight === id) { pv.fightFailed = true; renderPvp(); } });
+  const origin = pv.origin;
+  getJson(url, { force: true })?.then((j) => { if (pv.origin === origin) { pv.shown = j; renderPvp(); } },
+    () => { if (pv.origin === origin) { pv.fightFailed = true; renderPvp(); } });
 }
 
 function pfBack() {
+  const { graph, top, left, body, stats } = pv.origin;
+  const target = graph ? "pv-plot" : `pv-row-${pv.fight}`;
+  pv.origin = null;
   pv.fight = null;
   pv.shown = null;
   renderPvp();
-  const table = document.querySelector("#pvp .pv-scroll");
-  if (table) table.scrollTop = pv.scroll;
+  const table = $("pv-results");
+  if (table) Object.assign(table, { scrollTop: top, scrollLeft: left });
+  $("pv-body").scrollTop = body;
+  if ($("pv-stats")) $("pv-stats").scrollTop = stats;
+  const control = $(target) || $("pv-search");
+  control?.focus({ preventScroll: true });
+  control?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
 $("pvp").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (b?.dataset.back) return pfBack();
-  const row = !b && e.target.closest("tr.pv-row");
+  const row = (!b || b.classList?.contains("fight-open")) && e.target.closest("tr.pv-row");
   if (row) pfOpen(row.dataset.fight);
 });
 $("pvp").addEventListener("change", (e) => {

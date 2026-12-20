@@ -2,9 +2,11 @@
 # placeholders: none
 
 heading = Declutter
-heading.help = Declutter lists every zone with gray or green quests in your quest log. Tick Gray, Green or both on a zone's row, then click the zone's name to see the quests you would abandon.
+heading.help = Choose a zone's filters and click its name to review the quests. Openers includes known chain starters and standalone quests. All quests includes follow-ups.
 
 gray = Gray
 green = Green
+openers = Openers
+all = All quests
 
-none = Your quest log has no gray or green quests. The quest log's scribe has nothing to tidy and is pretending to be busy.
+none = Your quest log has no quests you can abandon.

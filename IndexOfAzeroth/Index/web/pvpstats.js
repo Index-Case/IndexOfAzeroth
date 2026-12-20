@@ -16,7 +16,7 @@ const pvpCounted = (rows, bgs) => rows.filter((r) => !!r.bg === !!bgs);
 
 function pvpShown(rows, { filter, search, bgs }, textOf, matches) {
   const keep = { all: () => true, one: (r) => r.one, group: (r) => !r.one, wins: pvpWon, losses: pvpLost, away: pvpAway };
-  return pvpCounted(rows, bgs).filter((r) => keep[filter](r) && matches(textOf(r), search)).sort((a, b) => b.t - a.t);
+  return pvpCounted(rows, bgs).filter((r) => keep[filter](r) && (!search || matches(textOf(r), search))).sort((a, b) => b.t - a.t);
 }
 
 function pvpRecord(rows) {
@@ -27,6 +27,18 @@ function pvpRecord(rows) {
 const pvpLatest = (rows) => rows.reduce((a, r) => (!a || r.t > a.t ? r : a), null);
 
 const pvpRate = (rec) => (rec.n ? Math.round((rec.wins / rec.n) * 100) : null);
+
+function pvpProgress(rows) {
+  const points = [];
+  let wins = 0, losses = 0;
+  for (const row of [...rows].sort((a, b) => a.t - b.t)) {
+    if (pvpWon(row)) wins++;
+    else if (pvpLost(row)) losses++;
+    else continue;
+    points.push({ row, t: row.t, wins, losses, v: pvpRate({ wins, n: wins + losses }) });
+  }
+  return points;
+}
 
 function pvpMost(rows) {
   const by = new Map();
@@ -94,6 +106,9 @@ function pvpStats(rows, zoneOf, now = Date.now() / 1000) {
     }
   }
   const times = fights.filter((r) => pvpWon(r) && r.ttk != null).map((r) => r.ttk);
+  const personal = fights.filter((r) => r.killTimes?.length);
+  const kills = personal.flatMap((r) => r.killTimes);
+  const average = (seconds) => seconds.length ? Math.round((seconds.reduce((s, x) => s + x, 0) / seconds.length) * 10) / 10 : null;
   return {
     record, rate: pvpRate(record), one,
     kbs: fights.reduce((s, r) => s + (r.kbs || 0), 0),
@@ -101,7 +116,7 @@ function pvpStats(rows, zoneOf, now = Date.now() / 1000) {
     honour: fights.reduce((s, r) => s + (r.honour || 0), 0),
     today: fights.filter((r) => r.t >= midnight).reduce((s, r) => s + (r.honour || 0), 0),
     streak, best,
-    nemesis: pvpMost(fights.filter((r) => pvpLost(r) && r.kb?.by === "them")),
+    nemesis: pvpMost(fights.filter((r) => pvpLost(r) && r.kb?.by === "them" && r.kb.confirmed)),
     favourite: pvpMost(fights.filter(pvpWon)),
     most: spells.length ? { spell: spells[0][0], n: spells[0][1] } : null,
     least: spells.length > 1 ? { spell: spells[spells.length - 1][0], n: spells[spells.length - 1][1] } : null,
@@ -113,7 +128,8 @@ function pvpStats(rows, zoneOf, now = Date.now() / 1000) {
     zones: pvpGrouped(fights, (r) => (zoneOf(r) ? { key: zoneOf(r) } : null)).slice(0, PVP_TOP),
     hours: pvpGrouped(fights, (r) => ({ key: pvpPartOfDay(r.t) })),
     taken: [...PVP_TAKEN, "rest"].filter((k) => taken[k]).map((school) => ({ school, n: taken[school] })),
-    ttk: times.length ? Math.round((times.reduce((s, x) => s + x, 0) / times.length) * 10) / 10 : null,
+    ttk: average(times), ttkFights: times.length,
+    personalTtk: average(kills), personalFights: personal.length,
   };
 }
 
@@ -128,5 +144,5 @@ const pvpSequence = (lines, autos) => (autos ? lines : lines.filter((x) => !x.au
 if (typeof module === "object") {
   module.exports = { PVP_FILTERS, PVP_GROUPINGS, PVP_TAKEN, PVP_GAP, PVP_HOURS, pvpWon, pvpLost, pvpAway, pvpCounted,
     pvpShown, pvpRecord, pvpLatest, pvpRate, pvpMost, pvpGrouped, pvpMatchup, pvpGap, pvpPartOfDay, pvpStats, pvpAgainst,
-    pvpSequence };
+    pvpSequence, pvpProgress };
 }

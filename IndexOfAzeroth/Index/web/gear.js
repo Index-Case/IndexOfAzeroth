@@ -218,7 +218,7 @@ function oneHit(list) {
   return list;
 }
 function weaponRules(name = specInfo().name, cls = app.status?.classId) {
-  const s = (statWeights.data?.classes?.[cls]?.specs || []).find((x) => x.name === name);
+  const s = (statWeights.data?.classes?.[cls]?.specs || []).find((x) => x.name === name || x.profiles?.some(p => p.name === name));
   return specSet(s, cls === app.status?.classId ? app.state?.level : 0).weapon || [];
 }
 const TRAIT_HAND = { "": "main", oh: "off", r: "ranged" };
@@ -390,7 +390,7 @@ function gearRow(r, runnerUp, whyKey) {
   const d = dungeon.byKey[s.key] || { name: s.dungeon, levels: null };
   const worn = wornIn(r.slot), wornId = app.equipped?.[r.slot - 1];
   const name = s.boss ? esc(s.boss) : s.quest ? esc(word("page.gear.upgrades.quest", { quest: s.quest })) : word("page.gear.upgrades.trash");
-  const where = [name, ...[dropChance(s), rareMark(s)].filter(Boolean).map(esc)].join(", ");
+  const where = [name, ...[dropChance(s), upTime(s), rareMark(s)].filter(Boolean).map(esc)].join(" · ");
   const others = r.also ? ` <small>${word("page.gear.upgrades.others", { n: r.also })}</small>` : "";
   const lvl = app.state?.level || 1, low = s.open > lvl, wearAt = r.from || 0;
   const [, fitClass] = fit(d), lo = d.levels?.[1] || 0;
@@ -413,11 +413,12 @@ function gearRow(r, runnerUp, whyKey) {
     line: `${warn ? `${warn}<br>` : ""}${fold}${open ? `<br>${details}` : ""}`,
     after: cmp?.kind ? upgradeTag(it, { use: "yes" }, true, cmp) : "" });
   return `<div class="g-item${runnerUp ? " runner-up" : ""}${low || wearAt ? " later" : ""}">
-    ${row}
-    <div class="g-from">${from}${others}</div>
-    <button class="key small" data-go-item="${s.key}" data-pick="${esc(JSON.stringify(s.boss ? { boss: s.boss } : s.quest ? { quest: s.quest } : { trash: true }))}"
+    <div class="g-with-slot">${upSlotDiagram(r.slot, upSlotName(r.slot))}<div>${row}${cmp ? upgradeDeltas([...cmp.gains, ...cmp.losses], statWords) : ""}</div></div>
+    <div class="g-source"><button class="key small drop-dungeon" data-go-item="${s.key}" data-pick="${esc(JSON.stringify(s.boss ? { boss: s.boss } : s.quest ? { quest: s.quest } : { trash: true }))}"
       title="${esc(s.boss ? word("page.gear.upgrades.boss.tip", { boss: s.boss, dungeon: d.name }) : s.quest
         ? word("page.gear.upgrades.quest.tip", { quest: s.quest }) : word("page.gear.upgrades.trash.tip", { dungeon: d.name }))}">${esc(d.name)}</button>
+      <div class="g-from">${from}${others}</div>
+    </div>
   </div>`;
 }
 
@@ -430,15 +431,18 @@ function openGear() {
   renderJournal();
 }
 
+function openUpgradeDungeon(key, source) {
+  pushView();
+  jr.pick = source.boss ? { boss: source.boss } : source.quest ? { quest: source.quest } : { trash: true };
+  jr.tab = jr.pick.quest ? "quests" : "bosses";
+  return openJournal(key);
+}
 function gearClicked(e) {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.gear) return openGear();
   if (b.dataset.goItem) {
-    pushView();
-    try { jr.pick = JSON.parse(b.dataset.pick); } catch (err) { jr.pick = null; }
-    jr.tab = jr.pick?.quest ? "quests" : "bosses";
-    return openJournal(b.dataset.goItem);
+    return openUpgradeDungeon(b.dataset.goItem, JSON.parse(b.dataset.pick));
   }
   if (b.dataset.gearWhy) {
     if (gear.why.has(b.dataset.gearWhy)) gear.why.delete(b.dataset.gearWhy); else gear.why.add(b.dataset.gearWhy);

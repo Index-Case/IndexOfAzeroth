@@ -23,7 +23,7 @@ TODAY_EVERY = 600.0
 START_GAP = 30.0
 LATE = 10.0
 FIGHTS_MOST = 3000
-FORM = 5
+FORM = 6
 DETAIL = ("sp", "up", "en")
 FRESH_MOST = 2000
 FOLLOWED = {"c", "p", "g"} | meter.PLACE_KINDS
@@ -42,7 +42,8 @@ def summary(f):
     return {"t": round(f["t"], 2), "len": round(span, 1), "dmg": f["dmg"], "dps": round(f["dmg"] / max(span, 1.0), 1),
             "taken": f["on"]["d"], "heal": f["heal"], "name": f["foe"], "kills": f["kills"], "act": f["act"],
             "group": f["group"], "died": f["died"], "ne": len(f["en"]), "multi": f["multi"], "main": f["main"],
-            "ttk": f["ttk"], "zn": f["zone"] if f["inst"] else None}
+            "ttk": f["ttk"], "zn": f["zone"] if f["inst"] else None,
+            **{k: f[k] for k in ("targets", "timed", "levels") if k in f}}
 
 
 def spelled(f):
@@ -56,7 +57,7 @@ def spelled(f):
 
 
 def compact(f):
-    out = {k: v for k, v in f.items() if k not in DETAIL and k != "zn" and not (k in SPARSE and v in (None, False))}
+    out = {k: v for k, v in f.items() if k not in DETAIL and k != "zn" and not (k in SPARSE and (v is None or v is False))}
     if not f.get("multi"):
         out.pop("main", None)
     return out
@@ -323,7 +324,20 @@ class MeterDays:
             got[0].append(e["t"])
             got[1].append(e)
         reports = self.reports.of(key) if self.reports else []
-        rows = [{**compact({**f, **self.marked(f)}), "lvl": your_level(reports, f["t"]), **setup_at(kinds, f["t"])}
+        times = sorted(r["at"] for r in reports or () if isinstance(r.get("at"), (int, float)))
+        levels = {}
+
+        def level(t):
+            slot = bisect.bisect_right(times, t)
+            if slot not in levels:
+                levels[slot] = your_level(reports, t)
+            if levels[slot] is not None:
+                return levels[slot]
+            recorded, events = kinds.get("level", ((), ()))
+            i = bisect.bisect_right(recorded, t)
+            return events[i - 1].get("lvl") if i else None
+
+        rows = [{**compact({**f, **self.marked(f)}), "lvl": level(f["t"]), **setup_at(kinds, f["t"])}
                 for f in picked[-FIGHTS_MOST:]]
         live = self.now(key)
         return {"char": key, "building": todo, "fighting": self.fighting(key, live),

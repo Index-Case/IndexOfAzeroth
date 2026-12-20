@@ -6,22 +6,27 @@ const MG_ICONS = { level: "spell_holy_surgeoflight", weapon: "inv_sword_04", gea
 const MG_RINGS = { level: "gold", weapon: "crimson", gear: "bronze", spell: "jade", talent: "blue" };
 const MG_WIDTH = 800;
 const mg = { way: "session", view: null, follow: "recent", data: null, char: null, series: [], scale: TRUE_TIME, whole: null, recent: null,
-  lanes: null, bases: {}, norm: false };
+  lanes: null, bases: {}, norm: false, dps: true, kill: false, timed: [], preset: "recent", frame: 0 };
+const mgWatchWidth = ckWatchWidth(drawMeterGraph);
 const mgW = (key, fill) => mtW(`graph.${key}`, fill);
-const mgSame = (a, b) => !!a && !!b && Math.abs(a.from - b.from) < 1 && Math.abs(a.to - b.to) < 1;
+const mgSame = (a, b) => !!a && !!b && Math.abs(a.from - b.from) < 1e-6 && Math.abs(a.to - b.to) < 1e-6;
 
 function takeMeterGraph(d) {
   if (mg.data === d && mg.scale.kind === mg.way) return;
-  if (d.char !== mg.char) mg.follow = "recent";
+  if (d.char !== mg.char) mg.preset = mg.follow = "recent";
   const was = mg.scale, view = mg.view;
   mg.data = d;
   mg.char = d.char;
-  mg.bases = meterBaselines(d.fights);
-  mg.series = meterSeries(d.fights, mg.bases);
+  if (mg.source !== d) {
+    mg.source = d;
+    mg.bases = meterBaselines(d.fights);
+    mg.series = meterSeries(d.fights, mg.bases);
+    mg.timed = meterKillSeries(mg.series);
+    mg.lanes = meterLanes(mg.series);
+  }
   mg.scale = meterScale(mg.series, mg.way);
   mg.whole = meterWhole(mg.series, d.events, mg.scale);
   mg.recent = meterRecent(mg.series, mg.whole, mg.scale);
-  mg.lanes = meterLanes(mg.series);
   if (mg.follow) { mg.view = mg[mg.follow]; return; }
   const at = (p) => mg.scale.toPos(was.fromPos(p)), from = at(view.from);
   mg.view = zoomAbout({ from, to: at(view.to) }, from, 1, mg.whole, METER_ZOOM_LEAST);
@@ -98,24 +103,42 @@ function mgAlong(series, v, at) {
   return series.slice(Math.max(0, (first < 0 ? series.length : first) - 1), last + 2);
 }
 
+function mgKillPlot(v, at) {
+  const shown = inStretch(mg.timed, v, at);
+  const count = shown.reduce((sum, f) => sum + f.timed[0], 0);
+  const seconds = shown.reduce((sum, f) => sum + f.timed[1], 0);
+  const caption = count ? wordCount("page.meter.graph.kill.mean", count, { time: (seconds / count).toFixed(1) }) : mgW("kill.none");
+  return { id: "meter-kills", caption, values: { ...valueTicks(Math.max(0, ...shown.map((f) => Math.max(f.seconds, f.average)))), label: String },
+    dots: shown.map((f) => ({ t: at(f), v: f.seconds, data: { "mg-fight": f.t },
+      title: wordCount("page.meter.graph.kill.dot", f.timed[0], { name: mtFightName(f), when: pvWhen(f.t), time: f.seconds.toFixed(1) }) })),
+    line: (count ? mgAlong(mg.timed, v, at) : []).map((f) => ({ t: at(f), v: f.average })) };
+}
+
 const MG_DPS = {
-  title: () => mgW("title"),
-  charts: (v, at) => [{ id: "meter", ...mgPlot(inStretch(mg.series, v, at), mgAlong(mg.series, v, at), at) }],
+  title: () => mgW(mg.kill ? "history" : "title"),
+  charts: (v, at, shown) => [
+    mg.dps && { id: "meter", caption: mg.kill ? mgW(mg.norm ? "norm.caption" : "dps") : "", ...mgPlot(shown, mgAlong(mg.series, v, at), at) },
+    mg.kill && mgKillPlot(v, at),
+  ].filter(Boolean),
 };
 
 function drawMeterGraph() {
+  if (mg.frame) cancelAnimationFrame(mg.frame);
+  mg.frame = 0;
   const d = mt.open && !mt.fight && mt.data ? mtPicked() : null;
-  if (!d?.fights.length) return;
+  if (!d?.fights.length || !$("mg-plot")) return mgWatchWidth(null);
   takeMeterGraph(d);
+  mgWatchWidth($("mg-plot"));
   const v = mg.view, width = +$("mg-plot").getBoundingClientRect().width || MG_WIDTH, sc = mg.scale, at = (f) => sc.toPos(f.t);
   const marks = mt.data.events.map((e) => {
     const m = meterMark(e, mgItem);
     return m && { ...m, t: at(e), at: e.t, gain: e.kind === "level" ? meterLevelGain(e, mg.bases) : null };
   }).filter(Boolean);
   const kept = marksShown(marks, v.from, v.to, width, ICON_GAP, (m) => METER_MARK_RANKS[m.kind]);
-  const plot = meterSpellPlot() || MG_DPS, charts = plot.charts(v, at), shown = inStretch(mg.series, v, at);
+  const plot = meterSpellPlot() || MG_DPS, shown = inStretch(mg.series, v, at), charts = plot.charts(v, at, shown);
   const common = {
     width, view: v,
+    plot: charts.length > 1 ? Math.max(80, Math.min(TC_PLOT, Math.floor((globalThis.innerHeight || 900) / 8))) : TC_PLOT,
     scale: sc.kind === "time" ? timeScale(v.from, v.to, width) : { ticks: [] },
     sessions: sc.sessions.map((s) => ({ from: s.at, to: s.at + s.to - s.from, label: s.key || pvWhen(s.from),
       title: mgW(s.key ? "band.dungeon.tip" : "band.tip", { from: pvWhen(s.from), to: pvWhen(s.to), n: s.n, dungeon: s.key }) })),
@@ -125,13 +148,15 @@ function drawMeterGraph() {
   };
   $("mg-draw").innerHTML = charts.map((c, i) => `${c.caption ? `<p class="mg-cap">${esc(c.caption)}</p>` : ""}${
     timeChartSvg({ ...common, ...c, values: { label: num, ...c.values }, bare: i < charts.length - 1 })}`).join("");
-  const one = mgSame(mg.recent, mg.whole);
-  const key = (attr, k, on, off = false) => `<button class="key small" ${attr}="${k}" aria-pressed="${on}" title="${
+  const one = mgSame(mg.recent, mg.whole) && mgSame(v, mg.whole);
+  const key = (attr, k, on, off = false) => `<button class="key small" id="mg-key-${k}" ${attr}="${k}" aria-pressed="${on}" title="${
     esc(mgW(`${k}.tip`, { days: METER_RECENT_DAYS, n: METER_RECENT_FIGHTS }))}"${off ? " disabled" : ""}>${esc(mgW(k))}</button>`;
-  const dps = plot === MG_DPS;
-  $("mg-keys").innerHTML = `<span class="mg-title">${esc(plot.title())}</span>${key("data-mg", "recent", !one && mgSame(v, mg.recent), one)}${
+  const history = plot === MG_DPS, dps = history && mg.dps;
+  setHtml($("mg-keys"), `<span class="mg-title">${esc(plot.title())}</span>${key("data-mg", "recent", !one && mgSame(v, mg.recent), one)}${
     key("data-mg", "whole", !one && mgSame(v, mg.whole), one)}${key("data-mg-way", "session", mg.way === "session")}${key("data-mg-way", "time", mg.way === "time")}${
-    key("data-mg-norm", "norm", dps && mg.norm, !dps)}${key("data-mg-view", "spells", mt.view === "spells")}`;
+    key("data-mg-chart", "dps", dps, !history)}${key("data-mg-chart", "kill", history && mg.kill, !history)}${
+    key("data-mg-norm", "norm", dps && mg.norm, !dps)}${key("data-mg-view", "spells", mt.view === "spells")}${
+    key("data-mg-reset", "reset", false, mgSame(v, mg[mg.preset]))}`);
   $("mg-note").hidden = !meterUndated(shown);
   const norm = dps ? mgNormNote(shown) : "";
   $("mg-norm-note").innerHTML = esc(norm);
@@ -140,10 +165,11 @@ function drawMeterGraph() {
   emit("meterdrawn");
 }
 
-function showMeterStretch(view, follow = mgSame(view, mg.whole) ? "whole" : null) {
+function showMeterStretch(view, follow = mgSame(view, mg.whole) ? "whole" : null, wheel = false) {
   mg.view = view;
   mg.follow = follow;
-  drawMeterGraph();
+  if (wheel) mg.frame ||= requestAnimationFrame(drawMeterGraph);
+  else drawMeterGraph();
 }
 
 const meterAxis = zoomAxis({
@@ -152,6 +178,7 @@ const meterAxis = zoomAxis({
   view: () => mg.view,
   whole: () => (mt.open && !mt.fight ? mg.whole : null),
   show: showMeterStretch,
+  wheeled: (v) => showMeterStretch(v, undefined, true),
   least: METER_ZOOM_LEAST,
   pickLeast: METER_PICK_LEAST,
   click: (t, e) => {
@@ -167,14 +194,24 @@ const meterAxis = zoomAxis({
   box.addEventListener("wheel", (e) => { if (onPlot(e)) meterAxis.wheel(e); }, { passive: false });
   box.addEventListener("dblclick", (e) => { if (onPlot(e)) meterAxis.whole(); });
   box.addEventListener("click", (e) => {
+    if (e.target.closest?.("button[data-mg-reset]")) return showMeterStretch(mg[mg.preset], mg.preset);
+    const chart = e.target.closest?.("button[data-mg-chart]")?.dataset.mgChart;
+    if (chart) {
+      mg[chart] = !mg[chart];
+      if (!mg.kill && !mg.dps) mg[chart === "dps" ? "kill" : "dps"] = true;
+      return drawMeterGraph();
+    }
     if (e.target.closest?.("button[data-mg-norm]")) { mg.norm = !mg.norm; drawMeterGraph(); return; }
     const b = e.target.closest?.("button[data-mg], button[data-mg-way]");
-    if (!b || b.getAttribute?.("aria-pressed") === "true") return;
+    if (!b) return;
     const k = b.dataset.mg, way = b.dataset.mgWay;
+    if (k) mg.preset = k;
+    if (b.getAttribute?.("aria-pressed") === "true") return drawMeterGraph();
     if (k) showMeterStretch(mg[k], k);
     if (way) { mg.way = way; drawMeterGraph(); }
   });
   addEventListener("pointermove", (e) => meterAxis.move(e));
   addEventListener("pointerup", (e) => meterAxis.up(e));
-  on("window", (w) => { if (w === "meter") Object.assign(mg, { follow: "recent", data: null }); });
+  addEventListener("resize", drawMeterGraph);
+  on("window", (w) => { if (w === "meter") Object.assign(mg, { follow: "recent", preset: "recent", data: null }); });
 }

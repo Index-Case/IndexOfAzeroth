@@ -352,12 +352,12 @@ end
 BUILD.declutter = function(p, ui)
   local C, D = ui.C, ns.Declutter
   Heading(p, ui, Word("game.options.declutter.heading"), Word("game.options.declutter.heading.help"))
-  local TOP, ZONE_W, BOX_W = -78, 210, 60
-  local cols, heads = { "gray", "green" }, { gray = Word("game.options.declutter.gray"), green = Word("game.options.declutter.green") }
+  local TOP, ZONE_W, BOX_W = -84, PAGE_W - 250, 57
+  local cols = { "gray", "green", "openers", "all" }
   for i, colour in ipairs(cols) do
     local h = ui.Text(p, "GameFontNormalSmall", D.Shade(colour))
-    h:SetPoint("TOPLEFT", ZONE_W + 16 + (i - 1) * BOX_W, TOP)
-    h:SetText(heads[colour])
+    h:SetPoint("TOP", p, "TOPLEFT", ZONE_W + 36 + (i - 1) * BOX_W, TOP)
+    h:SetText(Word("game.options.declutter." .. colour))
   end
   local none = ui.Text(p, "GameFontHighlightSmall", C.muted)
   none:SetPoint("TOPLEFT", 0, TOP - 22)
@@ -378,7 +378,7 @@ BUILD.declutter = function(p, ui)
     r.boxes = {}
     for c, colour in ipairs(cols) do
       local box = ui.TickBox(r)
-      box:SetPoint("LEFT", ZONE_W + 16 + (c - 1) * BOX_W + 6, 0)
+      box:SetPoint("LEFT", ZONE_W + 28 + (c - 1) * BOX_W, 0)
       box:SetScript("OnClick", function(self)
         if self.off then return end
         local t = D.Ticks(r.zone.name)

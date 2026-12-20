@@ -94,7 +94,9 @@ function scanHtml(b = market.brief, t = marketNow()) {
   if (!b) return html`<div class="market-scan muted">The page is asking the Index about your auction house</div>`;
   const where = b.houseName || "";
   const lines = [];
-  if (b.running) {
+  if (b.running && b.waiting) {
+    lines.push(html`<span>${word("page.auction-scroll.caption.waiting")}</span>`);
+  } else if (b.running) {
     lines.push(html`<span class="market-live">Scanning now${b.total ? `: ${num(b.read || 0)} of ${num(b.total)} read` : ""}</span>`);
   } else if (!b.lastScan) {
     lines.push(html`<span>Your auction house has not been scanned yet. Open the auction house in game and press Scan on the tab named The Index of Azeroth</span>`);
@@ -320,7 +322,7 @@ function findRow(e, i, line = findLine(e), source = null) {
   const src = e.iconStored ? `${e.icon}.jpg` : market.iconsIn.has(e.item) ? `${e.icon}.jpg?in=1` : "inv_misc_questionmark.jpg";
   const price = findPrice(e.ah);
   const behind = source ? html`<span class="up-src-name" aria-hidden="true">${word(`page.items.up.source.${source}`)}</span>` : "";
-  return html`<div class="market-row${source ? " up-src" : ""}"${source ? raw(` data-src="${source}"`) : ""} data-find="${i}">${behind}<span class="market-item" data-tip="${e.item}" data-tip-ah="full"><img class="market-ic q${e.q}"
+  return html`<div class="market-row${source ? " up-src" : ""}"${source ? raw(` data-src="${source}"`) : ""} data-find="${i}">${behind}${e.way && e.slot ? upSlotDiagram(e.slot, upSlotName(e.slot)) : ""}<span class="market-item" data-tip="${e.item}" data-tip-ah="full"><img class="market-ic q${e.q}"
     src="/icon/${src}" alt=""><span class="market-name q${e.q}">${e.name}${raw(copyKeyHtml(e.name))}<small>${line}</small></span><span class="market-price">${price}</span></span><span
     class="market-keys">${ITEM_KEYS.map((k) => itemKeyHtml(e, i, k))}</span></div>`;
 }
@@ -380,13 +382,27 @@ function upPurse(w, f) {
 function upLine(e, i) {
   const f = e.find;
   const mark = f?.new ? html`<span class="up-new" title="${word("page.items.up.find.new")}">!</span>` : "";
-  const gains = (e.gains || []).map(([k, d]) => statWords(k, d, true)).join(", ");
-  const over = f ? html`<span class="up-over">${e.hand ? `${upHandText(e)}: ${gains}`
-    : e.moves?.name ? word("page.items.up.find.over.moves", { item: e.over?.name, moved: e.moves.name, gains })
-    : e.over?.name ? word("page.items.up.find.over", { item: e.over.name, gains })
-    : word("page.items.up.find.over.empty", { gains })}<button type="button" class="mob-go up-dismiss" data-up-dismiss="${i}"
-    title="${word("page.items.up.find.dismiss.tip")}">${word("page.items.up.find.dismiss")}</button></span>` : "";
-  return html`${mark}${raw(levelUpMark(e.up, e.from))}<span class="j-tag ${UP_TAG[e.kind] || "gold"}">${e.tag}</span> ${upWay(e.way)}${upPurse(e.way, f)}${f ? "" : upHand(e)}${over}`;
+  const w = e.way;
+  const place = w.kind === "run" && (w.dungeon || w.zone);
+  const category = word("page.items.up.source." + upSource(w));
+  const title = place || w.mob || w.quest || w.vendor || w.auctioneer || w.node || w.profession || category;
+  const open = (place && w.key) || w.at;
+  const heading = open ? html`<button type="button" class="up-place" data-up-way="${i}">${title}</button>` : title;
+  const detail = place ? UP_WAYS.run(w) : w.kind === "auction" ? "" :
+    ["drop", "once"].includes(w.kind) ? [wordCount("page.items.up.kills", w.kills, { kills: num(w.kills) }),
+      w.respawn && wordCount("page.items.up.respawn", w.respawn)].filter(Boolean).join(" · ") :
+    (w.kind === "quest" && !w.before || w.kind === "vendor" && !w.pvp || w.kind === "gather") ? "" : UP_WAYS[w.kind](w);
+  const facts = [detail, dropChance(w), !place && w.zone, upTime(w), rareMark(w)].filter(Boolean);
+  const replaces = e.hand ? upHandText(e) : e.moves?.name ? word("page.items.up.moves", { item: e.over?.name, moved: e.moves.name })
+    : e.over?.name ? word("page.items.up.replaces", { item: e.over.name }) : f ? word("page.items.up.vacant") : "";
+  const changes = [...(e.gains || []), ...(e.losses || [])];
+  return html`${mark}${raw(levelUpMark(e.up, e.from))}<span class="j-tag ${UP_TAG[e.kind] || "gold"}">${e.tag}</span>
+    <span class="up-route">${title !== category ? html`<span class="up-category">${category}</span>` : ""}
+    <strong class="${place ? "drop-dungeon" : "up-origin"}">${heading}</strong></span>
+    <span class="drop-details">${facts.join(" · ")}${upPurse(w, f)}</span>
+    ${replaces ? html`<span class="up-over">${replaces}</span>` : ""}
+    ${changes.length ? upgradeDeltas(changes, statWords) : ""}
+    ${f ? html`<button type="button" class="mob-go up-dismiss" data-up-dismiss="${i}" title="${word("page.items.up.find.dismiss.tip")}">${word("page.items.up.find.dismiss")}</button>` : ""}`;
 }
 const upHandText = (e) => (e.hand ? handLine({ slot: e.slot, over: e.over?.name || "", moved: e.moves?.name || "", also: e.hand.also }) : "");
 const upHand = (e) => (e.hand ? html`. <span class="up-hand">${upHandText(e)}</span>` : "");
@@ -694,6 +710,18 @@ function drawGiverHeat(s, size, scale) {
 
 const shownFinds = () => (market.view === "upgrades" ? market.up.rows : market.view === "givers" ? [market.givers.find] : market.finder.found);
 function marketClicked(e) {
+  const way = e.target.closest?.("button[data-up-way]");
+  if (way) {
+    const w = market.up.rows[+way.dataset.upWay]?.way;
+    if (w?.kind === "run" && w.key) {
+      market.toggle(false);
+      openUpgradeDungeon(w.key, w);
+    } else if (w?.at) {
+      market.toggle(false);
+      showPlace({ at: w.at });
+    }
+    return true;
+  }
   if (itemKeyClicked(e)) return true;
   const gone = e.target.closest?.("button[data-up-dismiss]");
   if (gone) {

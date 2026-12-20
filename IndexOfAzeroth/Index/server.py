@@ -18,6 +18,7 @@ import pricesclient
 from clientrunner import ClientRunner
 from pending import Pending, addon_folder
 from meterfile import MeterFile
+from pvp import KillerHistory
 from shared import Shared, quiet_table
 import stepplaces
 from warnmoves import WarnMoves
@@ -300,6 +301,7 @@ def main():
                                   loaded=lambda: hub.updates.loaded_at, log_error=log_error,
                                   class_id=lambda: (hub.characters.playing() or {}).get("classId"))
         hub.dayrecord.followers.append(hub.meterfile)
+        hub.dayrecord.followers.append(KillerHistory(hub.pvp, lambda: hub.characters.current, hub.shared.set_killers))
         clock.mark("the game's files")
         hub.shared.failed = lambda: log_error("a plan's way")
         hub.shared.noted = lambda line: log_note(f"a plan's step {line}")

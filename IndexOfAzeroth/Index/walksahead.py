@@ -232,6 +232,7 @@ class Lane:
 
     def down(self, kill=False):
         process, conn, self.process, self.conn = self.process, self.conn, None, None
+        self.wilds.clear()
         if process is None:
             return
         with contextlib.suppress(Exception):
@@ -339,9 +340,11 @@ class Ahead:
     def room(self):
         now = time.monotonic()
         with self.lock:
+            alive = self.alive()
+            available = workers.ram_lanes(alive)
             if self.roomed is None or now - self.roomed[0] >= workers.LOOK_EVERY:
-                self.roomed = (now, workers.lanes(self.alive()))
-            return self.roomed[1]
+                self.roomed = (now, min(workers.lanes(alive), available))
+            return min(self.roomed[1], available)
 
     def idle(self, slot=0):
         import planning
@@ -354,7 +357,13 @@ class Ahead:
         built = self.building()
         if built:
             return built
-        if slot >= self.room():
+        room = self.room()
+        if not room:
+            return self.hold("memory: not enough physical RAM for a background route")
+        with self.lock:
+            running = slot in self.lanes and self.lanes[slot].process is not None
+            full = not running and self.alive() >= room
+        if slot >= room or full:
             return "the machine has no room for another lane now"
         return self.waited()
 
@@ -366,7 +375,8 @@ class Ahead:
 
     def waited(self):
         import planning
-        return self.hold(self.machine() or ("someone asked for a plan or a way" if planning.asked_now(self.hub) else None))
+        why = self.machine() or ("someone asked for a plan or a way" if planning.asked_now(self.hub) else None)
+        return self.hold(why) if why or self.room() else None
 
     def free_for_trips(self):
         return self.building() or self.waited()
@@ -385,6 +395,8 @@ class Ahead:
 
     @staticmethod
     def memory():
+        if workers.ram_pressure():
+            return "memory: physical RAM is at least {:.0%} full".format(workers.MEMORY_BAR)
         use = memory_use()
         if use is not None and use >= HOLD_SHARE:
             return f"memory: {use:.0%} of the commit limit in use"
@@ -503,7 +515,8 @@ class Ahead:
         here = planning.here_now(hub)
         anchor = (here[0], round(float(here[1]), 1), round(float(here[2]), 1)) if here else None
         lane = Lane(hub, wanted=lambda: self.wanted(sig), hold=lambda: self.idle(slot) is not None,
-                    drop=lambda: (memory_use() or 0.0) >= DROP_SHARE, pool=planning.ahead_pool(slot))
+                    drop=lambda: workers.ram_pressure() or (memory_use() or 0.0) >= DROP_SHARE,
+                    pool=planning.ahead_pool(slot))
         with self.lock:
             self.lanes[slot] = lane
             self.running[slot] = {"key": key, "level": level, "since": round(time.time()), "name": self.label(key)}
@@ -595,7 +608,7 @@ class Ahead:
                    "ways": {"kept": sum(r.get("kept") or 0 for r in records),
                             "asked": sum(r.get("asked") or 0 for r in records)},
                    "failures": self.failures,
-                   "estimate": {"secondsLeft": round(mean * left / room) if mean is not None else None,
+                   "estimate": {"secondsLeft": round(mean * left / room) if mean is not None and room else None,
                                 "secondsAnAsking": round(mean) if mean is not None else None}}
             os.makedirs(self.folder, exist_ok=True)
             store.save_json(os.path.join(self.folder, SUMMARY), out)

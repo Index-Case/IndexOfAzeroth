@@ -40,6 +40,10 @@ def bends(pts, keep):
     n = len(pts)
     if n <= 2:
         return pts
+    if nav.WAYLOOP in ("rust", "check") and pts.dtype == np.float64 and pts.shape == (n, 2):
+        turns = native.call("leg_bends", np.ascontiguousarray(pts), keep)
+        if turns is not None:
+            return pts[turns]
     kept = np.zeros(n, bool)
     kept[0] = kept[-1] = True
     stack = [(0, n - 1)]
@@ -906,10 +910,13 @@ class Region:
     def weak(self):
         got = getattr(self, "_weak", None)
         if got is None:
-            a = np.concatenate([self.t_edges[0], self.f_edges[0], self.joins[0]])
-            b = np.concatenate([self.t_edges[1], self.f_edges[1], self.joins[1]])
-            graph = coo_matrix((np.ones(len(a), np.int8), (a, b)), shape=(self.n, self.n)).tocsr()
-            lab = connected_components(graph, directed=True, connection="weak")[1]
+            edges = getattr(self, "edges", None)
+            lab = native.call("region_sections", self.n, *edges) if edges and nav.WAYLOOP in ("rust", "check") else None
+            if lab is None:
+                a = np.concatenate([self.t_edges[0], self.f_edges[0], self.joins[0]])
+                b = np.concatenate([self.t_edges[1], self.f_edges[1], self.joins[1]])
+                graph = coo_matrix((np.ones(len(a), np.int8), (a, b)), shape=(self.n, self.n)).tocsr()
+                lab = connected_components(graph, directed=True, connection="weak")[1]
             got = self._weak = (lab, np.bincount(lab, minlength=1))
         return got
 

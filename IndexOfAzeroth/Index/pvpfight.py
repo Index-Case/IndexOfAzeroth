@@ -69,7 +69,7 @@ def sequence(f, facts):
     for e in events:
         if e["e"] == "SWING_DAMAGE_LANDED" and e.get("iu") and e.get("ig") == e.get("dg"):
             landed.setdefault((e["t"], e.get("sg"), e.get("dg")), []).append(e["iu"])
-    killing = {(d["at"], d["by"], d["who"], d["spell"]) for d in f["died"] if d["by"]}
+    killing = {(d["at"], d["by"], d["who"], d["spell"]): d["confirmed"] for d in f["died"] if d["by"]}
     casts = _shown_casts(events)
     out = []
     for i, e in enumerate(events):
@@ -123,10 +123,10 @@ def sequence(f, facts):
                 line["ab"] = soaked
             if kind.startswith("SWING") or (facts(e.get("sp")) or {}).get("auto"):
                 line["auto"] = 1
-        if line["k"] == "hit" and (e["t"], e.get("sg"), e.get("dg"), None if kind.startswith("SWING") else
-                                   e.get("spn")) in killing:
-            line["kb"] = 1
-            killing.discard((e["t"], e.get("sg"), e.get("dg"), None if kind.startswith("SWING") else e.get("spn")))
+        if line["k"] == "hit":
+            blow = (e["t"], e.get("sg"), e.get("dg"), None if kind.startswith("SWING") else e.get("spn"))
+            if blow in killing:
+                line["kb" if killing.pop(blow) else "lastHit"] = 1
         out.append(line)
     return out
 

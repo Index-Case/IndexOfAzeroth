@@ -4,7 +4,7 @@
 title = Financials
 intro.p1 = Financials shows where a character's money came from and where it went, and how much gold the character had on hand over time.
 scope = Scope and time
-scope.p1 = The keys at the top show one character or every character on the Alts panel together. The range keys set the time span for every panel. Dragging across a time chart sets a custom span.
+scope.p1 = The keys at the top show one character or every character on the Alts panel together. All panels share a time range. Use the wheel over a time chart to zoom around the pointer or drag to select a range. Reset restores the last preset.
 views = Chart, Diagram and Table
 views.p1 = Each panel switches between a chart, a diagram and a table. The table holds every value the chart shows.
 gaps = Days with no data

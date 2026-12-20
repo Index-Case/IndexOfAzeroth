@@ -112,7 +112,7 @@ function crtChartSvg(d, shown, w) {
   const most = Math.max(0, ...gold.map((b) => b.parts[0]?.v || 0));
   const goldSvg = most ? ckBarsSvg({ id: "crt-gold", width: w, high: CRT_GOLD, view, scale, bins: gold,
     values: { ...valueTicks(most, 3), label: goldText }, legend: [{ look: "s1", name: crtW("chart.gold.key") }] })
-    : `<p class="muted">${esc(crtW("chart.gold.none"))}</p>`;
+    : cthEmptyPlot("crt-gold", view, w, CRT_GOLD, crtW("chart.gold.none"));
   return `${bars}<h4 class="cth-sub">${esc(crtW("chart.gold"))}</h4>${goldSvg}`;
 }
 
@@ -247,7 +247,7 @@ function crtPanelHtml() {
     const shown = crtShown(d);
     const inner = view === "table" ? `<div class="ctm-table">${ckTable({ id: "crt-record", columns: crtColumns(d), rows: shown, sort: { key: "posted", down: true } })}</div>${
       crtItemsHtml(d)}${crtSalesHtml(d)}${crtBidsHtml(d)}`
-      : view === "chart" ? `<h4 class="cth-sub">${esc(crtW("chart.title"))}</h4><div class="tc-box"><div class="crt-plot" data-crt-plot="chart"></div></div>`
+      : view === "chart" ? `<h4 class="cth-sub">${esc(crtW("chart.title"))}</h4><div class="tc-box"><div class="crt-plot ck-drag" data-crt-plot="chart"></div></div>`
         : `<h4 class="cth-sub">${esc(crtW("diagram.flow"))}</h4><div class="crt-plot" data-crt-plot="flow"></div><h4 class="cth-sub">${
           esc(crtW("diagram.took"))}</h4><div class="crt-plot" data-crt-plot="took"></div>`;
     body = `${crtLinesHtml(d, shown)}${inner}`;
@@ -262,6 +262,6 @@ function crtDraw() {
   for (const host of $("counting").querySelectorAll(".crt-plot")) {
     const w = Math.max(240, Math.floor(host.clientWidth)), what = host.dataset.crtPlot;
     const draw = { chart: () => crtChartSvg(d, shown, w), flow: () => crtFlowSvg(d, shown, w), took: () => crtTookHtml(d, shown, w) }[what];
-    if (draw) setHtml(host, draw());
+    if (draw) setHtml(host, draw() + (what === "chart" ? CK_PICK_BOX : ""));
   }
 }

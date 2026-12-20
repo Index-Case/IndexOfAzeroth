@@ -556,6 +556,14 @@ def load_patrols(homes=False, shares=False):
 
 def along(route, step):
     import numpy as np
+    import native
+    if (native.available("walk_samples") and isinstance(route, np.ndarray) and route.dtype == np.float32
+            and route.shape == (len(route), 2) and len(route) >= 4 and step > 0):
+        lengths = np.hypot(*np.diff(route, axis=0).T)
+        counts = np.maximum(1, lengths // step).astype(np.int64)
+        points = native.call("walk_samples", route.ravel(), counts)
+        if points is not None:
+            return list(points.reshape(-1, 2))
     out = [route[0]]
     for a, b in zip(route, route[1:]):
         n = max(1, int(np.hypot(*(b - a)) // step))

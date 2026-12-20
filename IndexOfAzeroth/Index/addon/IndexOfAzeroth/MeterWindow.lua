@@ -439,6 +439,13 @@ function History.Build(body)
   v.head = Heading(body, T["history.title"], 0, 0)
   v.chart = UI.Chart(body, BODY_W, 120)
   v.chart:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -16)
+  v.kill = UI.Chart(body, BODY_W, 120)
+  v.kill:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, -16)
+  v.killHead = Heading(body, "", 0, 0)
+  v.empty = UI.Text(v.kill, "GameFontHighlightSmall", C.muted, "CENTER")
+  v.empty:SetPoint("CENTER")
+  v.empty:SetWidth(330)
+  v.empty:SetText(T["history.no.kills"])
   local older = UI.Text(body, "GameFontHighlightSmall", C.muted)
   older:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -139)
   older:SetText(T["history.older"])
@@ -448,6 +455,7 @@ function History.Build(body)
   local mean = UI.Text(body, "GameFontHighlightSmall", C.cyan, "CENTER")
   mean:SetPoint("TOP", body, "TOP", 0, -139)
   mean:SetText(Fill(T["history.mean"], { n = M.ROLLING }))
+  v.mean = mean
   v.summary = UI.Text(body, "GameFontHighlight", C.ivory)
   v.summary:SetWordWrap(false)
   v.summary:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -158)
@@ -477,25 +485,67 @@ function History.Build(body)
   end)
 end
 
+local function KillChart(v, times)
+  local values, line, peak, n, seconds, count, total = {}, {}, 0, 0, 0, 0, 0
+  for i = math.max(1, #times - v.COLS + 1), #times do
+    local row = times[i]
+    n = n + row[1]
+    total = total + row[2]
+    seconds, count = seconds + row[2], count + row[1]
+    if #values >= M.ROLLING then
+      local old = times[i - M.ROLLING]
+      seconds, count = seconds - old[2], count - old[1]
+    end
+    values[#values + 1] = row[2] / row[1]
+    line[#line + 1] = seconds / count
+    peak = math.max(peak, values[#values])
+  end
+  v.kill:Clear()
+  v.empty:SetShown(n == 0)
+  v.killHead:SetText(n > 0 and ns.Count("game.meter.history.kills", n, { secs = Num(total / n, true) }) or T["col.kill"])
+  if n > 0 then
+    v.kill:Columns(values, peak, C.gold)
+    v.kill:Line(line, peak, C.cyan)
+    v.kill.top:SetText(Fill(T["history.seconds"], { secs = Num(peak, true) }))
+  end
+end
+
 function History.Draw(st)
   local v, m = History, M.Store()
-  local n = st.n
-  local values, max = {}, 0
-  for i = math.max(1, n - v.COLS + 1), n do
-    values[#values + 1] = st.dps[i]
-    max = math.max(max, st.dps[i])
+  local graph = M.Opts().graph
+  local both = graph == "both"
+  local width = both and (BODY_W - 8) / 2 or BODY_W
+  v.chart:SetShown(graph ~= "kill")
+  v.head:SetShown(graph ~= "kill")
+  v.kill:SetShown(graph ~= "dps")
+  v.killHead:SetShown(graph ~= "dps")
+  v.chart:Resize(width, 120)
+  if graph ~= "dps" then
+    v.kill:Resize(width, 120)
+    v.killHead:ClearAllPoints()
+    v.killHead:SetPoint("TOPLEFT", v.body, "TOPLEFT", BODY_W - width, 0)
+    KillChart(v, st.times)
   end
-  v.chart:Clear()
-  v.chart:Columns(values, max, C.gold)
-  v.chart:Line(S.Rolling(values, M.ROLLING), max, C.cyan)
-  v.chart.top:SetText(Num(max, true))
-  v.head:SetText(n > v.COLS and Fill(T["history.title.newest"], { n = v.COLS }) or T["history.title"])
+  v.mean:SetText(Fill(T[graph == "dps" and "history.mean" or "history.averages"], { n = M.ROLLING }))
+  local n = st.n
+  if graph ~= "kill" then
+    local values, max = {}, 0
+    for i = math.max(1, n - v.COLS + 1), n do
+      values[#values + 1] = st.dps[i]
+      max = math.max(max, st.dps[i])
+    end
+    v.chart:Clear()
+    v.chart:Columns(values, max, C.gold)
+    v.chart:Line(S.Rolling(values, M.ROLLING), max, C.cyan)
+    v.chart.top:SetText(Num(max, true))
+    v.head:SetText(n > v.COLS and Fill(T["history.title.newest"], { n = v.COLS }) or T["history.title"])
+  end
   v.summary:SetText(Fill(T["history.summary"], { count = Fights(n), dps = Num(st.sum / n, true),
                                                  dmg = Num(st.dmg), time = Clock(st.secs) }))
   local shown, y, stops = 0, 0, { 0 }
   for i = n, math.max(1, n - v.ROWS + 1), -1 do
     local at = st.at[i]
-    local fields = m.f[at] and M.Unpack(m.f[at])
+    local fields = st.rows[at]
     if fields then
       shown = shown + 1
       local row = v.Row(shown)
@@ -691,7 +741,7 @@ function Compare.Draw(st)
     RowName(dim, g, cells[1])
     cells[2]:SetText(g.n)
     cells[3]:SetText(Num(g.mean, true))
-    cells[5]:SetText(Clock(g.kill))
+    cells[5]:SetText(g.kill and Fill(T["history.seconds"], { secs = Num(g.kill, true) }) or T["tile.unknown"])
     cells[6]:SetText(g.each and Num(g.each) or T["tile.unknown"])
     cells[7]:SetText(g.hits > 0 and Share(g.critShare, 1) or "")
     cells[8]:SetText(g.hits > 0 and Share(g.missShare, 1) or "")
@@ -837,6 +887,10 @@ local FILTERS = {
     words = { single = "filter.foes.single", multi = "filter.foes.multi", all = "filter.foes.all" } },
   { opt = "place", values = { "all", "open", "dungeon" },
     words = { all = "filter.place.all", open = "filter.place.open", dungeon = "filter.place.dungeon" } },
+  { opt = "target", values = { "all", "mobs", "players" },
+    words = { all = "filter.target.all", mobs = "filter.target.mobs", players = "filter.target.players" } },
+  { opt = "graph", values = { "dps", "both", "kill" },
+    words = { dps = "filter.graph.dps", both = "filter.graph.both", kill = "filter.graph.kill" } },
 }
 
 local function Build()
@@ -846,6 +900,7 @@ local function Build()
   win:SetPoint("CENTER")
   win:SetFrameStrata("HIGH")
   win:SetMovable(true)
+  win:SetScript("OnHide", function() state.pass = nil end)
   win:SetClampedToScreen(true)
   win:EnableMouse(true)
   win:RegisterForDrag("LeftButton")
@@ -905,8 +960,8 @@ local function Build()
   ns.OnTick(win, T["part.sums"], nil, function()
     local st = state.pass
     if not (st and not st.done and views[state.tab].sums) or ns.InFight() then return end
-    S.Step(st, M.STEP)
-    M.Draw()
+    S.Step(st, st.rows[st.i + 1] and 2 * M.STEP or M.STEP)
+    if st.done then M.Draw() else parts.empty:SetText(Fill(T["working"], { done = Num(st.i), all = Num(st.all) })) end
   end)
   win:Hide()
   state.built = true
@@ -917,8 +972,17 @@ local function Layout(view, left)
   parts.filterRow:SetShown(view.filtered or false)
   if view.filtered then
     local o = M.Opts()
-    for i, filter in ipairs(FILTERS) do parts.filters[i].label:SetText(T[filter.words[o[filter.opt]]]) end
-    keysY = UI.LayKeys(parts.filters, parts.filterRow, 0, 0, BODY_W, 120, 4, KEYS_H) + KEYS_H + 4
+    local keys = {}
+    for i, filter in ipairs(FILTERS) do
+      local key = parts.filters[i]
+      if filter.opt == "graph" and view ~= History then
+        key:Hide()
+      else
+        key.label:SetText(T[filter.words[o[filter.opt]]])
+        keys[#keys + 1] = key
+      end
+    end
+    keysY = UI.LayKeys(keys, parts.filterRow, 0, 0, BODY_W, 120, 4, KEYS_H) + KEYS_H + 4
     local lines = {}
     if left and left.noFoes > 0 then
       lines[#lines + 1] = ns.Count("game.meter.left.foes", left.noFoes, { key = T["filter.foes.all"] })
@@ -957,7 +1021,7 @@ function M.Draw()
   if not m or #m.f == 0 then
     words = T["empty.none"]
   elseif view.sums then
-    if not S.Fresh(state.pass) then state.pass = S.Begin() end
+    if not S.Fresh(state.pass) then state.pass = S.Begin(state.pass) end
     st = state.pass
     if not st.done then
       words = Fill(T["working"], { done = Num(st.i), all = Num(st.all) })

@@ -71,7 +71,7 @@ from gamedata import ITEM_TIPS, SPELL_TIPS, item_ids, item_infos, load_todo, men
 import sailings
 from planning import (me_record, NoRoom, asked_epic, last_ask, open_asks, open_saved, saved_plans, planning_why, carried_now, covered_split, game_prices, playing_char, playing_now, prof_panel,
                       profession_summary, quest_marks, quest_zones, quests_done, round_or_through, start_fresh, wanted, way_danger, weigh_route, camp_opens,
-                      camp_state, class_chains, planned_blind, quest_levels_of, route_travel, skips_held, speed_offer, your_spec, UNDER_ROCK,
+                      camp_state, class_chains, game_waits, planned_blind, quest_levels_of, route_travel, skips_held, speed_offer, your_spec, UNDER_ROCK,
                       quest_epic, dungeons_out_of, quest_colours_of, Playing)
 from gathering import (GATHER_SEARCH_KEEP, GRIND_MAPS_MOST, GRIND_SEARCH_SECONDS, SEARCHES_MOST, GatherSearch,
                        _searches_lock, camp_walk, safest_way, sweep_reach)
@@ -727,6 +727,18 @@ def level_range(text):
     return int(lo), int(hi) if hi else None
 
 
+def wait_for_inputs(hub, character, key, limit=30):
+    end = time.monotonic() + limit
+    while character == hub.characters.current:
+        version = hub.version
+        reason = game_waits(hub, key)
+        if not reason or time.monotonic() >= end:
+            return reason
+        with hub.cond:
+            hub.cond.wait_for(lambda: hub.version != version, timeout=max(0, min(1, end - time.monotonic())))
+    return "waiting for the original character"
+
+
 @serves("GET", "/api/epic")
 def get_epic(h, hub):
     q = h.query()
@@ -736,6 +748,10 @@ def get_epic(h, hub):
         levels = [level_range(r) for r in (q.get("levels") or "").split(".") if r]
         colours = quest_colours_of(q["key"], [c for c in (q.get("colours") or "").split(".") if c])
         out = dungeons_out_of(q["key"], [k for k in (q.get("out") or "").split(".") if k])
+        if q.get("waitFor"):
+            waiting = wait_for_inputs(hub, q["waitFor"], q["key"])
+            if waiting:
+                return h.send_json({"waiting": waiting}, status=409)
         body = carried_now(hub, asked_epic(hub, q["key"], anchor, parked=parked, quest_levels=levels, dungeons_out=out,
                                            quest_colours=colours, **indoors_kw({"1": True, "0": False}.get(q.get("indoors")))))
     except (KeyError, ValueError):
@@ -1017,7 +1033,8 @@ def get_classspells(h, hub):
                         "trees": talent_trees(c, cid), "spec": upgrades.spec_tree(st.get("nums") or {}) if mine else 0,
                         "talentPlan": talentplan.talent_plan(c, cid, (talentplan.builds().get("classes") or {}).get(str(cid)),
                                                              st.get("nums") or {}, hub.talentranks.ranks(hub.characters.current),
-                                                             level, hub.characters.talent_build(), legacynodes.points(me)) if mine else None,
+                                                             level, hub.characters.talent_build(), legacynodes.points(me),
+                                                             hub.characters.leveling_build()) if mine else None,
                         **({"petTrainer": nearest_service(hub, "pettrainer")} if mine and any(s.get("pet") == "trainer" for v in levels.values()
                                                                                             for s in v["spells"]) else {})})
 
@@ -1253,7 +1270,8 @@ def post_talentbuild(h, hub, body):
         return h.send_error(409, "The game hasn't said who's playing yet")
     if build and not any(b.get("key") == build for b in (talentplan.builds().get("classes") or {}).get(str(cid)) or ()):
         return h.send_error(404)
-    return h.send_json({"changed": hub.characters.talent_build(build, pick=True)})
+    leveling = isinstance(body, dict) and body.get("leveling") is True
+    return h.send_json({"changed": hub.characters.talent_build(build, pick=True, leveling=leveling)})
 
 
 @serves("POST", "/api/profepics",
@@ -1324,12 +1342,18 @@ def get_statweights(h, hub):
 
 def stat_rows(hub, weights):
     you = your_spec(hub, weights)
-    specs = ((weights.get("classes") or {}).get(str(you["cls"])) or {}).get("specs") or ()
+    specs = upgrades.stat_choices(weights, you["cls"], Playing(hub).level)
     rows = []
     for s in specs:
         got = your_spec(hub, weights, pick=s["name"])
-        rows.append({"name": s["name"], "role": s.get("role"), "row": got["row"], "default": got["default"]})
-    return {"pick": you["name"] if you["picked"] else None, "played": you["played"], "specs": rows}
+        rows.append({"name": s["name"], "role": s.get("role"), "row": got["row"], "default": got["default"],
+                     "spec": s.get("original", s["name"]), "classId": you["cls"]})
+        if "profile" in s:
+            profile = s["profile"]
+            rows[-1]["covered"] = sorted(set(profile["w"]) | set(profile["order"]))
+    auto = you.get("auto", you["played"])
+    return {"pick": you["name"] if you.get("manual", you["picked"]) else None,
+            "played": auto, "specs": rows}
 
 
 @serves("GET", "/api/statorder")
@@ -1344,7 +1368,8 @@ def post_statorder(h, hub, body):
     if not weights or not key:
         return h.send_error(404)
     body = body if isinstance(body, dict) else {}
-    names = {s["name"] for s in ((weights.get("classes") or {}).get(str((hub.status or {}).get("classId"))) or {}).get("specs") or ()}
+    me = Playing(hub)
+    names = {s["name"] for s in upgrades.stat_choices(weights, me.class_id, me.level)}
     if "pick" in body:
         ok = (body["pick"] is None or body["pick"] in names) and hub.statorder.pick(key, body["pick"])
     else:
@@ -2111,7 +2136,11 @@ def post_pending(h, hub, body):
         page = body.get("page") if isinstance(body.get("page"), str) else ""
         what = body.get("what") if isinstance(body.get("what"), str) else ""
         paste = body.get("paste") if isinstance(body.get("paste"), str) and len(body["paste"]) <= 20000 else ""
-        written = bool(hub.pending) and hub.pending.set(line, playing_now(hub), title[:80], page[:40], what[:12], paste)
+        character = body.get("character")
+        if character and character != hub.characters.current:
+            return h.send_json({"written": False})
+        owner = playing_char(hub) if character else playing_now(hub)
+        written = bool(hub.pending) and hub.pending.set(line, owner, title[:80], page[:40], what[:12], paste)
     elif body.get("clear") is True:
         written = bool(hub.pending) and hub.pending.clear(body.get("kind") if body.get("kind") in ("go", "loop") else "go")
     else:
@@ -2150,6 +2179,13 @@ def post_shared_epic(h, hub, body):
         return h.send_error(400)
     if not hub.shared:
         return h.send_json({"started": False})
+    character = body.get("character")
+    if character:
+        if character != hub.characters.current:
+            return h.send_json({"started": False, "changed": True})
+        waiting = wait_for_inputs(hub, character, key, 30 if body.get("wait") else 0)
+        if waiting:
+            return h.send_json({"started": False, "waiting": waiting})
     version, last, side = (hub.shared.data or {}).get("version"), hub.shared.run_start, body.get("side") is True
     try:
         started = start_fresh(hub, key, anchor, plan_mode(body.get("mode")), parked, side=side,

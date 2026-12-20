@@ -109,6 +109,7 @@ def _first_gone(events, start, end):
 
 def breakdown(events, start, end, carried=None, where=None):
     rows, on, hits, foes, acts, inside = {}, {"h": 0, "c": 0, "d": 0, "m": {}}, [], {}, [], []
+    first, levels, targets = {}, {}, set()
     out = {"t": start, "end": end, "dmg": 0, "ok": 0, "heal": 0, "oh": 0, "died": False, "group": False}
     marks = {"up": {}, "down": {}}
     carried = carried or {"up": (), "down": ()}
@@ -118,6 +119,10 @@ def breakdown(events, start, end, carried=None, where=None):
         if e.get("k") != "c" or not start <= e["t"] <= end:
             continue
         inside.append(e)
+        if (e.get("ig") or "").startswith("Creature-"):
+            level = e.get("nl") or (e.get("iu") or {}).get("lv")
+            if level and level > 0:
+                levels[e["ig"]] = level
         kind, sf, df = e["e"], e.get("sf", 0), e.get("df", 0)
         mine_s, mine_d = gamelogs.mine(sf), gamelogs.mine(df)
         amount = e.get("a") or 0
@@ -153,6 +158,12 @@ def breakdown(events, start, end, carried=None, where=None):
                 if amount:
                     hits.append((e["t"] - start, amount))
                     unit = e.get("dg") or e.get("dn")
+                    if unit not in foes:
+                        guid = e.get("dg") or ""
+                        targets.add("players" if guid.startswith("Player-") else
+                                    "mobs" if guid.startswith("Creature-") and not gamelogs.player_controlled(df) else None)
+                        if guid:
+                            first[guid] = e["t"]
                     row["nt"].add(unit)
                     foe = foes.setdefault(unit, [gamelogs.npc_of(e.get("dg")), e.get("dn"), 0, None])
                     foe[2] += amount
@@ -184,10 +195,19 @@ def breakdown(events, start, end, carried=None, where=None):
     for at, amount in hits:
         line[min(len(line) - 1, int(at))] += amount
     kills = DayRecord.kills_in(inside)
+    elapsed = []
     for k in kills:
         foe = foes.get(k["guid"])
-        if foe:
-            foe[3] = round(max(0.0, k["t"] - start), 1)
+        if foe and k["guid"] in first and k["t"] >= first[k["guid"]]:
+            foe[3] = round(k["t"] - start, 1)
+            elapsed.append(k["t"] - first[k["guid"]])
+    if elapsed:
+        out["timed"] = [len(elapsed), round(sum(elapsed), 3)]
+    if len(targets) == 1 and None not in targets:
+        out["targets"] = targets.pop()
+    if foes and foes.keys() <= levels.keys():
+        known = [levels[unit] for unit in foes]
+        out["levels"] = [min(known), max(known)]
     enemies = sorted(foes.values(), key=lambda f: (-f[2], f[1] or ""))
     total = sum(f[2] for f in enemies)
     out.update(ps=[round(x) for x in line], act=round(max(acts) - min(acts), 1) if acts else 0.0,

@@ -14,6 +14,22 @@ const METER_SESSION_GAP = 1200;
 const METER_BREAK = 600;
 const METER_MARK_RANKS = { level: 5, weapon: 4, talent: 3, gear: 2, spell: 1 };
 const METER_BASE_LEAST = 8;
+const METER_KILL_SPAN = 10;
+
+function meterKillSeries(series) {
+  const timed = [];
+  let total = 0, kills = 0;
+  for (const f of series) {
+    if (!(f.timed?.[0] > 0)) continue;
+    const [n, seconds] = f.timed;
+    total += seconds;
+    kills += n;
+    const old = timed.at(-METER_KILL_SPAN);
+    if (old) { total -= old.timed[1]; kills -= old.timed[0]; }
+    timed.push({ ...f, seconds: seconds / n, average: total / kills });
+  }
+  return timed;
+}
 
 function meterBaselines(fights) {
   const by = {}, bases = {};
@@ -106,6 +122,6 @@ function meterMark(e, named) {
 }
 
 if (typeof module === "object") {
-  module.exports = { METER_RECENT_DAYS, METER_RECENT_FIGHTS, METER_SMOOTH_HALF, METER_ZOOM_LEAST, METER_PICK_LEAST, METER_SHOWN_LEAST,
+  module.exports = { meterKillSeries, METER_RECENT_DAYS, METER_RECENT_FIGHTS, METER_SMOOTH_HALF, METER_ZOOM_LEAST, METER_PICK_LEAST, METER_SHOWN_LEAST,
     METER_MARGIN, METER_MARK_RANKS, METER_SESSION_GAP, METER_BREAK, METER_BASE_LEAST, meterBaselines, meterSeries, meterLevelGain, meterUnbased, meterScale, meterWhole, meterRecent, meterLanes, meterUndated, meterMark };
 }

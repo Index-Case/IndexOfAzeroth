@@ -154,10 +154,29 @@ def placed(w, order):
     return out, row
 
 
-def spec_info(weights, cls, nums, role=None, ranks=None, *, level, pick=None, orders=None):
+def stat_choices(weights, cls, level):
+    for spec in (weights.get("classes", {}).get(str(cls)) or {}).get("specs", ()):
+        yield spec
+        if (level or 0) >= SET_60:
+            for profile in spec.get("profiles", ()):
+                yield {**spec, "name": profile["name"], "original": spec["name"], "profile": profile}
+
+
+def profile_weights(w, profile):
+    values = {**w, **profile["w"]}
+    values = {k: v for k, v in values.items() if v}
+    if profile["order"]:
+        row = stat_order(values)
+        names = [k for k in profile["order"] if k in row]
+        it = iter(names)
+        values, _ = placed(values, [next(it) if k in names else k for k in row])
+    return values
+
+
+def spec_info(weights, cls, nums, role=None, ranks=None, *, level, pick=None, orders=None, solo=False):
     got = specs_for(weights, cls, spec_tree(nums) or LEVELING_TREE.get(cls), role)
     played = got[0].get("name") if got else ""
-    chosen = [s for s in ((((weights or {}).get("classes") or {}).get(str(cls)) or {}).get("specs") or ()) if pick and s.get("name") == pick]
+    chosen = [s for s in stat_choices(weights or {}, cls, level) if s.get("name") == pick] if pick else []
     s = (chosen or got or [{}])[0]
     block = spec_set(s, level)
     w, talents, held = block.get("w") or {}, [], []
@@ -179,6 +198,10 @@ def spec_info(weights, cls, nums, role=None, ranks=None, *, level, pick=None, or
                     mine[t["stat"]] = round(mine.get(t["stat"], 0) + t["per"][rank - 1], 4)
             _resolved["kept"][key] = mine
         w = _resolved["kept"][key]
+    if solo and (level or 1) < SET_60 and s.get("solo"):
+        w = profile_weights(w, {"w": {}, "order": s["solo"]})
+    if s.get("profile"):
+        w = profile_weights(w, s["profile"])
     base, default = w, stat_order(w)
     w, row = placed(w, (orders or {}).get(s.get("name")))
     return {"name": s.get("name") or "", "w": w, "talents": talents, "known": ranks is not None, "played": played or "",

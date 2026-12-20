@@ -138,11 +138,13 @@ function ckRangeOf() {
   const kept = ckStored("range");
   return CK_RANGES.some(([k]) => k === kept) ? kept : "30d";
 }
-function ckRangeHtml(range, picked = false) {
-  const keys = CK_RANGES.map(([k]) => `<button type="button" class="key small" data-ck-range="${k}" aria-pressed="${!picked && k === range}"
+const ckReset = (attr, enabled, tip) => `<button type="button" class="key small" ${attr} title="${esc(ckW(tip))}"${enabled ? "" : " disabled"}>${esc(ckW("range.reset"))}</button>`;
+
+function ckRangeHtml(range, picked, panel) {
+  const keys = CK_RANGES.map(([k]) => `<button type="button" class="key small" id="${panel}-range-${k}" data-ck-range="${k}" aria-pressed="${!picked && k === range}"
     title="${esc(ckW("range.tip"))}">${esc(ckW(`range.${k}`))}</button>`).join("");
-  const pick = picked ? `<span class="ck-picked" title="${esc(ckW("range.picked.tip"))}">${esc(ckW("range.picked"))}</span>` : "";
-  return `<span class="ck-range" role="group">${keys}${pick}</span>`;
+  const reset = ckReset(`id="${panel}-range-reset" data-ck-range="${range}"`, picked, "range.reset.tip");
+  return `<span class="ck-range" role="group">${keys}${reset}</span>`;
 }
 function ckSnapshotHtml(due, now = Date.now() / 1000) {
   if (!due) return "";
@@ -170,17 +172,100 @@ function ckRangeView(range, whole, now = Date.now() / 1000) {
   return { from: now - (secs || 30 * CK_DAY), to: now };
 }
 
-function ckDragRange(host, picked) {
-  let on = null;
-  const view = () => ({ from: +on.dataset.from, to: +on.dataset.to });
-  const axis = zoomAxis({ axis: () => on, box: () => on.querySelector(".ck-pick"), view, whole: () => (on ? view() : null),
-    show: () => {}, picked, click: () => {} });
-  host.addEventListener("pointerdown", (e) => {
-    on = e.button === 0 ? e.target.closest?.(".ck-drag") : null;
-    if (on) axis.down(e);
+const CK_PICK_BOX = '<div class="ck-pick" hidden></div>';
+
+function ckWatchWidth(draw) {
+  let host, width, frame;
+  const observer = new ResizeObserver(() => {
+    if (!host?.clientWidth || host.clientWidth === width || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      if (host?.clientWidth && host.clientWidth !== width) draw();
+    });
   });
-  addEventListener("pointermove", (e) => { if (on) axis.move(e); });
-  addEventListener("pointerup", (e) => { if (on) axis.up(e); });
+  return (plot) => {
+    if (plot !== host) {
+      observer.disconnect();
+      host = plot;
+      if (host) observer.observe(host);
+    }
+    width = host?.clientWidth;
+  };
+}
+
+function ckTimeTarget(e) {
+  const svg = e.target.closest?.("svg.tc");
+  const plot = svg?.closest(".ck-drag");
+  if (!plot) return null;
+  const bounds = svg.getBoundingClientRect();
+  return e.clientX >= bounds.left && e.clientX <= bounds.left + bounds.width ? { svg, plot } : null;
+}
+
+function ckDragRange(host, rangeFor) {
+  let drag = null, timer = 0, frame = 0, pending = null;
+  const clear = () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    pending = null;
+  };
+  const finish = () => {
+    if (drag || !pending) return;
+    const draw = pending;
+    clear();
+    draw();
+  };
+  const axisFor = ({ svg, plot }, wheel) => {
+    const { view, whole, set, draw, preview } = rangeFor(plot);
+    if (!whole || !(whole.to > whole.from)) return null;
+    return zoomAxis({
+      axis: () => svg, box: () => plot.querySelector(".ck-pick"), view: () => view,
+      least: Math.min(ZOOM_LEAST, view.to - view.from),
+      whole: () => wheel ? whole : view,
+      show: (next) => {
+        if (next.from === view.from && next.to === view.to) return;
+        const full = next.from <= whole.from + 1e-6 && next.to >= whole.to - 1e-6;
+        set(full ? null : next);
+        clear();
+        if (!wheel) return draw();
+        pending = draw;
+        if (preview) frame = requestAnimationFrame(() => { if (!drag) preview(); });
+        timer = setTimeout(finish, 80);
+      },
+      click: () => {},
+    });
+  };
+  host.addEventListener("wheel", (e) => {
+    if (drag || e.ctrlKey || !e.deltaY) return;
+    const target = ckTimeTarget(e);
+    if (target) axisFor(target, true)?.wheel(e);
+  }, { passive: false });
+  host.addEventListener("pointerdown", (e) => {
+    const target = e.button === 0 && ckTimeTarget(e);
+    if (!target) return;
+    const axis = axisFor(target, false);
+    if (!axis) return;
+    drag = { plot: target.plot, axis, id: e.pointerId };
+    axis.down(e);
+  });
+  addEventListener("pointermove", (e) => {
+    if (drag?.plot.isConnected && drag.id === e.pointerId) drag.axis.move(e);
+  });
+  addEventListener("pointerup", (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    if (drag.plot.isConnected) drag.axis.up(e);
+    drag = null;
+    finish();
+  });
+  const cancel = () => {
+    if (!drag) return;
+    const box = drag.plot.querySelector(".ck-pick");
+    if (box) box.hidden = true;
+    drag = null;
+    finish();
+  };
+  addEventListener("pointercancel", cancel);
+  addEventListener("blur", cancel);
+  return { clear, pending: () => !!pending };
 }
 
 

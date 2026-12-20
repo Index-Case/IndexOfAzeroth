@@ -1051,8 +1051,8 @@ def strip_loop(hub, source=None):
             if message == "anchor not found":
                 message = "The strip isn't visible. Is the WoW window on screen and uncovered?"
             window = read.sight if read.error is not None else "shown"
-            if message != last_message or window != last_window:
-                hub.publish(link={"ok": False, "message": message, "window": window})
+            if message != last_message or window != last_window or read.running != hub.link.get("gameRunning"):
+                hub.publish(link={"ok": False, "message": message, "window": window, "gameRunning": read.running})
                 last_message, last_window = message, window
         except Exception as e:
             errors += 1

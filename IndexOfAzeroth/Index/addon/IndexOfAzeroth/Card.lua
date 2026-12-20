@@ -145,6 +145,51 @@ end
 
 local folded, combatFolded, listFor = false, false, nil
 local ui = {}
+
+do
+  local path = "Interface\\AddOns\\IndexOfAzeroth\\Media\\guide-"
+  local art = {
+    { "TOPLEFT", "top-left", { "a", 1516, 1603 }, { "b", 1326, 1564 }, { "c", 969, 812 } },
+    { "TOPRIGHT", "top-right", { "a", 1698, 1232 }, { "b", 1166, 920 }, { "c", 1407, 1738 } },
+    { "BOTTOMLEFT", "bottom-left", { "a", 1208, 628 }, { "b", 1166, 1483 }, { "c", 1011, 1415 } },
+    { "BOTTOMRIGHT", "bottom-right", { "a", 1034, 2245 }, { "b", 785, 960 }, { "c", 1816, 1825 } },
+  }
+  local frame = card:CreateTexture(nil, "BACKGROUND", nil, 1)
+  frame:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
+  frame:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -1, 1)
+  frame:SetTexture(path .. "whole-frame.tga")
+  local pieces = {}
+  for i = 1, 2 do
+    local texture = card:CreateTexture(nil, "BACKGROUND", nil, 2)
+    texture:SetAlpha(0.30)
+    pieces[i] = { texture = texture }
+  end
+
+  function ui.ChooseArt()
+    frame:SetShown(math.random(2) == 1)
+    local first = math.random(4)
+    local second = math.random(2) == 1 and (first - 1 + math.random(3)) % 4 + 1
+    for i, piece in ipairs(pieces) do
+      local corner = art[i == 1 and first or second]
+      piece.texture:SetShown(corner ~= nil)
+      piece.size = nil
+      if corner then
+        local anchor, size = corner[1], corner[2 + math.random(3)]
+        piece.size = size
+        piece.texture:ClearAllPoints()
+        piece.texture:SetPoint(anchor, card, anchor, anchor:find("LEFT") and 1 or -1, anchor:find("TOP") and -1 or 1)
+        piece.texture:SetTexture(path .. corner[2] .. "-" .. size[1] .. ".tga")
+      end
+    end
+  end
+
+  function ui.SizeArt()
+    local scale = math.min((card:GetWidth() - 2) / 3000, (card:GetHeight() - 2) / 3840)
+    for _, piece in ipairs(pieces) do
+      if piece.size then piece.texture:SetSize(piece.size[2] * scale, piece.size[3] * scale) end
+    end
+  end
+end
 ns.guideUI, ui.CARD_W, ui.CARD_X, ui.CARD_Y = ui, CARD_W, CARD_X, CARD_Y
 ui.lines = {}
 function ui.Line(parent, font, color)
@@ -2261,6 +2306,7 @@ function ui.Draw()
     card:Hide(); toast:Hide(); ui.ShutList("card")
     return ui.Follow()
   end
+  if not card:IsShown() then ui.ChooseArt() end
   card:Show()
   ui.Follow()
   local s, i = Shown(g)
@@ -2274,6 +2320,7 @@ function ui.Draw()
   ui.cardOpen = open
   if not open then
     card:SetHeight(HEAD_H + 2)
+    ui.SizeArt()
     ui.ShutList("card")
     return
   end
@@ -2327,6 +2374,7 @@ function ui.Draw()
   size.shown = size.shown + ui.RenderButtons(g, party, lay, i)
   cardBody:SetHeight(lay.y)
   card:SetHeight(HEAD_H + 1 + top + lay.y + 6)
+  ui.SizeArt()
   ui.RenderList(g)
 end
 function ui.Render()

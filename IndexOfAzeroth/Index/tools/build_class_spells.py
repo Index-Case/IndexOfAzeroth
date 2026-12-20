@@ -222,10 +222,11 @@ def talent_trees():
             g = as_int(r["TraitNodeGroupID"])
             if as_int(c.get("SpentAmountRequired")) >= group_cond.get(g, (0, 0))[0]:
                 group_cond[g] = (as_int(c.get("SpentAmountRequired")), as_int(c.get("TraitNodeGroupID")))
-    needs = {}
+    needs, alternatives = {}, {}
     for r in client.rows("TraitEdge"):
         if as_int(r.get("Type")) in EDGE_NEEDS:
-            needs.setdefault(as_int(r["RightTraitNodeID"]), []).append(as_int(r["LeftTraitNodeID"]))
+            target = alternatives if as_int(r["Type"]) == 2 else needs
+            target.setdefault(as_int(r["RightTraitNodeID"]), []).append(as_int(r["LeftTraitNodeID"]))
     mask_of = {}
     for r in client.rows("SkillLineAbility"):
         sid = as_int(r.get("Spell"))
@@ -274,7 +275,8 @@ def talent_trees():
                 talents.append({"node": nid, "id": sid, "name": names[sid], "icon": icon, "ranks": ranks,
                                 "row": line_index(as_int(n.get("PosY")), top, step), "col": line_index(as_int(n.get("PosX")), left, step),
                                 "spent": spent, "counts": sorted(group_nodes.get(counted, ())) if spent else [],
-                                "needs": sorted(set(needs.get(nid, ())))})
+                                "needs": sorted(set(needs.get(nid, ()))),
+                                **({"anyOf": sorted(set(alternatives[nid]))} if nid in alternatives else {})})
             own.append({"name": name, "talents": sorted(talents, key=lambda t: (t["row"], t["col"]))})
         out[str(mask.bit_length())] = own
     return out

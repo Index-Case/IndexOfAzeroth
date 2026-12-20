@@ -1,5 +1,6 @@
 # The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md.
 import bisect
+from functools import cache
 import re
 import threading
 import time
@@ -113,11 +114,10 @@ def _killers(window, deaths):
                       and abs(e["t"] - td) <= 1.0), None)
         blows = [e for e in window[:i + 1] if e.get("k") == "c" and e["e"] in gamelogs.DAMAGE
                  and e.get("dg") == victim and td - e["t"] <= QUIET]
-        over = [e for e in blows if "ok" in e]
-        last = (over or blows)[-1] if blows else None
-        if party and last and last.get("sg") != party.get("sg"):
-            last = next((e for e in reversed(blows) if e.get("sg") == party.get("sg")), last)
-        out[i] = last or party
+        last = blows[-1] if blows else None
+        if party:
+            last = next((e for e in reversed(blows) if e.get("sg") == party.get("sg")), party)
+        out[i] = last, bool(party or (last and "ok" in last))
     return out
 
 
@@ -157,7 +157,8 @@ def fight_of(events, f, owners, me, times=None):
     logged = next((e["w"] for e in fight_events if e.get("ig") == me and e.get("w")), None)
     mine = {g for e in fight_events for g, fl in ((e.get("sg"), e.get("sf", 0)), (e.get("dg"), e.get("df", 0)))
             if g and gamelogs.mine(fl)}
-    kb = [d["who"] for d in foes_died if d["by"] in mine]
+    personal = [d for d in foes_died if d["confirmed"] and (d["by_player"] == me or d["by"] in mine)]
+    kb = [d["who"] for d in personal]
     hit = {player(e.get("dg")) for e in fight_events if e["e"] in gamelogs.DAMAGE and e.get("sg") in mine}
     decided = you_died or (foes_died[0] if foes_died else None)
     return {
@@ -166,7 +167,8 @@ def fight_of(events, f, owners, me, times=None):
         "attackers": _attackers(fight_events, player),
         "one": len(ours) == 1 and len(theirs) == 1, "outcome": duel or outcome, "duel": bool(duel),
         "died": died, "killed_you": you_died, "kb": kb,
-        "assists": [d["who"] for d in foes_died if d["who"] in hit and d["who"] not in kb],
+        "kill_times": [round(d["t"] - start, 1) for d in personal],
+        "assists": [d["who"] for d in foes_died if d["confirmed"] and d["who"] in hit and d not in personal],
         "struck": struck, "on_mob": struck == THEM and _on_mob(combat, start),
         "honour": honour or None, "zone": zone, "spot": spot, "map": logged[0] if logged else (spot or {}).get("m"),
         "bg": bg, "ttk": round(decided["t"] - start, 1) if decided else None, **_damage(fight_events),
@@ -233,11 +235,13 @@ def _deaths(fight_events, start, side, player):
     deaths = [i for i, e in enumerate(fight_events) if e["e"] == "UNIT_DIED" and start <= e["t"]
               and is_player(e.get("dg")) and e.get("dg") in side]
     out = []
-    for i, kb in _killers(fight_events, deaths).items():
+    for i, (kb, confirmed) in _killers(fight_events, deaths).items():
         e = fight_events[i]
         kb = None if e.get("strip") else kb
         killer = kb.get("sg") if kb else None
         out.append({"t": e["t"], "who": e["dg"], "side": side[e["dg"]], "by": killer,
+                    "confirmed": confirmed and bool(killer),
+                    "hostile": bool(kb) and gamelogs.hostile_player(kb.get("sf", 0)),
                     "by_player": player(killer) if killer else None,
                     "by_side": side_of(kb.get("sf", 0)) if kb else None, "sp": (kb or {}).get("sp"),
                     "spell": (kb or {}).get("spn"), "swing": bool(kb) and kb["e"].startswith("SWING"),
@@ -555,6 +559,58 @@ def revenge(rows):
     return rows
 
 
+class KillerHistory:
+
+    def __init__(self, fights, current, publish):
+        self.fights, self.current, self.publish = fights, current, publish
+        self.history = {}
+        self.published = None
+        self.pending = set()
+        self.active = self.thread = None
+
+    def take(self, written):
+        for key, events in written:
+            if is_player(key) and any(e.get("e") in ("UNIT_DIED", "PARTY_KILL") and e.get("dg") == key
+                                      for e in events):
+                self.pending.add(key)
+
+    def update(self):
+        key = self.current()
+        if key != self.active:
+            self.active = key
+            if is_player(key):
+                self.pending.add(key)
+        if self.thread and self.thread.is_alive():
+            return
+        if self.pending:
+            keys, self.pending = self.pending, set()
+            self.thread = start_thread("PvP killer history", self.refresh, (keys,), again=True)
+
+    def refresh(self, keys):
+        for key in keys:
+            killers = set()
+            for d in self.fights.record.days(key):
+                day = self.fights.day(key, d["day"], d["bytes"], fresh=True)
+                for f in day["fights"]:
+                    death = f["killed_you"]
+                    if (f["me"] == key and not f["duel"] and death and death["confirmed"] and death["hostile"]
+                            and is_player(death["by_player"]) and death["by_player"] != key):
+                        killers.add(death["by_player"])
+            self.history[key] = dict.fromkeys(sorted(killers), True)
+        history = {key: users for key, users in sorted(self.history.items()) if users}
+        if history != self.published:
+            self.publish(history)
+            self.published = history
+
+
+class FightLabels:
+
+    def __init__(self, window):
+        self.races = cache(window.races)
+        self.has_icon = cache(window.has_icon)
+        self.battlegrounds = cache(window.battlegrounds)
+
+
 class Fights:
 
     def __init__(self, record, enemies=None, reports=None, spells=None, racials=None, races=None, has_icon=None,
@@ -581,11 +637,11 @@ class Fights:
             self.book = (data, SpellBook(data))
         return self.book[1]
 
-    def day(self, key, day, size):
+    def day(self, key, day, size, fresh=False):
         with self.lock:
             kept = self.kept.get((key, day))
         now = self.now()
-        if kept and (kept[0] == size or now - kept[1] < REBUILT_EVERY):
+        if kept and (kept[0] == size or not fresh and now - kept[1] < REBUILT_EVERY):
             return kept[2]
         events = self.record.day(key, day)
         got = {"fights": fights_of(events), "seen": seen_in(events), "off": log_off(events)}
@@ -614,28 +670,31 @@ class Fights:
             off += got["off"]
         return fights, players(None, self._book(), self.racials(), seen=seen), off
 
-    def _race(self, file, race_id, sex):
-        known = [r for r in self.races() if (race_id and r["id"] == race_id) or (file and r["file"] == file)]
+    def _race(self, file, race_id, sex, labels):
+        if not file and not race_id:
+            return None
+        known = [r for r in labels.races() if (race_id and r["id"] == race_id) or (file and r["file"] == file)]
         if not known:
             return None
         r = known[0]
         stem = "undead" if r["file"] == "Scourge" else (r["file"] or "").lower()
         icon = f"achievement_character_{stem}_{'female' if sex == 3 else 'male'}"
-        return {"name": r["shown"], "icon": icon if self.has_icon(icon) else None}
+        return {"name": r["shown"], "icon": icon if labels.has_icon(icon) else None}
 
-    def _who(self, guid, facts):
+    def _who(self, guid, facts, labels):
         if not guid:
             return None
         p, s = facts.get(guid) or {}, (self.enemies.of(guid) if self.enemies else None) or {}
         cls = s.get("cls") or (int(p["cls"]) if p.get("cls") else None)
         return {"guid": guid, "name": shown_name(p.get("name")), "cls": cls, "clsName": self._book().classes.get(str(cls)),
-                "race": self._race(p.get("race"), s.get("race"), s.get("sex")), "sex": s.get("sex"),
+                "race": self._race(p.get("race"), s.get("race"), s.get("sex"), labels), "sex": s.get("sex"),
                 "guild": s.get("guild") or None, "title": s.get("title") or None, "floor": p.get("floor"),
                 "levels": s.get("levels") or []}
 
-    def row(self, f, facts, reports):
+    def row(self, f, facts, reports, labels=None):
         yours = your_level(reports, f["t"])
-        opp = self._who(f["opponent"], facts)
+        labels = labels or FightLabels(self)
+        opp = self._who(f["opponent"], facts, labels)
         if opp:
             opp["level"], opp["least"] = opponent_level(opp.pop("levels"), f["t"], opp["floor"])
         d = f["killed_you"] or next((x for x in f["died"] if x["side"] == THEM), None)
@@ -644,12 +703,12 @@ class Fights:
             u = f["units"].get(d["by"]) or {}
             by = (None if not d["by"] else YOU if u.get("player") == f["me"] else "friend" if u.get("side") == YOU
                   else THEM if u.get("side") == THEM else "npc")
-            who = self._who(u.get("player"), facts) if is_player(u.get("player")) else None
+            who = self._who(u.get("player"), facts, labels) if is_player(u.get("player")) else None
             kb = {"by": by, "name": shown_name(u.get("name")) if u.get("kind") == "player" else u.get("name"),
                   "cls": (who or {}).get("cls"), "clsName": (who or {}).get("clsName"), "spell": d["spell"],
-                  "swing": d["swing"]}
-        foes = [self._who(g, facts) for g in f["foes"]]
-        bg = {"name": f["bg"], "icon": self.battlegrounds().get(f["bg"])} if f["bg"] else None
+                  "swing": d["swing"], "confirmed": d["confirmed"]}
+        foes = [self._who(g, facts, labels) for g in f["foes"]]
+        bg = {"name": f["bg"], "icon": labels.battlegrounds().get(f["bg"])} if f["bg"] else None
         return {"id": f["id"], "t": f["t"], "secs": f["secs"], "outcome": f["outcome"], "duel": f["duel"], "bg": bg,
                 "one": f["one"], "ours": f["ours"], "theirs": f["theirs"], "attackers": f["attackers"],
                 "you": {"level": yours}, "opp": opp,
@@ -657,7 +716,8 @@ class Fights:
                 "honourable": honourable(yours, (opp or {}).get("level"), (opp or {}).get("least")),
                 "kb": kb, "kbs": len(f["kb"]), "assists": len(f["assists"]), "honour": f["honour"], "zone": f["zone"],
                 "map": f["map"], "spot": f["spot"], "struck": f["struck"], "onMob": f["on_mob"], "revenge": None,
-                "old": not f["recorded"]["numbers"], "dealt": f["dealt"], "taken": f["taken"], "ttk": f["ttk"],
+                "killTimes": f["kill_times"], "old": not f["recorded"]["numbers"],
+                "dealt": f["dealt"], "taken": f["taken"], "ttk": f["ttk"],
                 "foes": [{"guid": x["guid"], "name": x["name"], "cls": x["cls"], "clsName": x["clsName"]}
                          for x in foes if x]}
 
@@ -667,11 +727,12 @@ class Fights:
             start_thread("pvp spell facts", self.facts)
         fights, facts, off = self.fights(key)
         reports = self.reports.of(key) if self.reports else []
-        rows = revenge([self.row(f, facts, reports) for f in fights])
+        labels = FightLabels(self)
+        rows = revenge([self.row(f, facts, reports, labels) for f in fights])
         names = {s for r in rows for s in r["dealt"]} | {r["kb"]["spell"] for r in rows if r["kb"] and r["kb"]["spell"]}
         return {"char": key, "fights": rows, "off": off, "icons": self.icons(sorted(names))}
 
-    def _people(self, f, facts, key):
+    def _people(self, f, facts, key, labels):
         out, fought = {}, set(f["friends"]) | set(f["foes"])
         for g, u in f["units"].items():
             owner = u["player"] if u["player"] != g else None
@@ -680,7 +741,7 @@ class Fights:
                 cls = self.classes(key)
                 who = {"cls": cls, "clsName": self._book().classes.get(str(cls))}
             else:
-                who = self._who(p, facts) if is_player(p) else None
+                who = self._who(p, facts, labels) if is_player(p) else None
             out[g] = {"name": shown_name(u["name"]) if u["kind"] == "player" else u["name"], "side": u["side"],
                       "kind": u["kind"], "owner": owner, "cls": (who or {}).get("cls"),
                       "clsName": (who or {}).get("clsName"), "fought": g in fought}
@@ -692,7 +753,8 @@ class Fights:
         if i is None:
             return None
         reports = self.reports.of(key) if self.reports else []
-        f, row = fights[i], revenge([self.row(x, facts, reports) for x in fights])[i]
+        labels = FightLabels(self)
+        f, row = fights[i], revenge([self.row(x, facts, reports, labels) for x in fights])[i]
         spells = self.facts()
         got = pvpfight.opened(f, spells.get, self.racials(), set(self._book().of_name), lambda ids: self.prices(key, ids))
         p = facts.get(f["opponent"]) or {}
@@ -701,5 +763,5 @@ class Fights:
                                                                                  if x.get("ab")}
         names |= {u["sp"] for n in got["numbers"].values() for u in n["used"]} | set(got["carried"])
         names |= {t["name"] for t in seen["talents"]} | set(seen["racials"])
-        return {**row, **got, "me": f["me"], "at": f.get("at"), "people": self._people(f, facts, key), "seen": seen,
+        return {**row, **got, "me": f["me"], "at": f.get("at"), "people": self._people(f, facts, key, labels), "seen": seen,
                 "icons": self.icons(sorted(n for n in names if n))}
