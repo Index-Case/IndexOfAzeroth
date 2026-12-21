@@ -707,13 +707,52 @@ const LATER_OFFERS = {
 };
 const LATER_BACK = (e) => (e.back ? ` <button class="key small" data-later-back="${esc(e.back)}" title="${esc(word("page.epic.later.back.tip"))}">${
   esc(word("page.epic.later.back"))}</button>` : "");
-function laterHtml(list) {
+const skippedTitle = (list) => word("page.epic.skipped", { count: list.length });
+function laterHtml(list, speed = false) {
   if (!list?.length) return "";
+  if (speed) return `<button class="key small" data-skipped>${esc(skippedTitle(list))}</button>`;
   const rows = list.map((e) => `<div class="guide-line">${esc(e.text)}${(LATER_OFFERS[e.offer] || []).map(([what, words, tip]) =>
     ` <button class="key small" data-epic-offer="${what}" title="${esc(tip)}">${words}</button>`).join("")}${LATER_BACK(e)}${
     emit("laterLine", e).join("")}</div>`);
   return foldHtml("epic:later", word("page.epic.later"), rows);
 }
+let skippedPlan = null;
+function closeSkipped() {
+  skippedPlan = null;
+  $("skipped-quests").hidden = true;
+  $("skipped-list").innerHTML = "";
+}
+function openSkipped() {
+  const t = app.tracks.epic, p = t && shownPlan(t)?.p;
+  if (!p?.speed || !p.later?.length) return;
+  skippedPlan = { key: t.key, list: p.later };
+  $("skipped-title").textContent = skippedTitle(p.later);
+  const list = $("skipped-list");
+  list.innerHTML = p.later.map((e) => `<div class="guide-line"><span>${esc(e.text)}</span>${LATER_BACK(e)}</div>`).join("");
+  list.scrollTop = 0;
+  $("skipped-quests").hidden = false;
+  $("skipped-close").focus();
+}
+function checkSkipped() {
+  if (!skippedPlan) return;
+  const t = app.tracks.epic, list = t && shownPlan(t)?.p?.later;
+  const old = skippedPlan.list;
+  if (!list || t.key !== skippedPlan.key || list.length !== old.length ||
+      (list !== old && list.some((e, i) => e.back !== old[i].back || e.text !== old[i].text))) closeSkipped();
+  else skippedPlan.list = list;
+}
+on("start", () => {
+  $("skipped-close").addEventListener("click", closeSkipped);
+  $("skipped-list").addEventListener("click", (e) => {
+    const back = e.target.closest("button[data-later-back]");
+    if (!back) return;
+    checkSkipped();
+    if (!skippedPlan) return;
+    closeSkipped();
+    takeBack(back.dataset.laterBack);
+  });
+  closable(LAYER.journal, () => !!skippedPlan, closeSkipped);
+});
 function takeBack(key) {
   const t = app.tracks.epic;
   if (!t || !key) return;
@@ -1582,7 +1621,7 @@ function epicPlanHtml(t, head, where, way = "", src = shownPlan(t), legRow = "")
     ${missingLine(p.missing)}
     ${errandNotesLine(p.notes, p.hidden)}`}
     ${speedEtaHtml(p)}${speedStartHtml(p)}${speedWaysHtml(p, t)}${speedAreasHtml(p)}${speedGrindHtml(p)}${speedNextHtml(p)}
-    ${laterHtml(p.later)}
+    ${laterHtml(p.later, p.speed)}
     ${materialsHtml(t)}
     ${live ? parkedHtml(plan) : ""}
     ${live ? putAwayHtml(plan, at) : ""}

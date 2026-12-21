@@ -893,6 +893,7 @@ function trackBody(box) {
 }
 
 function renderTracks() {
+  checkSkipped();
   for (const kind of Object.keys(TRACK_STYLE)) {
     const box = $(`track-${kind}`), t = app.tracks[kind];
     if (!box) continue;
@@ -961,6 +962,7 @@ function keepLoop(t, sub, spots) {
 }
 
 function trackPanelClicked(e) {
+  if (e.target.closest("button[data-skipped]")) return openSkipped();
   const stop = e.target.closest("button[data-track-stop]"), copy = e.target.closest("button[data-track-copy]");
   if (stop) return stopTrack(stop.dataset.trackStop);
   if (e.target.closest("button[data-epic-reopen]")) return reopenEpic();

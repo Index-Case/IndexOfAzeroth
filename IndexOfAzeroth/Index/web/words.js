@@ -704,6 +704,7 @@ const Words = {
   "page.epic.notes.not": "Not planned yet: {note}",
   "page.epic.notes.hidden": "Hidden by you: {note}",
   "page.epic.later": "Later",
+  "page.epic.skipped": "Skipped quests ({count})",
   "page.epic.later.back": "Take back",
   "page.epic.later.back.tip": "Takes this quest back into the plan and plans the epic again from the character's spot",
   "page.epic.later.grind.tip": "Finds the best camp for the character's level in the area in view and a loop round the camp",

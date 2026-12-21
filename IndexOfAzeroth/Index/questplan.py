@@ -556,6 +556,8 @@ class QuestPlan(Epic):
         self.put_at = {}
         self.mates = {}
         self.walked = {}
+        if self.speed:
+            self.wanted = [i for i in self.wanted if i in self.by_id and self.speed_eligible(self.by_id[i])]
 
     def gap(self, a, b, held=None):
         own = travel_gap(self.travel, self.walks, a, b, held) if self.travel else Epic.gap(a, b)
@@ -603,10 +605,19 @@ class QuestPlan(Epic):
 
 
     def allowed(self, q, needed=False, have=()):
+        return self.access_block(q, needed, have) or self.shut(q) or self.parked_out(q) or \
+            self.solo_out(q) or (self.outgrown.get(q["id"]) or (None,))[0] or self.skipped.get(q["id"])
+
+    def access_block(self, q, needed=False, have=()):
         return open_to(q, self.side, self.race, self.class_id, self.skills, in_log=q["id"] in self.log, cap=self.cap,
                        raids=self.raids, needed=needed, spells=self.spells) or \
-            unavailable(q, self.done, self.log, self.level, self.by_id, have) or self.shut(q) or self.parked_out(q) or \
-            self.solo_out(q) or (self.outgrown.get(q["id"]) or (None,))[0] or self.skipped.get(q["id"])
+            unavailable(q, self.done, self.log, self.level, self.by_id, have)
+
+    def speed_eligible(self, q, needed=False):
+        if self.access_block(q, needed):
+            return False
+        chain, _ = self._before(q, frozenset(), frozenset(), self.access_block)
+        return chain is not None
 
     def parked_out(self, q):
         if not self.speed or q["id"] not in self.parked or q["id"] in self.speed.back:
@@ -826,6 +837,8 @@ class QuestPlan(Epic):
             if NOT_YOURS.match(why):
                 continue
             for cq in self.lead_up(q, known=known):
+                if self.speed and not self.speed_eligible(cq, True):
+                    continue
                 if cq["id"] in plan or cq["id"] in listed or cq["id"] in self.done or cq["id"] in self.log or \
                         cq["id"] in gone or taken_instead(cq, self.done, self.log, plan) is not None:
                     continue

@@ -1,6 +1,14 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.33-alpha
+
+### Questing
+- Open Skipped quests from your speed leveling plan to see why each quest was left out or take it back.
+
+### Training
+- The guide no longer asks you to train Mutilate or other abilities you unlock with a talent point.
+
 ## 0.1.32-alpha
 
 ### Questing

@@ -359,7 +359,7 @@ def values(data, classes, talents=None):
     return unmatched
 
 
-def build(costs=None, taught=None, game=None, listed=None, pets=None, gated=None, partial=None, lists=None):
+def build(costs=None, taught=None, game=None, listed=None, pets=None, gated=None, partial=None, lists=None, trees=None):
     costs, taught_by, listed = costs or {}, taught or {}, listed or {}
     installed = client.installed_version()
     lists_build, known = lists or (installed, None)
@@ -403,6 +403,9 @@ def build(costs=None, taught=None, game=None, listed=None, pets=None, gated=None
     talents, talent_names = talent_spells(names, classes_of)
     sold = {sid for taught in taught_by.values() for sid, (_, cost) in taught.items() if cost is not None}
     sold |= {sid for rows in listed.values() for sid, sells in rows.items() if sells}
+    if trees is None:
+        trees = talent_trees()
+    sold.difference_update(node["id"] for branches in trees.values() for tree in branches for node in tree["talents"])
     talents -= sold
     talent_names = {cid: {name: [i for i in ids if i not in sold] for name, ids in by_name.items() if set(ids) - sold}
                     for cid, by_name in talent_names.items()}
@@ -527,13 +530,13 @@ def read_fill(fill):
             "beasts": ids(fill.get("beasts")), "riding": ids(fill.get("riding"))}
 
 
-def from_fill(costs, fill, game, beasts=None):
+def from_fill(costs, fill, game, beasts=None, trees=None):
     pets = {"trainers": fill.get("petTrainers"), "taught": fill.get("petTaught"),
             "beasts": beasts or (fill.get("beasts") or {}).get}
     lists = (fill["build"], {as_int(s) for s in fill.get("lineSpells") or ()}) if fill.get("build") else None
     return build(costs, fill.get("trainers"), gamedata.class_sightings(fill.get("seen"), game), fill.get("listed"), pets,
                  {"skills": fill.get("skills"), "prices": fill.get("riding"), "ranks": fill.get("ranks")}, fill.get("partial"),
-                 lists)
+                 lists, trees=trees)
 
 
 def class_line_spells(build):
@@ -555,8 +558,8 @@ def write(data):
 
 def main():
     world, fill = dropguard.made(os.path.join(ROOT, "data", "world.json")), read_fill(dropguard.made(FILL))
-    data = from_fill(world.get("trainerCosts"), fill, gamedata.load_trainer_prices())
     trees = talent_trees()
+    data = from_fill(world.get("trainerCosts"), fill, gamedata.load_trainer_prices(), trees=trees)
     say_values(values(data, fill.get("values"), forever_talents(trees)), data)
     put_trees(data, trees)
     write(data)

@@ -480,6 +480,9 @@ class Epic:
         raise NotImplementedError("questplan.QuestPlan.allowed is the one rule of who can take a quest")
 
     def before(self, q, seen=frozenset(), have=frozenset()):
+        return self._before(q, seen, have, self.allowed)
+
+    def _before(self, q, seen, have, allowed):
         if q["id"] in seen or q["id"] in self.log:
             return [], None
         seen = seen | {q["id"]}
@@ -490,10 +493,10 @@ class Epic:
             pq = self.by_id.get(p)
             if p in self.done or not pq:
                 continue
-            why = self.allowed(pq, True, have)
+            why = allowed(pq, True, have)
             if why:
                 return None, first(pq["name"], why)
-            sub, why = self.before(pq, seen, have)
+            sub, why = self._before(pq, seen, have, allowed)
             if sub is None:
                 return None, why
             order += sub + [pq]
@@ -502,11 +505,11 @@ class Epic:
             options, why_not = [], None
             for p in anys:
                 pq = self.by_id[p]
-                why = self.allowed(pq, True, have)
+                why = allowed(pq, True, have)
                 if why:
                     why_not = why_not or first(pq["name"], why)
                     continue
-                sub, why = self.before(pq, seen, have)
+                sub, why = self._before(pq, seen, have, allowed)
                 if sub is None:
                     why_not = why_not or why
                     continue
