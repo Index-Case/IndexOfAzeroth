@@ -113,6 +113,45 @@ function sailingProgress(seconds, duration) {
   return seconds <= duration / 2 ? distance : 1 - distance;
 }
 
+function sailingConfidence(line, now) {
+  const clock = sailingClock.realm === app.who?.realm && sailingClock.lines[line];
+  if (!clock || !Number.isFinite(clock.time)) return null;
+  return Math.max(0, Math.min(1, 1 - (now - clock.time) / (3 * 3600)));
+}
+
+function drawSailingMark(g, x, y, side, mark, confidence) {
+  const r = Math.min(8, 5 + side / 60);
+  const aft = side * .17, across = side * (mark.kind === "boat" ? .108 : .15) + 1;
+  const c = Math.cos(mark.angle), s = Math.sin(mark.angle);
+  g.save();
+  g.translate(Math.round(x - aft*c - across*s), Math.round(y - aft*s + across*c));
+  g.globalAlpha *= confidence ? .38 + .62 * confidence : .88;
+  g.fillStyle = tint("panel-deep", .94);
+  g.beginPath();
+  g.arc(0, 0, r, 0, 2 * Math.PI);
+  g.fill();
+  g.strokeStyle = tint("bronze-light");
+  g.lineWidth = .8;
+  g.stroke();
+  if (confidence) {
+    g.strokeStyle = tint("leaf-green");
+    g.lineWidth = r * .31;
+    g.lineCap = g.lineJoin = "round";
+    g.beginPath();
+    g.moveTo(-.52 * r, 0);
+    g.lineTo(-.16 * r, .37 * r);
+    g.lineTo(.53 * r, -.42 * r);
+    g.stroke();
+  } else {
+    g.fillStyle = tint("gold-bright");
+    g.font = `bold ${Math.round(1.7 * r)}px sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText("?", 0, .08 * r);
+  }
+  g.restore();
+}
+
 function drawTimetable(size, scale) {
   if (!app.who?.realm || app.dungeon || app.replayYou || sailingClock.realm !== app.who.realm) return;
   const map = app.displayMap, now = Date.now() / 1000, labels = [], networks = crossingNetwork();
@@ -152,7 +191,7 @@ function drawTimetable(size, scale) {
         mark = { x, y, angle: Math.atan2(n-n2, w-w2) + app.view.rot };
       }
       if (!mark || mark.x < -72 || mark.x > W+72 || mark.y < -72 || mark.y > H+72) continue;
-      drawVehicle({ ...mark, kind }, yardPx(map, size, scale));
+      drawVehicle({ ...mark, kind, line: leg.line }, yardPx(map, size, scale));
       moving ||= !phase.docked;
       if (phase.docked) departure = Math.min(departure, phase.dep * 1000);
     }

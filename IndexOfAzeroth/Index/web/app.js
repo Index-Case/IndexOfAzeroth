@@ -201,6 +201,7 @@ function askNext() {
     <div class="gp-foot">${q.no === false ? "" : `<button class="key small" data-ask="no">${esc(q.no || "No")}</button>`}${also}
       <button class="key small" data-ask="yes"${yesOff}>${esc(q.yes || "Yes")}</button></div>`;
   box.hidden = false;
+  q.onShow?.(box);
   box.querySelector(`button[data-ask="${q.yesOff && q.also ? "also" : "yes"}"]`)?.focus();
 }
 function dropAsk() {
@@ -1918,6 +1919,8 @@ function drawVehicle(mark, pxPerYard, ride = null) {
   const dx = forward*c - across*s, dy = forward*s + across*c;
   const x = mark.local ? mark.x - dx : mark.x, y = mark.local ? mark.y - dy : mark.y;
   paintTravelSprite(ctx, img, x, y, mark.angle + Math.PI / 2, side);
+  const confidence = sailingConfidence(ride?.leg?.line ?? mark.line, Date.now() / 1000);
+  if (confidence != null) drawSailingMark(ctx, x, y, side, mark, confidence);
   if (ride) {
     mapLight.hideYou();
     ctx.save();

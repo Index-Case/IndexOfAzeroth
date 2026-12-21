@@ -776,10 +776,12 @@ def asked(hub, house, key):
     import ticks
     snap = hub.characters.snapshot()
     me = (snap.get("chars") or {}).get(key) or {}
-    folder = hub.auction.house_of(house)["folder"]
+    if not me:
+        return None, None
     serves = serving(hub, me.get("faction") or "")
-    market = craftmoney.market_of(hub, house, serves) if me and folder else None
-    if market is None:
+    market = craftmoney.market_of(hub, house, serves)
+    folder = market.made_from["folder"] if market is not None else None
+    if not folder:
         return None, None
     home = auction.house_key(me.get("realm"), me.get("faction"))
     held = goods.house_holdings(snap, home)

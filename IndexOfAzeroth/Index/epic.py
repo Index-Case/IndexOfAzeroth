@@ -642,6 +642,10 @@ class Epic:
         text = stepwords.objective(q, t, quest_sentence)
         camp, at, stops, each, taken, area = None, None, None, False, [], False
         start = near[1:3] if near and near[0] == inst else None
+        if found and len(q.get("targets") or ()) > 1:
+            areas = [a for a in areas or () if a.get("obj") != 0 or any(
+                p[0] == a["at"][0] and math.dist(p[1:3], a["at"][1:3]) <= a["r"] for p in here
+            )]
         here, game = self.in_game_areas(here, areas, start, least)
         if not here:
             return None

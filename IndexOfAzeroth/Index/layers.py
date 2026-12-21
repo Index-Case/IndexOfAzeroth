@@ -1284,24 +1284,24 @@ ITEM_SHARE_MOST = 0.5
 
 
 def flat_drops(tables):
-    memo = {}
+    return functools.partial(_flat_drops, tables, {})
 
-    def flat(key, path=()):
-        if key in memo:
-            return memo[key]
-        if key in path:
-            return {}
-        out = {}
-        for what, n in tables.get(key, ()):
-            if isinstance(what, str):
-                for item, (own, ref) in flat(what, path + (key,)).items():
-                    got = out.setdefault(item, [0.0, 0.0])
-                    got[1] += n * (own + ref)
-            else:
-                out.setdefault(what, [0.0, 0.0])[0] += n
-        memo[key] = out
-        return out
-    return flat
+
+def _flat_drops(tables, memo, key, path=()):
+    if key in memo:
+        return memo[key]
+    if key in path:
+        return {}
+    out = {}
+    for what, n in tables.get(key, ()):
+        if isinstance(what, str):
+            for item, (own, ref) in _flat_drops(tables, memo, what, path + (key,)).items():
+                got = out.setdefault(item, [0.0, 0.0])
+                got[1] += n * (own + ref)
+        else:
+            out.setdefault(what, [0.0, 0.0])[0] += n
+    memo[key] = out
+    return out
 
 
 def guide_cut():

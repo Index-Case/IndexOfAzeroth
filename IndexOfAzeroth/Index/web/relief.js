@@ -264,22 +264,30 @@ const placedLift = (sum) => PLACED.lift * (1 - Math.exp(-PLACED.ease * sum));
 function placedGrid(lights, box, colours = [], reach = PLACED.reach, kinds = [], span = Math.max(box.south, box.east)) {
   if (!lights.length) return null;
   const W = PLACED.width, cell = Math.max(reach, span / PLACED.cells);
-  const gx = Math.max(1, Math.ceil(box.east / cell)), gy = Math.max(1, Math.ceil(box.south / cell)), cells = [];
-  for (let i = 0; i < gx * gy; i++) cells.push([]);
+  const gx = Math.max(1, Math.ceil(box.east / cell)), gy = Math.max(1, Math.ceil(box.south / cell));
+  const cells = new Uint32Array(gx * gy), bounds = new Int32Array(4 * lights.length);
   const size = (l) => placedSize(l, kinds);
   lights.forEach((l, i) => {
     const [n, w] = l, far = placedFar(size(l), reach);
-    const span = (v) => [Math.max(0, Math.floor((v - far) / cell)), Math.floor((v + far) / cell)];
-    const [x0, x1] = span(box.w - w), [y0, y1] = span(box.n - n);
-    for (let y = y0; y <= Math.min(y1, gy - 1); y++) for (let x = x0; x <= Math.min(x1, gx - 1); x++) cells[y * gx + x].push(i);
+    const x0 = Math.max(0, Math.floor((box.w - w - far) / cell)), x1 = Math.min(gx - 1, Math.floor((box.w - w + far) / cell));
+    const y0 = Math.max(0, Math.floor((box.n - n - far) / cell)), y1 = Math.min(gy - 1, Math.floor((box.n - n + far) / cell));
+    bounds[4 * i] = x0; bounds[4 * i + 1] = x1;
+    bounds[4 * i + 2] = y0; bounds[4 * i + 3] = y1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells[y * gx + x]++;
   });
-  const total = 2 * gx * gy + cells.reduce((s, c) => s + c.length, 0), list = new Uint32Array(Math.ceil(total / W) * W);
+  const total = 2 * gx * gy + cells.reduce((s, c) => s + c, 0), list = new Uint32Array(Math.ceil(total / W) * W);
   let at = 2 * gx * gy;
-  cells.forEach((c, k) => {
-    list.set([at, c.length], 2 * k);
-    list.set(c, at);
-    at += c.length;
-  });
+  for (let k = 0; k < cells.length; k++) {
+    const count = cells[k];
+    list[2 * k] = at;
+    list[2 * k + 1] = count;
+    cells[k] = at;
+    at += count;
+  }
+  for (let i = 0; i < lights.length; i++) {
+    const x0 = bounds[4 * i], x1 = bounds[4 * i + 1], y0 = bounds[4 * i + 2], y1 = bounds[4 * i + 3];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) list[cells[y * gx + x]++] = i;
+  }
   const T = PLACED.texels, out = new Float32Array(Math.ceil((T * lights.length) / W) * W * 4);
   const shared = (l) => {
     const k = size(l), s = l[8] ?? 1;

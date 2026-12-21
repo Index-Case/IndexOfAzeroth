@@ -362,7 +362,7 @@ function keepIn(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {   }
 }
 
-const CHAR_STORES = ["epic", "loop", "epicDismissed", "questPick", "skillStart"];
+const CHAR_STORES = ["epic", "loop", "epicDismissed", "questPick", "skillStart", "latestDeals"];
 const charStore = (name, key) => `cc.${name}.${key || "?"}`;
 function moveCharStores(was, key) {
   if (!key) return;

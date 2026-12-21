@@ -1,6 +1,19 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.31-alpha
+
+### Auction House
+- Upgrade cards show the listed price as a percentage of fair price. Hotter flames mean a better deal.
+- Reopen the last offer from Latest deals under Auction House in Items and gear.
+
+### Travel
+- Boats and zeppelins show a check after a departure you or your group observed. It fades over three hours, then becomes a question mark.
+- Corrected the location of Rackmore's Golden Key.
+
+### Performance
+- Lower memory use when checking loot and drawing map lights.
+
 ## 0.1.30-alpha
 
 ### Combat

@@ -29,6 +29,7 @@ const market = {
   up: { ask: 0, busy: false, waiting: false, failed: false, known: true, slots: [], apart: [], rows: [], open: new Set(), colours: true,
         picked: new Set(), goTo: false },
   givers: { ask: 0, busy: false, failed: false, find: null, list: null, from: "search", heat: null },
+  latest: null,
   finds: null,
   popped: null,
 };
@@ -55,6 +56,10 @@ function takeSnapshot(snap) {
   const brief = snap.auction ? JSON.stringify(snap.auction) : null;
   const v = snap.versions?.auction ?? null, who = snap.character ?? null;
   if (brief !== market.seen || v !== market.version || who !== market.character) {
+    if (who !== market.character) {
+      market.popped = null;
+      market.latest = who ? keptOr(charStore("latestDeals", who), null) : null;
+    }
     Object.assign(market, { seen: brief, version: v, character: who });
     loadMarket();
   }
@@ -484,16 +489,114 @@ function takeFinds(f) {
   const looking = market.view === "upgrades" && !$("market-menu")?.hidden;
   $("btn-market")?.classList.toggle("finds-blink", f.new > 0 && !looking);
   if (market.view === "upgrades" && (market.up.waiting || looking && was && was.version !== f.version)) askUpgrades(true);
-  if (f.big && f.big.scan !== market.popped && keptOr("cc.upgradePopup", true) !== false) popFinds(f.big);
+  if (f.big && f.big.scan !== market.popped) {
+    if (market.latest?.scan !== f.big.scan) {
+      market.latest = f.big;
+      if (market.character) keepIn(charStore("latestDeals", market.character), f.big);
+    }
+    if (keptOr("cc.upgradePopup", true) !== false) popFinds(f.big);
+  }
 }
 function findsSeen() {
   const seen = market.up.rows.filter((e) => e.find?.new).map((e) => [e.find.key, e.find.level]);
   $("btn-market")?.classList.toggle("finds-blink", false);
   if (seen.length) postJson("/api/upgradefinds", { seen }, { quiet: true });
 }
-function popFinds(big) {
-  market.popped = big.scan;
-  postJson("/api/upgradefinds", { popped: big.scan }, { quiet: true });
+function dealHeat(price, fair) {
+  return Math.min(1, Math.max(0, (1 - price / fair) * 1.5));
+}
+
+function dealFire(canvas, heat) {
+  const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
+  const frame = g.createImageData(w, h), seed = Math.random() * 256;
+  const noise = new Float32Array(256 * 256).map(() => Math.random());
+  function sample(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const a = ix & 255, b = (ix + 1) & 255, c = (iy & 255) << 8, d = ((iy + 1) & 255) << 8;
+    const u = x - ix, v = y - iy;
+    return (noise[c+a] * (1-u) + noise[c+b] * u) * (1-v) + (noise[d+a] * (1-u) + noise[d+b] * u) * v;
+  }
+  const ramp = ["gold-band-1", "fire-end", "gold-band-4", "gold-band-6", "fire-core", "white"].map(tintRgb);
+  const reach = 2.5 + 29 * heat ** 4;
+  const heights = new Float32Array(w);
+  const glow = heat ** 5;
+  const light = g.createLinearGradient(0, h, 0, h * (1 - .5 * heat - .5 * glow));
+  light.addColorStop(0, tint("gold-band-4", .18 * heat + .71 * glow));
+  light.addColorStop(.43, tint("fire-end", .47 * glow));
+  light.addColorStop(1, tint("orange", 0));
+  return (t) => {
+    const time = seed + t;
+    for (let x = 0; x < w; x++) {
+      const patch = .65 * sample(x / 32, time * .6) + .35 * sample(x / 8, time * .82);
+      heights[x] = 1 - (1 - heat ** 12) * Math.max(0, Math.min(.86, 1.24 - 1.75 * patch));
+    }
+    for (let y = Math.floor(h - reach); y < h; y++) {
+      const level = (h - y - .5) / reach;
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4, z = level / heights[x];
+        if (z > 1) { frame.data[p+3] = 0; continue; }
+        const drift = sample(x / 22, y / 12 + time * 1.6);
+        const u = x + 16 * z * (drift - .5);
+        const plume = .3 * sample(u / 26, time) + .46 * sample(u / 6, y / 22 + time * 2)
+                    + .24 * sample(u / 2.5, y / 9 + time * 3);
+        const fire = Math.max(0, .78 - z * 1.12 + (plume - .5) * (1.3 + z * 2.45)) * Math.min(1, (1-z)*3.3);
+        const value = Math.min(4.99, fire * heat * (1 + 4.65 * heat));
+        const i = Math.floor(value), f = value - i;
+        for (let k = 0; k < 3; k++) frame.data[p+k] = ramp[i][k] * (1-f) + ramp[i+1][k] * f;
+        const edge = 1.7 + 24 * drift ** 2;
+        frame.data[p+3] = 255 * Math.min(1, fire * edge, (1-z) * edge) * (.53 + .47 * heat);
+      }
+    }
+    g.putImageData(frame, 0, 0);
+    g.globalCompositeOperation = "destination-over";
+    g.globalAlpha = .85 + .15 * Math.sin(time * 3);
+    g.fillStyle = light;
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = "source-over";
+    g.fillStyle = tint("fire-core");
+    for (let i = 0; i < 16; i++) {
+      const age = (time * .72 + i * .618) % 1;
+      g.globalAlpha = (1 - age) * heat;
+      g.fillRect((i * 73 + 5 * Math.sin(time + i)) % w, h - age * (reach + 5), 1.4, 1.4);
+    }
+  };
+}
+
+function showDealCards(box, items) {
+  const list = box.querySelector(".ask-items");
+  list.classList.add("deal-cards");
+  const fires = [];
+  for (const [i, row] of Array.from(list.children).entries()) {
+    const { price, fair } = items[i];
+    if (!(fair > 0 && price > 0)) continue;
+    const heat = dealHeat(price, fair);
+    const label = document.createElement("span");
+    label.className = "deal-value";
+    label.innerHTML = html`<b>${Math.round(100 * price / fair)}%</b>${word("page.items.up.pop.fair")}`;
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.width = Math.max(1, row.clientWidth - 2);
+    canvas.height = 64;
+    row.append(label, canvas);
+    fires.push(dealFire(canvas, heat));
+  }
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  function draw() {
+    if (box.hidden || !list.isConnected) return;
+    if (!document.hidden || motion.matches) {
+      const t = performance.now() / 1000;
+      for (const paint of fires) paint(t);
+    }
+    if (!motion.matches) setTimeout(draw, 65);
+  }
+  draw();
+}
+
+function popFinds(big, replay = false) {
+  if (!replay) {
+    market.popped = big.scan;
+    postJson("/api/upgradefinds", { popped: big.scan }, { quiet: true });
+  }
   const items = big.items.map((b) => {
     const hand = upHandText(b);
     return { key: b.item, name: b.name, q: b.q, icon: b.icon,
@@ -501,7 +604,8 @@ function popFinds(big) {
   });
   const more = big.items.length > 1;
   ask({ key: `upgrade-finds:${big.scan}`, title: more ? word("page.items.up.pop.title.more") : word("page.items.up.pop.title"),
-        text: more ? word("page.items.up.pop.text.more") : word("page.items.up.pop.text"), items,
+        text: replay ? word("page.items.up.latest.text") : more ? word("page.items.up.pop.text.more") : word("page.items.up.pop.text"),
+        items, onShow: (box) => showDealCards(box, big.items),
         yes: word("page.items.up.pop.yes"), no: word("page.items.up.pop.no"), onYes: () => showFinds(big.items.map((b) => b.item)) });
 }
 function showFinds(items) {
@@ -735,9 +839,15 @@ function marketClicked(e) {
     if (find) askGivers(find);
     return true;
   }
-  const b = e.target.closest?.("#market-up, #market-up-back, #market-counting, button[data-up-slot]");
+  const b = e.target.closest?.("#market-up, #market-up-back, #market-counting, #market-deals, button[data-up-slot]");
   if (!b) return false;
-  if (b.id === "market-counting") {
+  if (b.id === "market-deals") {
+    if (!market.latest?.items?.length) showToast(word("page.items.up.latest.empty"));
+    else {
+      market.toggle(false);
+      popFinds(market.latest, true);
+    }
+  } else if (b.id === "market-counting") {
     market.toggle(false);
     emit("counting");
   } else if (b.id === "market-up") askUpgrades();
@@ -865,7 +975,8 @@ const countingKeyHtml = () => html`<button type="button" class="key cth-key" id=
 
 function openMarket() {
   const list = $("market-list");
-  if (!list.firstChild) list.innerHTML = String(html`<div class="market-top">${countingKeyHtml()}<div id="market-scan"></div></div>${marketFinderHtml()}<div class="mob-scroll"><div id="market-found"></div></div>`);
+  if (!list.firstChild) list.innerHTML = String(html`<div class="market-top"><div class="market-actions">${countingKeyHtml()}
+    <button type="button" class="key small" id="market-deals" title="${word("page.items.up.latest.tip")}">${word("page.items.up.latest")}</button></div><div id="market-scan"></div></div>${marketFinderHtml()}<div class="mob-scroll"><div id="market-found"></div></div>`);
   paintScan();
   renderMarketFound();
   marketPaintHunt();
@@ -905,6 +1016,6 @@ if (typeof module === "object") {
                      GIVER_KINDS, askGivers, giversBack, leaveGivers, giverZone, GIVER_ROWS, GIVERS_TABLE, giverRows, giverKey, GIVER_COLUMNS, giverRowAttrs, giversHtml, giverAt,
                      showGiver, farmGiver, giversClicked, giverLook, drawGiverHeat, chanceText,
                      UP_LINES, UP_ICON, UP_TAG, UP_WAYS, UP_SOURCES, UP_SOURCES_APART, upSource, upColoursShown, upTime, rareMark, dropChance, upWay, upLine, upHandText, upSlotName, upSlotHtml, upgradesHtml, askUpgrades, showSearch,
-                     takeFinds, findsSeen, popFinds, showFinds, upGoTo, upPicked, dismissFind,
+                     takeFinds, findsSeen, dealHeat, popFinds, showFinds, upGoTo, upPicked, dismissFind,
                      shownFinds, marketClicked, keyHas, marketHuntBusy, COUNTING_ICON, countingKeyHtml };
 }
