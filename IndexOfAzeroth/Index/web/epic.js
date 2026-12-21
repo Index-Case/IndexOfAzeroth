@@ -259,6 +259,11 @@ function refreshEpic(force) {
   asked.then((data) => {
     if (app.tracks.epic !== t) return;
     t.waiting = null;
+    if (data.speed && data.key && data.key !== t.key) {
+      t.key = data.key;
+      t.name = word("both.speed.name", { to: data.speed.to });
+      saveTrack("epic");
+    }
     setEpicData(t, data);
   }, (e) => {
     epicAgain = true;

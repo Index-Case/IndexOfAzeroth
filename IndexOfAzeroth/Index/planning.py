@@ -1603,6 +1603,9 @@ def written_epic(hub, key, anchor, quest_levels=None, dungeons_out=None, quest_c
 
 def build_epic(hub, key, anchor, parked=(), quest_levels=None, indoors=None, dungeons_out=None, quest_colours=None,
                built=None):
+    if speedplan.parse(key)[0]:
+        me = Playing(hub)
+        key = speedplan.limited_key(key, me.level, me.xp)
     indoors = indoors if anchor else None
     shared = getattr(hub, "shared", None)
     page = hasattr(shared, "plan_report")
@@ -2118,7 +2121,7 @@ def speed_key(hub, build=None):
     me = Playing(hub)
     if not me.class_id or not me.level:
         return None
-    return speedplan.start_key(me.class_id, me.level, build)
+    return speedplan.start_key(me.class_id, me.level, build, me.xp)
 
 
 def speed_offer(hub, at=None):
@@ -4300,6 +4303,8 @@ def start_fresh(hub, key, anchor, mode, parked=(), asked=None, side=False, quest
         return False
     if epic is None or epic.get("waiting"):
         return epic and False
+    if speedplan.parse(key)[0] and epic.get("key"):
+        key = epic["key"]
     cut = epic.pop("stretch", None) or {}
     reaches, ahead, ends = cut.get("reaches"), cut.get("ahead"), cut.get("ends")
     place = side_of(key, epic) if side else None

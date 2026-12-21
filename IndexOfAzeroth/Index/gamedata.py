@@ -805,11 +805,26 @@ def key_levels(cls, level=0, build=None):
     return [{"level": lv, "gains": gains} for lv, gains in sorted(out.items())]
 
 
-def plan_end(cls, level, build=None):
+SPEED_PLAN_XP = 655_000
+
+
+def speed_limit(level, target, xp=0):
+    costs = facts.xp_table()
+    remaining = SPEED_PLAN_XP + max(0, xp or 0)
+    for lv in range(level, min(target, facts.MAX_LEVEL)):
+        cost = costs.get(lv)
+        if not cost or cost > remaining:
+            return lv
+        remaining -= cost
+    return min(target, facts.MAX_LEVEL)
+
+
+def plan_end(cls, level, build=None, xp=0):
     keys = [k["level"] for k in key_levels(cls, 0, build)]
     behind = max((k for k in keys if k <= level), default=1)
     ahead = [k for k in keys if k > level] + [facts.MAX_LEVEL]
-    return ahead[1 if level > (behind + ahead[0]) / 2 and ahead[0] < facts.MAX_LEVEL else 0]
+    target = ahead[1 if level > (behind + ahead[0]) / 2 and ahead[0] < facts.MAX_LEVEL else 0]
+    return speed_limit(level, target, xp)
 
 
 def class_traits(cls, build=None):

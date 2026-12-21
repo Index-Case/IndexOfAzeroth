@@ -417,7 +417,7 @@ function speedKey(sp = questsUi.speed) {
     esc(o ? word("both.speed.name", { to: o.to }) : word("page.quests.speed"))}${icons}</button>`;
 }
 function refreshSpeed() {
-  const who = `${app.character || ""}:${app.state?.level || 0}`;
+  const who = `${app.character || ""}:${app.state?.level || 0}:${app.state?.xp || 0}`;
   if (questsUi.speedFor === who) return Promise.resolve(questsUi.speed);
   return askFor("/api/epic/speed", () => getJson("/api/epic/speed", { key: null }))?.then((d) => {
     questsUi.speed = d;

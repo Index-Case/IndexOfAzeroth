@@ -113,9 +113,18 @@ def is_speed(key):
     return parse(key)[0] is not None
 
 
-def start_key(class_id, level, build=None):
+def limited_key(key, level, xp):
+    to, back = parse(key)
+    if not to or not level or share_of(key) is not None:
+        return key
     import gamedata
-    return key_of(gamedata.plan_end(class_id, level, build))
+    end = gamedata.speed_limit(level, to, xp)
+    return key_of(end, back) if end < to else key
+
+
+def start_key(class_id, level, build=None, xp=0):
+    import gamedata
+    return key_of(gamedata.plan_end(class_id, level, build, xp))
 
 
 def quest_set(book, zone_levels, level, to, log=(), colour=None, closed=None, reach=None):

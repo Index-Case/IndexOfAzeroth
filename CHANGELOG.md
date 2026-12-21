@@ -1,6 +1,11 @@
 <!-- The Index of Azeroth. Copyright 2026 Index Case <indexofazeroth@pm.me>. PolyForm Strict 1.0.0, see LICENSE.md. -->
 # Changelog
 
+## 0.1.32-alpha
+
+### Questing
+- Speed leveling plans stop at the last full level within 655,000 XP. Earlier skill, talent and riding milestones still count.
+
 ## 0.1.31-alpha
 
 ### Auction House
